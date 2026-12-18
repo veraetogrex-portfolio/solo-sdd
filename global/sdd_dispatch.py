@@ -105,6 +105,11 @@ def git(main, *args):
                                        p.stderr.decode("utf-8", "replace"))
 
 
+def conflicted(path):
+    """Unmerged paths as git names them: -z keeps a name with a space or a non-ASCII letter whole and unquoted."""
+    return [f for f in git(path, "diff", "--name-only", "-z", "--diff-filter=U").stdout.split("\0") if f]
+
+
 # The document reader of solo_sdd/process_format.py (the validator), copied: this script is deployed alone.
 # Edit it there, then run python3 scripts/sync_blocks.py.
 # doc-reader:begin
@@ -453,7 +458,7 @@ def rebase(main, wt, branch, prev):
         if not r.returncode:
             r = git(path, "rebase", "-q", prev)
         if r.returncode:
-            files = git(path, "diff", "--name-only", "--diff-filter=U").stdout.split() if os.path.isdir(path) else []
+            files = conflicted(path) if os.path.isdir(path) else []
             print("not merged: merge conflict: " + ", ".join(files) if files
                   else "not merged: rebase: " + (r.stderr.strip() or r.stdout.strip()))
             return 6 if files else 1
@@ -497,7 +502,7 @@ def merge_branch(main, wt, branch, how, prev):
         r = git(main, "merge", "-q", "--no-ff", "--no-edit", branch)
     if not r.returncode:
         return 0
-    files = git(main, "diff", "--name-only", "--diff-filter=U").stdout.split()
+    files = conflicted(main)
     if files and how == "merge":
         git(main, "merge", "--abort")
         print("not merged: merge conflict: " + ", ".join(files))
@@ -515,11 +520,17 @@ def merge_branch(main, wt, branch, how, prev):
 
 def land_local(main, wt, cid, checks):
     main, wt = os.path.abspath(main), os.path.abspath(wt)
-    r = git(main, "status", "--porcelain", "--untracked-files=no")
+    r = git(main, "status", "--porcelain", "-z", "--untracked-files=no")
     if r.returncode:
         print("not merged: status: " + r.stderr.strip())
         return 1
-    dirty = [l[3:] for l in r.stdout.splitlines()]
+    # -z: names whole and unquoted; a rename or copy entry is followed by its source name as one more field
+    dirty, entries = [], iter(r.stdout.split("\0"))
+    for e in entries:
+        if e:
+            dirty.append(e[3:])
+            if e[0] in "RC":
+                next(entries, None)
     if dirty:
         print("not merged: main folder not clean: " + ", ".join(dirty))
         return 2
