@@ -2208,6 +2208,38 @@ class SecretFiles(HookCase):
                   "git commit -m \"$(cat <<'EOF'\nguard env dumps\nEOF\n)\""):  # accepted false refusals
             assert bash(c), c
 
+    def test_secret_file_reads_in_bash_a_long_token_answered_in_time(self):
+        read, add = "The command reads .env", "Do not add .env to git"
+        rows = (("echo " + "$(" * 20_000, ""), ("$a" * 40_000 + "; cat .env", read), ("git add " + "$(" * 20_000, ""),
+                ("echo " + "$(" * 20_000 + ".env", read), ("git add " + "$(" * 20_000 + ".env", add),
+                ("cat " + "x.env.x" * 5_715, ""))  # the last a regression row: main answers it in time
+        for c, want in rows:
+            with self.subTest(c[:12] + "..." + c[-12:]):
+                inp = {"session_id": "S1", "cwd": REPO, "tool_name": "Bash", "tool_input": {"command": c}}
+                t = time.monotonic()
+                r = subprocess.run([PY, HOOK, "guard"], input=json.dumps(inp), capture_output=True, text=True, env=ENV, timeout=12)
+                took, out = time.monotonic() - t, r.stdout.strip()
+                why = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else ""
+                self.assertLess(took, 8)
+                self.assertTrue(why.startswith(want) if want else why == "", why)
+                self.assertNotIn("errors.log", why)
+                t = time.monotonic()
+                with contextlib.redirect_stdout(io.StringIO()) as said, contextlib.suppress(SystemExit):
+                    wh.guard_secrets_bash(wh.command_text(c), REPO, c)
+                self.assertLess(time.monotonic() - t, 2)
+                self.assertEqual(bool(said.getvalue()), bool(want))
+
+    @settings(max_examples=500, deadline=None)
+    @given(st.lists(st.sampled_from(["$(", "$a", "/", ".env", ".ENV", ".Env", ".env.example", "x.env.local", ".env.local", "x",
+                                     "x=", "(", "İ", " ", ";", "'", ".", "-", "a/b", "${X}"]), max_size=12))
+    def test_secret_file_reads_in_bash_search_property(self, parts):
+        """Requirement: Secret file reads in Bash. The run-start searches find a name exactly where the old searches with
+        ENV_FILE's folder part do: ENV_WORD and the git add search."""
+        text = "".join(parts)
+        old_word = re.compile(r"(?<![\w/.-])" + wh.ENV_FILE + r"(?!/)", re.I)
+        assert bool(wh.ENV_WORD.search(text)) == bool(old_word.search(text)), text
+        assert bool(re.search(wh.ENV_SEARCH, text)) == bool(re.search(r"(?<![\w/.-])" + wh.ENV_FILE, text)), text
+
     # Requirement: Environment dumps refused
     def test_environment_dumps_refused_a_shell_dump(self):
         for c in ("set | grep -i api", "set", "export -p", "declare -p", "typeset -p", "export", "declare -px", "(set)",
