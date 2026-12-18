@@ -2567,6 +2567,8 @@ HISTORY_REFUSED = ("git push --force", "git push -f origin x", "git push -fu ori
                    ">$(mktemp -d)/log git push -f", "2>$(mktemp -d)/err git reset --hard", ">`mktemp -d`/log git push -f",
                    '>"$(echo a b)" git push -f',
                    # A hidden run
+                   # a NAME=$(…) word after the program is split by the shell: its pieces are arguments
+                   "git reset X=$(echo a --hard)", "git push origin X=$(echo a +main)",
                    'bash -c "git push -f"', "eval git push --force", "echo $(git push -f)",
                    # The hard forms
                    "git reset --hard", "git reset --hard HEAD~1", "git reset origin/main --hard", "git reset --har HEAD",

@@ -180,6 +180,10 @@ The `stop` hook SHALL NOT return the agent for an open unmerged PR when the proj
 - **WHEN** the project has `solo-sdd/` and the agent runs `eval -- gh pr merge 1`
 - **THEN** the command is refused, the reason names `sdd-pr.py merge`: a `--` right after `eval` ends its options, as `eval gh pr merge 1` is refused
 
+#### Scenario: An assignment with a spaced substitution
+- **WHEN** the project has `solo-sdd/` and the agent runs `TS=$(date +%s) gh pr merge 5 --squash`, `TS=$(date +%s) sudo gh pr merge 5` or `TS=$(date +%s) gh api -X PUT repos/o/r/pulls/5/merge`
+- **THEN** the command is refused, the reason names `sdd-pr.py merge`; in a repository without `solo-sdd/` the same commands pass
+
 ### Requirement: Known bypasses of the merge guard
 These direct merge forms SHALL pass `guard` as outside it, each pinned by a test that it passes: `xargs`, `find -exec`, `sudo -u`, `env -u`, a shell function, `bash -c`, `eval` or a quoted assignment after `A=(…)` or in `=(…)`, substitutions nested deeper than 3, a `)` in a pattern or quoted text that ends a substitution early, a quoted `(` that keeps one open, a backslash-newline between `$` and `(`. Branch protection is the boundary.
 
