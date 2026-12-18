@@ -32,7 +32,11 @@ BROWSER_SKILLS = ("ui-check", "agent-browser", "claude-in-chrome", "webapp-testi
 # Built-in browser signs; the `browser` key of model-policy.json adds to them (browser_signs) and cannot remove one.
 BROWSER_BASH = ("agent-browser", "playwright", "puppeteer", "--headless", "chrome-devtools", "screencapture",
                 "--remote-debugging-port", "json/version", "webSocketDebuggerUrl")
-ENV_FILE = r"(?:[^\s;&|'\"<>]*/)?(?:[\w.-]*\.env|\.env\.(?!(?:example|sample|template|dist)(?![\w.-]))[\w.-]+)(?![\w.-])"
+ENV_NAME = r"(?:[\w.-]*\.env|\.env\.(?!(?:example|sample|template|dist)(?![\w.-]))[\w.-]+)(?![\w.-])"
+ENV_FILE = r"(?:[^\s;&|'\"<>]*/)?" + ENV_NAME
+# A search of Bash text starts a name only where a [\w.-] run starts: ENV_FILE's folder part never changes whether a search
+# matches (a name after "/" starts a run too), and searching with it backtracks quadratically on a long token without "/".
+ENV_SEARCH = r"(?<![\w.-])" + ENV_NAME
 SECRET_WORDS = {"KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "WEBHOOK", "CREDENTIAL"}
 
 
@@ -1963,7 +1967,7 @@ def guard_env_read(ti, cwd):
         deny(READ_DENY % ("the files of glob " + g))
 
 
-ENV_WORD = re.compile(r"(?<![\w/.-])" + ENV_FILE + r"(?!/)", re.I)  # a folder named .env (a venv) is not the file
+ENV_WORD = re.compile(ENV_SEARCH + r"(?!/)", re.I)  # a folder named .env (a venv) is not the file
 ENV_FILE_OK = {"ls", "test", "[", "[[", "stat", "touch", "chmod", "echo", "printf"}  # names a .env file, never prints it
 # grep-like programs by their own option grammar: flags that print only counts, names or nothing, other flags without a
 # value, flags with a value (glued or the next word), the same for long options; any other option is not read: no exemption
@@ -2477,7 +2481,7 @@ def guard_secrets_bash(cmd, cwd, raw=None):
             deny("Overwriting %s with > erases the user's keys. Append an empty field with >>." % m.group(1))
     if re.search(r"\bgit\b[^;&|\n]*\badd\b", cmd):
         add = re.search(r"\badd\b([^;&|\n]*)", cmd).group(1)
-        if re.search(r"(?<![\w/.-])" + ENV_FILE, add):
+        if re.search(ENV_SEARCH, add):
             deny("Do not add .env to git: it holds secrets.")
         if re.search(r"(?:^|\s)(-A|--all|\.|-u)(?:\s|$)", add):
             root = git_root(cwd)

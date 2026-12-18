@@ -6,12 +6,12 @@ The secret check of the `guard` hook takes quadratic time on a long token withou
 
 Reproduction (2026-11-27, `/usr/bin/python3`, the module loaded from `global/work_hooks.py`): `guard_secrets_bash("echo " + "$(" * n, ".", same)` → expected: an answer in well under a second → got: 0.33 s at n = 4,000 and 1.06 s at n = 8,000 (four times the time for twice the input); the orchestrators of `guard-fails-closed` and `history-guard` measured about 75 s and 103 s at 50,000 `$(`.
 
-Cause: `ENV_FILE` (`global/work_hooks.py:35`) opens with the optional folder prefix `(?:[^\s;&|'"<>]*/)?`; `ENV_WORD` (`:1966`) puts only `(?<![\w/.-])` before it, so every `$` and `(` is a start position, and from each one the class run scans to the token's end and backtracks looking for a `/`. `guard_secrets_bash` searches it over the whole command twice (`ENV_WORD.search(raw) or ENV_WORD.search(flat(raw))`, `:2486`); a profile at n = 8,000 puts 1.06 s of the 1.06 s in those `search` calls.
+Cause: `ENV_FILE` (`global/work_hooks.py:35`) opens with the optional folder prefix `(?:[^\s;&|'"<>]*/)?`; `ENV_WORD` (`global/work_hooks.py:1966`) puts only `(?<![\w/.-])` before it, so every `$` and `(` is a start position, and from each one the class run scans to the token's end and backtracks looking for a `/`. `guard_secrets_bash` searches it over the whole command twice (`ENV_WORD.search(raw) or ENV_WORD.search(flat(raw))`, at the end of `guard_secrets_bash`); a profile at n = 8,000 puts 1.06 s of the 1.06 s in those `search` calls.
 
 ## What Changes
 
-- Every `.env` name search over Bash text (each `ENV_WORD.search` call and the `git add` search) runs in time linear in the text's length: candidates are taken only around each occurrence of `.env` (found by `re.finditer` of the literal, case-insensitive, on the original text), and each is tested by that caller's own pattern and flags on its token, so the set of names each caller matches stays the same by construction. `ENV_FILE` and its fullmatch callers (Read, Grep, Write, the folder scan) do not change.
-- The secret check decides a 50,000-repeat token within 2 seconds; the whole hook, whose `shlex` word splitting stays quadratic, answers such a command within 8 seconds, before its 10-second timeout.
+- Every `.env` name search over Bash text (`ENV_WORD`, used by `env_read` and `guard_secrets_bash`, and the `git add` search of `guard_secrets_bash`) drops `ENV_FILE`'s folder part and starts a name only where a `[\w.-]` run starts (the lookbehind `(?<![\w.-])` in place of `(?<![\w/.-])` plus the folder part). The folder part never changes whether such a search matches: a name after a `/` starts a run too, and the folder part's start can always be put at the start of its run of non-delimiters. Without it each search starts at run starts only and scans each run a bounded number of times, so it runs in time linear in the text's length. Each caller keeps its own flags and tail (`ENV_WORD` case-insensitive with `(?!/)`, the `git add` one case-sensitive without it); the same verdicts are checked by a Hypothesis comparison with the old patterns. `ENV_FILE` and its other callers (the fullmatch ones of Read, Grep, Write and the folder scan, and the `>` overwrite search) do not change.
+- At 20,000 repeats of `$(` or 40,000 of `$a` ( with or without a `.env` name at the end, after `echo ` or `git add `, and a 40,000-character run of `x.env.x`) the secret check decides within 2 seconds and the whole hook answers within 8 seconds, before its 10-second timeout; main does not answer `git add ` + 20,000 `$(` within 10 seconds.
 
 ## Capabilities
 
@@ -24,13 +24,14 @@ Cause: `ENV_FILE` (`global/work_hooks.py:35`) opens with the optional folder pre
 
 - `global/work_hooks.py`
 - `tests/test_work_hooks.py`
+- `tests/stands/env-word-backtrack.py`
 
 ## Out of Scope
 
 - The 1-second timing assertion of `test_environment_dumps_refused_hostile_input` that failed under parallel load twice on 2026-11-26: its assertion stays; if this fix makes it pass under load, the report says so.
-- The quadratic `shlex` word splitting of `split_words` (`global/work_hooks.py:1477`), measured by the repeat analysis at about 4.3-4.9 s of the hook's run on `echo ` + 50,000 `$(` with both `.env` searches made linear: a change of its own; this change bounds the whole hook at 8 seconds only.
+- The quadratic `shlex` word splitting of `split_words` (`global/work_hooks.py`, called by `env_dump` inside the secret check and by the hook's other guards): measured on the branch at `echo ` + 50,000 `$(` (2026-12-18, `/usr/bin/python3`) as 3.6 s of the secret check's 4.7 s and the whole hook at 11.3 s, past its timeout. The 50,000-repeat forms of the first plan wait for a change of its own; this change bounds the 20,000-repeat forms.
 - Other quadratic patterns (`REDIRECT` matched per word, `CHANGE_FILE`).
-- `fix-guard-spaced-assignment` and `fix-pipe-walk-compound` (another session) also edit `global/work_hooks.py`; the dispatcher runs them one at a time.
+- `fix-action-first-text-gaps` (same plan, PR #110) edits `global/AGENTS.md` and a stand, not this code. `fix-guard-spaced-assignment` also edits `global/work_hooks.py`; the dispatcher runs the two one at a time. `fix-pipe-walk-compound` is merged (#112) and is part of this change's base.
 
 ## Depends On
 
