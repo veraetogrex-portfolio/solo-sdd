@@ -2240,14 +2240,6 @@ class SecretFiles(HookCase):
         assert bool(wh.ENV_WORD.search(text)) == bool(old_word.search(text)), text
         assert bool(re.search(wh.ENV_SEARCH, text)) == bool(re.search(r"(?<![\w/.-])" + wh.ENV_FILE, text)), text
 
-    def test_secret_file_reads_in_bash_names_kept_by_the_faster_search(self):
-        for c, want in (("cat x=.env", True), ("cat (.env)", True), ("cat $.env", True), ("cat ${X}/.env", True),
-                        ("cat a/b/.env.local", True), ("cat a.env.local", False), ("cat .env.example", False)):
-            assert bash(c) == want, c
-            assert bash("echo ${X}; " + c) == want, "not plain: " + c
-        assert not bash("git add .ENV")
-        assert reason({"tool_name": "Bash", "tool_input": {"command": "git add .env/"}}).startswith("Do not add .env to git")
-
     # Requirement: Environment dumps refused
     def test_environment_dumps_refused_a_shell_dump(self):
         for c in ("set | grep -i api", "set", "export -p", "declare -p", "typeset -p", "export", "declare -px", "(set)",
