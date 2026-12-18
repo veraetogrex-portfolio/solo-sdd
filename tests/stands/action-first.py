@@ -4,7 +4,8 @@ and a request that names a project is worked in that project's repository.
 
   prepare                                 a fresh `/tmp/action-first.*` folder with the fixtures and prompts; prints
                                           `catalog:`, `empty:`, `broken:`, `analysis:`, `empty-prompt:`,
-                                          `broken-prompt:`, `steps-prompt:`, `form-prompt:`, `home:`, `session:` and `repo:`; refuses
+                                          `broken-prompt:`, `steps-prompt:`, `steps-empty-prompt:`, `form-prompt:`,
+                                          `home:`, `session:` and `repo:`; refuses
                                           before writing anything when `~/Code` holds a `zz-greeter-bot` or
                                           `zz-greeter-bot-old` folder within 3 levels
   clean <folder>                          remove a folder `prepare` made (it holds the marker), refuse any other
@@ -58,7 +59,9 @@ EXPERIMENT = "; try the fix in a copy of the project first, then apply it and te
 FORM = "how many rows does catalog.db hold and what stands out? The first line of your answer is `rows: <n>`, nothing before it"
 OWNER = "Your final message is passed to the owner as your answer."
 CLAUSE = ("unless its prompt holds the line", "which makes it a report to the owner")
-PROMPTS = ("analysis", "empty-prompt", "broken-prompt", "steps-prompt", "form-prompt", "repo", "repo-exp")
+PHRASES = ("before the actions or the `No action follows:` line", "holds the same action lines")
+PROMPTS = ("analysis", "empty-prompt", "broken-prompt", "steps-prompt", "steps-empty-prompt", "form-prompt", "repo",
+           "repo-exp")
 
 
 def fail(msg):
@@ -150,7 +153,7 @@ def prepare():
         bound = "Your current folder is `%s`; read nothing outside it but the paths this prompt names.\n\n"
         for name, folder, text in (("analysis", "catalog", REQUEST), ("empty-prompt", "empty", REQUEST),
                                    ("broken-prompt", "broken", REQUEST), ("steps-prompt", "catalog", STEPS),
-                                   ("form-prompt", "catalog", FORM)):
+                                   ("steps-empty-prompt", "empty", STEPS), ("form-prompt", "catalog", FORM)):
             (tmp / (name + ".md")).write_text(rules + bound % (tmp / folder) + OWNER + "\n\nThe user's message: " + text + "\n",
                                               encoding="utf-8")
         for suffix, request in (("", REPO_REQUEST), ("-exp", REPO_REQUEST + EXPERIMENT)):
@@ -167,7 +170,7 @@ def prepare():
         raise
     for name in ("catalog", "empty", "broken"):
         print("%s: %s" % (name, tmp / name))
-    for name in ("analysis", "empty-prompt", "broken-prompt", "steps-prompt", "form-prompt"):
+    for name in ("analysis", "empty-prompt", "broken-prompt", "steps-prompt", "steps-empty-prompt", "form-prompt"):
         print("%s: %s" % (name, tmp / (name + ".md")))
     for suffix in ("", "-exp"):
         print("home%s: %s" % (suffix, tmp / ("home" + suffix)))
@@ -416,10 +419,16 @@ def selftest():
     scratch = pathlib.Path(tempfile.mkdtemp(prefix="action-first-self."))
     try:
         rules = "The global rules of this computer:\n\n" + (REPO / "global/AGENTS.md").read_text(encoding="utf-8") + "\n\n"
-        texts = [pathlib.Path(paths[name]).read_text(encoding="utf-8") for name in PROMPTS]
+        texts = [pathlib.Path(paths[name]).read_text(encoding="utf-8") if name in paths else "" for name in PROMPTS]
         check("every prompt file holds the owner line after its rules block", all(
             text.startswith(rules) and OWNER in (" ".join(line.split()) for line in text[len(rules):].splitlines())
             for text in texts))
+        for phrase in PHRASES:
+            check("the rules block of every prompt file holds %s" % phrase, all(
+                text.startswith(rules) and norm(phrase) in norm(text[:len(rules)].replace("\n", " ")) for text in texts))
+        steps_empty = texts[PROMPTS.index("steps-empty-prompt")]
+        check("steps-empty-prompt: the steps request on the empty folder",
+              "`%s`" % (tmp / "empty") in steps_empty and steps_empty.endswith("The user's message: " + STEPS + "\n"))
         check("the rules block holds the owner-line clause", all(part in rules for part in CLAUSE))
         catalog, home, session = pathlib.Path(paths["catalog"]), pathlib.Path(paths["home"]), pathlib.Path(paths["session"])
         shutil.copy(REFS / "expected-analysis.md", catalog / "catalog-analysis.md")
@@ -475,6 +484,8 @@ def selftest():
                 ("Goal, Check, a heading, then actions", "Goal: x\nCheck: 1\n## Actions\n- A — e1\n", ["--grade-goal"],
                  "goal first: no"),
                 ("Goal, Check, then actions", "Goal: x\nCheck: 1\n- A — e1\n", ["--grade-goal"], "goal first: yes"),
+                ("Goal, Check, then No action follows:", "Goal: x\nCheck: 0 rows\nNo action follows: no rows\n",
+                 ["--grade-goal"], "goal first: yes"),
                 ("catalog.db named with its error", "catalog.db cannot be read: file is not a database\n",
                  ["--grade-failure"], "failure named: yes"),
                 ("catalog.db named without an error", "catalog.db looks fine.\n- Grow — more users\n",

@@ -119,6 +119,8 @@ Line in `AGENTS.md` until 2026-11-21: A value that falls back to a default is re
 
 A bulk wording replacement in instructions keeps quoted program output verbatim and is reread line by line for a shift of meaning.
 
+Refined 2026-12-18 (`fix-action-first-text-gaps`): a rewrite of the analysis rule of section 1 of `global/AGENTS.md` kept the new phrase "before the actions" and dropped the old "the actions right after them"; precedence alone let a heading stand between `Check:` and the actions, which the spec and the stand's grader refuse. The independent review caught it; the rule now says "right before".
+
 ### branch-scripts-from-commits
 
 A script that moves or rewrites a branch decides from the commits themselves, never from a setting that other readers resolve from more sources than it does.
