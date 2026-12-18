@@ -1186,7 +1186,7 @@ def cmd_ship(main, wt, base, title):
         die("not shipped: merge would overwrite ignored files in WORKTREE: " + ", ".join(hit))
     p = sh("git", "-C", wt, "merge", "-q", "--no-edit", "origin/" + base)
     if p.returncode:
-        files = sh("git", "-C", wt, "diff", "--name-only", "--diff-filter=U").stdout.split("\n")
+        files = sh("git", "-C", wt, "diff", "--name-only", "-z", "--diff-filter=U").stdout.split("\0")
         files = [f for f in files if f]
         if not files:
             die("merge: " + brief(p.stderr or p.stdout))

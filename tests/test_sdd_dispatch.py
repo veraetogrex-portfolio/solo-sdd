@@ -551,6 +551,16 @@ class LandTest(LandBase):
         self.assertIn("README.md", r.stdout)
         self.assert_rolled_back(head)
 
+    def test_merge_conflict_unusual_name(self):
+        # a space splits nothing and a non-ASCII letter comes unquoted (git quotes it without -z)
+        self.make_change(rel="caf\u00e9 plan.md", text="change\n")
+        self.put(self.main, "caf\u00e9 plan.md", "other\n")
+        g(self.main, "add", "caf\u00e9 plan.md")
+        g(self.main, "commit", "-q", "-m", "other")
+        r = self.land()
+        self.assertEqual(r.returncode, 6, r.stdout)
+        self.assertIn("not merged: merge conflict: caf\u00e9 plan.md\n", r.stdout)
+
     def test_transport_conflict(self):
         self.make_change()
         head = g(self.main, "rev-parse", "HEAD")
@@ -586,6 +596,16 @@ class LandTest(LandBase):
         self.assertIn("AGENTS.md", r.stdout)
         self.assertEqual(g(self.main, "rev-parse", "HEAD"), head)
         self.assertFalse(os.path.exists(os.path.join(self.main, "feature.txt")))
+
+    def test_dirty_main_unusual_name(self):
+        self.put(self.main, "caf\u00e9 plan.md", "one\n")
+        g(self.main, "add", "caf\u00e9 plan.md")
+        g(self.main, "commit", "-q", "-m", "one")
+        self.make_change()
+        g(self.main, "mv", "caf\u00e9 plan.md", "caf\u00e9 plan 2.md")  # a staged rename: its source name is no entry
+        r = self.land()
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("not merged: main folder not clean: caf\u00e9 plan 2.md\n", r.stdout)
 
     def test_red_junction(self):
         self.make_change(rel="archive-c.txt")

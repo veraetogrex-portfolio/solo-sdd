@@ -954,6 +954,16 @@ class ShipLand(ShipLandRepo):
                                            capture_output=True).returncode, 0)
         self.no_branch_on_origin()
 
+    def test_ship_update_conflict_unusual_name(self):
+        for base, text in ((self.wt, "WT\n"), (self.main, "MAIN\n")):
+            self.put(base, "caf\u00e9 plan.md", text)
+            g(base, "add", "caf\u00e9 plan.md")
+            g(base, "commit", "-qm", "add")
+        g(self.main, "push", "-q", "origin", "main")
+        r = self.ship(self.mk())
+        self.assertEqual(r.returncode, 6, r.stderr)
+        self.assertIn("conflict on update: caf\u00e9 plan.md\n", r.stderr)
+
     def test_ship_keeps_worktree_ignored_files(self):
         # Requirement: Ship keeps worktree ignored files. Scenario: The base branch now tracks an ignored file
         self.put(self.main, ".git/info/exclude", "docs/notes.md\ncache\nNotes.md\nvendor\nlib\next\n")
