@@ -28,7 +28,7 @@
 - **THEN** the command is refused within the hook's 10 seconds, and `guard` raises no exception
 
 #### Scenario: An assignment with a spaced substitution
-- **WHEN** the agent runs `TS=$(date +%s) git push -f`, `` TS=`date +%s` git push -f ``, `TS=$(date +%s) sudo git push -f`, `TS=$(date +%s) command git push -f`, `TS=$(date +%s) /usr/bin/git push -f`, `TS=$(date +%s) git -C ../r push -f`, `TS=$(date +%s) git push --force-with-lease`, `TS=$(date +%s) git push origin +main`, `TS=$(date +%s) bash -c 'git push -f'` or `TS=$(date +%s) git reset --hard`
+- **WHEN** the agent runs `TS=$(date +%s) git push -f`, `` TS=`date +%s` git push -f ``, `TS=$(date +%s) sudo git push -f`, `TS=$(date +%s) command git push -f`, `TS=$(date +%s) /usr/bin/git push -f`, `TS=$(date +%s) git -C ../r push -f`, `TS=$(date +%s) git push --force-with-lease`, `TS=$(date +%s) git push origin +main`, `TS=$(date +%s) bash -c 'git push -f'`, `TS=$(date +%s) git reset --hard`, `TS=$(date +%s 2>&1) git push -f`, `TS=$(date > /dev/null) git push -f`, `TS=$(date +%s) FOO=1 git push -f`, `FOO=1 TS=$(date +%s) git push -f`, `TS=$(date +%s) TS2=$(date) git push -f`, or `TS=$(date +%s) git push -f` with a tab in place of the space inside the substitution
 - **THEN** the command is refused, the reason names the rule and a new commit
 
 #### Scenario: Broken input in an assignment
