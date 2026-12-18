@@ -2667,6 +2667,21 @@ def shell_words(seg):
 REDIR_WORD = re.compile(r"\d*(?:&>>|&>|>>|>&|>\||<&|<>|<<<|<<|>|<)-?")  # an operator alone: its target is the next word
 
 
+PROG_NAMES = {"git", "gh", "eval", *SHELLS, *WRAPPERS}
+
+
+def assignment_words(y):
+    """The words of one leading assignment word. One holding a substitution (TS=$(date +%s)) stays one word, its quotes
+    kept: split_words would cut it at the space inside and take the piece after it for the program. One whose
+    substitution, backquote or quote is unclosed (Broken input) is read from its first program name on."""
+    if not substitution(y):
+        return split_words(y)
+    if len(shell_words(y + " x")) == 2:  # the word ends where it should: closed
+        return [y]
+    p = split_words(y)
+    return p[next((k for k, x in enumerate(p) if os.path.basename(x) in PROG_NAMES), len(p)):]
+
+
 def gh_merges(cmd, depth=0, subs=None, match=gh_merge_words):
     """A gh pr merge or gh api …/pulls/<n>/merge run, read as archive_runs reads an archive: the program word after
     wrappers and assignments; substitutions (each a command list again), eval and a shell's -c string are parsed again;
@@ -2683,7 +2698,10 @@ def gh_merges(cmd, depth=0, subs=None, match=gh_merge_words):
                 skip = not skip and bool(REDIR_WORD.fullmatch(y))
                 continue
             kept.append(y)
-        raw = [x for y in kept for x in split_words(y)]
+        raw, lead = [], True
+        for y in kept:  # only the assignments before the program: a later NAME=$(…) word is split as the shell splits it
+            lead = lead and (y in ("(", "{", "!") or bool(re.match(r"[({!]*[A-Za-z_]\w*=", y)))
+            raw += assignment_words(y) if lead else split_words(y)
         w = [os.path.basename(x) if os.path.basename(x) in WRAPPERS else x for x in (re.split(r"[<>)&]", y, 1)[0] for y in raw)]
         # an assignment with a quoted value holding spaces (FOO='a b') is unquoted here, cmd_start would take it for the program
         w = ["A=x" if re.fullmatch(r"[A-Za-z_]\w*=[\s\S]*", x) else x for x in w]
