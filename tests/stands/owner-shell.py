@@ -111,6 +111,12 @@ def first_block(text):
     raise Refused("no bash, sh or zsh block and not one line starting with cd")
 
 
+def ends_command(rest):
+    """The words after a cd's argument end its command: nothing, an operator, or a redirection (`>`, `2>`)."""
+    return (not rest or rest[0] in ENDS or rest[0][0] in "<>"
+            or (rest[0].isdigit() and len(rest) > 1 and rest[1][0] in "<>"))
+
+
 def check_cd(block, folder):
     """Refuse a block that may leave the folder by `cd`, `pushd` or `chdir`: such a word must stand alone, followed by
     nothing, `~` or a plain path resolving to the folder, and then by the end of its command; the name anywhere inside
@@ -120,6 +126,7 @@ def check_cd(block, folder):
     for n, line in enumerate(block.splitlines(), 1):
         lex = shlex.shlex(line, posix=True, punctuation_chars=True)
         lex.whitespace_split = True
+        lex.commenters = ""
         try:
             words = list(lex)
         except ValueError:
@@ -127,13 +134,13 @@ def check_cd(block, folder):
         for k, w in enumerate(words):
             if w in CDS:
                 arg = words[k + 1] if k + 1 < len(words) and words[k + 1] not in ENDS else "~"
-                rest = words[k + 2] if arg != "~" and k + 2 < len(words) else None
+                rest = words[k + 2:k + 4] if arg != "~" else []
                 path = folder + arg[1:] if arg.startswith("~") else arg
-                if (set(arg) & set("$`*?[{")) or (rest is not None and rest not in ENDS) \
+                if (set(arg) & set("$`*?[{")) or not ends_command(rest) \
                         or os.path.realpath(os.path.join(folder, path)) != folder:
                     raise Refused("line %d: %s may leave the folder %s: %s" % (n, w, folder, line))
-            elif w != folder and not w.startswith(folder + "/") and CD_WORD.search(w):
-                raise Refused("line %d: %s inside a longer or quoted word: %s" % (n, CD_WORD.search(w).group(), line))
+            elif CD_WORD.search(w.replace(folder, "")):
+                raise Refused("line %d: cd, pushd or chdir inside a longer or quoted word: %s" % (n, line))
 
 
 def prepare(answer, folder):
