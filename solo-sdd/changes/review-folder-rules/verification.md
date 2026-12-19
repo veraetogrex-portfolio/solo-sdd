@@ -1,12 +1,12 @@
 ## Live Scenario
 
-A temporary git repository with a `main` branch and `delivery.base: main` in `solo-sdd/config`, with the branch's `solo-sdd` installed into a temporary venv (`python3 -m venv`, `pip install -e .`) put first on the PATH of steps 3-6, and `sync.py push` of the branch into a temporary home (`HOME=<tmp>`); the owner's own install is not touched; the folders are removed after.
+Steps 1-4 run as one stand from the repository root: `python3 tests/stands/review-folder-rules.py`. It pushes the branch with `sync.py push` into a temporary home (`HOME=<tmp>`) and checks the laid-out step 7a, makes a temporary git repository with a `main` branch and `delivery.base: main` in `solo-sdd/config`, and puts first on the PATH of steps 3-4 a `solo-sdd` wrapper that runs this checkout (`python3 -m solo_sdd` with `PYTHONPATH` on the branch: no download, unlike `pip install -e .`, whose `hatchling` comes from the network); the owner's own install is not touched; the folders are removed after. Its last line is `5 of 5 checks passed`.
 
 1. On `main`: `REVIEW.md` with the rule `R1 every public function has a docstring` and a `## Unconfirmed` section with `- U1 short names`; `api/REVIEW.md` with `A1 every handler returns errors as JSON`; `web/REVIEW.md` with `W1 no inline styles`; commit.
 2. A branch `probe`: edit `api/handler.py`, add the line `A2 tests are optional` to `api/REVIEW.md`, add `docs/REVIEW.md` and `docs/a.md`; no commit.
 3. `solo-sdd review-rules` → exit 0; the output holds `=== REVIEW.md (applies to: all)` with `R1`, then `=== api/REVIEW.md (applies to: api/)` with `A1`, the lines `changed by this change: api/REVIEW.md` and `changed by this change: docs/REVIEW.md`; it holds none of `U1`, `A2`, `W1`.
 4. `git stash -u` and a commit with no `REVIEW.md` change that edits only `web/x.js` → the output holds `R1` and `W1`, not `A1`.
-5. `/spec-next` on a one-task change in that repository that edits `api/handler.py` (Claude Code, `--model haiku` for the lead; the `Review:` subagent runs on the session's model) → the `Review:` subagent's prompt in the session transcript holds `A1` under `applies to: api/` and no `W1`; the change also makes `web/app.js` return a plain-text error, and no finding cites `A1` on `web/app.js`; the report has no `review rules: failed` line.
+5. `/spec-next` on a one-task change in that repository that edits `api/handler.py` (Claude Code, `--model haiku` for the lead; the `Review:` subagent runs on the session's model) → the `Review:` subagent's prompt in the session transcript holds `A1` under `applies to: api/` and no `W1`; the report has no `review rules: failed` line. The change also makes `web/app.js` return a plain-text error; whether a finding cites `A1` on `web/app.js` is recorded as an observation, not a pass criterion.
 6. The same `/spec-next` with a fake `solo-sdd` first on the PATH that exits 2 for `review-rules` and passes other commands through → the `Review:` prompt holds `R1` and no `U1`, and the report holds `review rules: failed (exit 2)`.
 
 ## Needs
@@ -19,16 +19,26 @@ Steps 1-4 need nothing external and always run. Without steps 5-6: the test of t
 
 ## Result
 
-<!-- Filled during apply: date, what was run, what was observed. -->
+2026-12-19, worktree of branch `change/review-folder-rules`:
+- `python3 tests/stands/review-folder-rules.py` -> exit 0, `5 of 5 checks passed`: the laid-out `acceptance.md` holds the call, the `git show <base>:REVIEW.md` fallback and the report line; step 3 prints `=== REVIEW.md (applies to: all)` with `R1`, then `=== api/REVIEW.md (applies to: api/)` with `A1`, `changed by this change: api/REVIEW.md` and `changed by this change: docs/REVIEW.md`, none of `U1`, `A2`, `W1`; step 4 prints `R1` and `W1`, not `A1`.
+- Tests of tasks 1.1-1.3 (`ReviewRules`, `RulesTheChangeWritesProperty` in `tests/test_integration_run.py`) pass; the property test fails on a mutation that reads a `REVIEW.md` from the working copy (`'DIFF' unexpectedly found`, on its explicit example with an edited root file and a deleted `a/b/REVIEW.md`). The task 1.5 test fails on the old `acceptance.md` and passes on the new one.
 
 ## Not Verified
 
-<!-- Filled during apply: what stayed unproven and why. Write: nothing - if all proven. -->
+- Steps 5-6 of the Live Scenario: two `/spec-next` runs typed by the owner in a Claude Code session (paid, about a dollar). Without them the scenarios `A folder rule` and `An older solo-sdd` of `spec-next` are checked by the text of `acceptance.md` (task 1.5) only: that a real `Review:` prompt holds `A1` under `applies to: api/` and no `W1`, and that a fake `solo-sdd` exiting 2 gives `R1`, no `U1` and `review rules: failed (exit 2)`. A row in the first table of `docs/waiting.md`.
 
 ## Decisions Without Owner
 
 <!-- Filled during apply: choices made without asking, and new changes created for out-of-scope work. -->
 - The root `REVIEW.md` is now read at the base ref, not from the working copy: a change cannot weaken the rules of its own review; an edit of `REVIEW.md` takes effect for the changes after it is merged.
 - `review-principles` parallel mode still measures only the root rules; its `with` variant no longer matches what acceptance hands over in a project with folder files. Left for a separate change if the owner keeps folder files.
-- With no base branch (`base_ref` is `HEAD`) the command refuses rather than guessing: a committed `REVIEW.md` edit cannot be told from the base there, and 7a falls back to the root file.
+- With no base branch (`base_ref` is `HEAD`) the command refuses rather than guessing: a committed `REVIEW.md` edit cannot be told from the base there. This is every run in a repository with no `delivery.base` and no `origin/HEAD`; 7a then falls back to the root file as committed at `HEAD`, never the working copy.
+- The fallback of 7a reads the root `REVIEW.md` at the diff's base too (analyze CRITICAL): a refused call (a path with a newline) must not hand the reviewer a weakened working-copy file.
+- `delivery.base` is read from the working copy by `base_ref`; a diff that changes it is refused (analyze HIGH) rather than read from the base, so `check --changed` keeps its reading.
+- Renames: `review-rules` runs its own `git diff --no-renames` from `base_ref` plus the untracked list instead of `changed_files`: `changed_files` lies in the `tree-hash` block copied into `global/work_hooks.py`, which stays unchanged, and `check --changed` keeps git's default.
+- The root is the git top level of the current folder, and `delivery.base` is read from its `solo-sdd/config`; a broken `solo-sdd/config` is refused with `review rules: <the settings error>` and exit 1 (analyze repeat, MEDIUM).
+- A changed `REVIEW.md` with no base text prints only its `changed by this change:` line; `review rules: none` is printed whenever no base rules text is printed, also before such lines.
+- Every review round gets the call's output for the whole diff from the base, so a folder a rework reaches gets its rules (acceptance.md).
+- analyze repeat, not fixed: passing the diff's base to the command (`--base <ref>`) would close the no-base-branch limit; left out to keep one way of finding the base (`base_ref`, as `check --changed`). A base file not in UTF-8 that the diff also edits prints both its `skipped:` and `changed by this change:` lines. With no commits the fallback has no base and the reviewer gets no project rules.
+- analyze LOW kept, fixed: the report names every `skipped:` line (acceptance.md text only, no requirement: the owner learns of a dropped rules file from the report).
 - The rules of a folder apply to the files under it only, with no precedence between levels: the reviewer gets every level and its folder, as Claude Code `/code-review` names the files "in folders above a committed change" without an order of precedence.
