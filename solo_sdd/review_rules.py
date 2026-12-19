@@ -45,7 +45,9 @@ def base_ref(top):
         # a detached HEAD, or a base that is the change's own branch, whose commits the change writes
         raise Refused("no base branch")
     for ref in (["refs/remotes/origin/" + value, "refs/heads/" + value] if value else ["refs/remotes/origin/HEAD"]):
-        if found(top, "rev-parse", "--verify", "-q", ref) is not None:
+        # an exact ref name only: no reflog (`@{0}`), revision or abbreviated form
+        exact = found(top, "check-ref-format", ref) is not None
+        if exact and found(top, "show-ref", "--verify", "-q", ref) is not None:
             base = found(top, "merge-base", "HEAD", ref)
             if base is not None:
                 return base.decode().strip()
