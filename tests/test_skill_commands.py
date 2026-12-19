@@ -380,6 +380,20 @@ class SkillCommandsTest(unittest.TestCase):
         self.assertIn("`REVIEW.md` from the project root, if there is one, without its `## Unconfirmed` section",
                       flat(skill_text.skill("spec-next")))
 
+    def test_review_rules_of_the_changed_folders(self):
+        """Requirement: Review rules of the changed folders: step 7a hands the reviewer the `solo-sdd review-rules`
+        output of every round, scopes a folder's rules to its files, and falls back to the root file at the base."""
+        text = " ".join(skill_text.read(REPO / "skills/spec-next/acceptance.md").split())
+        for words in ("the output of `solo-sdd review-rules`, called again in every round for the whole diff from the base",
+                      "A folder's rules apply only to the diff files under that folder",
+                      "those under `applies to: <folder>/` to the files under `<folder>/`",
+                      "those under `applies to: all` to every diff file",
+                      "The report names every `skipped:` line of the output",
+                      "2 with the usage text of an older `solo-sdd`",
+                      "read as committed at the base the diff is taken from (`git show <base>:REVIEW.md`), never from "
+                      "the working copy, and the report holds `review rules: failed (exit <code>)`"):
+            self.assertIn(words, text)
+
     def test_project_rules_through_config(self):
         """Requirements: Project rules in config, Project lines as the old source, Lesson from a correction or a fix:
         the rules and skills read the four keys through `solo-sdd config get`, the file value wins over the

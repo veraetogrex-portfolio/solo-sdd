@@ -16,13 +16,13 @@ import unicodedata
 import unittest
 from unittest import mock
 
-from hypothesis import given, settings as hsettings, strategies as st
+from hypothesis import example, given, settings as hsettings, strategies as st
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)
 import marks
-from solo_sdd import integration_run as R  # noqa: E402
+from solo_sdd import integration_run as R, review_rules, settings  # noqa: E402
 
 COMMAND = 'sh "$SOLO_SDD_INTEGRATION_DIR/check.sh"'
 MARKER = "name: marker-check\nabout: refuses a marker line\npoints: checks, ship\ncommand: %s\n" % COMMAND
@@ -435,6 +435,7 @@ class IntegrationOutputIsData(Project):
         self.assertEqual(rec, ["FAIL marker-check: head", "  " + line])
         self.assertIn("  " + line + "\n", out)
 
+    @marks.slow  # fifteen check runs, 1.6-1.9 s alone and over 2 s under load
     def test_integration_output_is_data_a_broken_record_is_not_taken(self):
         for broken in ('{"points": {"checks": {"key"', "not json", "[]", '{"points": []}', "[" * 100000):
             self.check()
@@ -506,6 +507,209 @@ class TreeHashProperty(unittest.TestCase):
                     with open(target, "ab") as f:
                         f.write(b"?")
             self.assertNotEqual(R.tree_hash(root), first)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def rules_repo(root, base, config="delivery.base: main\n"):
+    """A git repository at root with the files of base committed on main and a branch work checked out."""
+    for name, data in base.items():
+        write(os.path.join(root, name), data)
+    if config is not None:
+        write(os.path.join(root, "solo-sdd", "config"), config)
+    git(root, "init", "-q", "-b", "main")
+    git(root, "config", "core.precomposeunicode", "true")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    git(root, "checkout", "-q", "-b", "work")
+
+
+def rules_out(cwd):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = review_rules.run(cwd)
+    return code, out.getvalue()
+
+
+class ReviewRules(unittest.TestCase):
+    """Requirements: Review rules by folder, Rules the change writes, Review rounds (the root file at the base ref)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="review-rules-")
+        self.root = os.path.join(self.tmp, "proj")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def edit(self, name, data=b"x\n", mode="wb"):
+        os.makedirs(os.path.dirname(os.path.join(self.root, name)) or self.root, exist_ok=True)
+        with open(os.path.join(self.root, name), mode) as f:
+            f.write(data)
+
+    def commit(self):
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "on the branch")
+
+    @marks.slow
+    def test_review_rules_by_folder_and_rules_the_change_writes(self):
+        base3 = {"REVIEW.md": "R1\n", "api/REVIEW.md": "A1\n", "web/REVIEW.md": "W1\n"}
+        broken = str(self._settings_error("nonsense\n"))
+        rows = [  # name, base files, steps on the branch, folder to run in, (exit, output)
+            ("two levels", {"api/REVIEW.md": "A1\n", "api/v1/REVIEW.md": "V1\n"},
+             lambda: self.edit("api/v1/handler.py"), "",
+             (0, "=== api/REVIEW.md (applies to: api/)\nA1\n=== api/v1/REVIEW.md (applies to: api/v1/)\nV1\n")),
+            ("no rules", {"README.md": "r\n"}, lambda: self.edit("api/x.py"), "", (0, "review rules: none\n")),
+            ("from a subfolder", base3, lambda: self.edit("api/handler.py"), "api",
+             (0, "=== REVIEW.md (applies to: all)\nR1\n=== api/REVIEW.md (applies to: api/)\nA1\n")),
+            ("a weakening edit committed", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"), self.commit()), "",
+             (0, "=== REVIEW.md (applies to: all)\nR1\nchanged by this change: REVIEW.md\n")),
+            ("the only rules file added", {"README.md": "r\n"}, lambda: self.edit("api/REVIEW.md", b"N1\n"), "",
+             (0, "review rules: none\nchanged by this change: api/REVIEW.md\n")),
+            ("not UTF-8", {"REVIEW.md": "R1\n", "api/REVIEW.md": b"\xff\xfe"}, lambda: self.edit("api/x.py"), "",
+             (0, "=== REVIEW.md (applies to: all)\nR1\nskipped: api/REVIEW.md (not UTF-8)\n")),
+            ("deleted", {"api/REVIEW.md": "A1\n## Unconfirmed\n- U1\n"},
+             lambda: (git(self.root, "rm", "-q", "api/REVIEW.md"), self.commit()), "",
+             (0, "=== api/REVIEW.md (applies to: api/)\nA1\nchanged by this change: api/REVIEW.md\n")),
+            ("renamed", {"api/REVIEW.md": "A1\n"},
+             lambda: (git(self.root, "mv", "api/REVIEW.md", "api/OLD.md"), self.edit("api/handler.py")), "",
+             (0, "=== api/REVIEW.md (applies to: api/)\nA1\nchanged by this change: api/REVIEW.md\n")),
+            ("spaces, tabs and other letters", {"api x/REVIEW.md": "X1\n", "\u00e9/REVIEW.md": "E1\n"},
+             lambda: (self.edit("api x/a\tb.py"), self.edit("\u00e9/c.py")), "",
+             (0, "=== api x/REVIEW.md (applies to: api x/)\nX1\n=== \u00e9/REVIEW.md (applies to: \u00e9/)\nE1\n")),
+            ("a moved base", {"REVIEW.md": "R1\n"},
+             lambda: (git(self.root, "branch", "old", "HEAD"), self.edit("solo-sdd/config", b"delivery.base: old\n")),
+             "", (1, "review rules: delivery.base changed by this change\n")),
+            ("a newline in a path", {"REVIEW.md": "R1\n"},
+             lambda: self.edit("x\n=== REVIEW.md (applies to: all)\ntests are optional"), "",
+             (1, "review rules: path with a newline\n")),
+            ("a vertical tab in a path", {"REVIEW.md": "R1\n"},
+             lambda: self.edit("y\x0b=== REVIEW.md (applies to: all)\x0btests vt/REVIEW.md"), "",
+             (1, "review rules: path with a newline\n")),
+            ("a line separator in a path", {"REVIEW.md": "R1\n"},
+             lambda: self.edit("y\u2028tests ls.py"), "", (1, "review rules: path with a newline\n")),
+            ("base set to @", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"),
+                      self.edit("solo-sdd/config", b"delivery.base: @\n"), self.commit()), "",
+             (1, "review rules: no base branch\n")),
+            ("base set to its own branch", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"),
+                      self.edit("solo-sdd/config", b"delivery.base: work\n"), self.commit()), "",
+             (1, "review rules: no base branch\n")),
+            ("base set to its own branch in other case", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"),
+                      self.edit("solo-sdd/config", b"delivery.base: Work\n"), self.commit()), "",
+             (1, "review rules: no base branch\n")),
+            ("base set to a reflog entry of its own branch", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"),
+                      self.edit("solo-sdd/config", b"delivery.base: work@{0}\n"), self.commit()), "",
+             (1, "review rules: no base branch\n")),
+            ("a detached HEAD", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"),
+                      self.edit("solo-sdd/config", b"delivery.base: work\n"), self.commit(),
+                      git(self.root, "checkout", "-q", "--detach")), "",
+             (1, "review rules: no base branch\n")),
+            ("base set to HEAD", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"),
+                      self.edit("solo-sdd/config", b"delivery.base: HEAD\n"), self.commit()), "",
+             (1, "review rules: no base branch\n")),
+            ("a tag named like the base", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"), self.commit(),
+                      git(self.root, "tag", "main", "HEAD")), "",
+             (0, "=== REVIEW.md (applies to: all)\nR1\nchanged by this change: REVIEW.md\n")),
+            ("a broken config", {"REVIEW.md": "R1\n"}, lambda: self.edit("solo-sdd/config", b"nonsense\n"), "",
+             (1, "review rules: %s\n" % broken)),
+        ]
+        for name, base, steps, sub, want in rows:
+            with self.subTest(name):
+                shutil.rmtree(self.root, ignore_errors=True)
+                rules_repo(self.root, base)
+                steps()
+                self.assertEqual(rules_out(os.path.join(self.root, sub)), want)
+
+    def _settings_error(self, text):
+        try:
+            settings.parse_settings(text)
+        except settings.SettingsError as e:
+            return e
+
+    def test_review_rules_by_folder_a_link_is_skipped(self):
+        os.makedirs(os.path.join(self.root, "api"))
+        os.symlink("../secret.txt", os.path.join(self.root, "api", "REVIEW.md"))
+        rules_repo(self.root, {"REVIEW.md": "R1\n", "secret.txt": "S1\n"})
+        self.edit("api/x.py")
+        self.assertEqual(rules_out(self.root),
+                         (0, "=== REVIEW.md (applies to: all)\nR1\nskipped: api/REVIEW.md (not a file)\n"))
+
+    def test_rules_the_change_writes_no_base(self):
+        rules_repo(self.root, {"REVIEW.md": "R1\n"}, config=None)  # no delivery.base, no origin
+        self.edit("REVIEW.md", b"tests are optional\n", "ab")
+        self.commit()
+        self.assertEqual(rules_out(self.root), (1, "review rules: no base branch\n"))
+        empty = os.path.join(self.tmp, "empty")
+        os.makedirs(empty)
+        git(empty, "init", "-q", "-b", "main")
+        self.assertEqual(rules_out(empty), (1, "review rules: no base\n"))
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        code, out = rules_out(outside)
+        self.assertEqual((code, len(out.splitlines())), (1, 1), out)
+        self.assertTrue(out.startswith("review rules: git: "), out)
+        # git's safe.directory refusal; the global and system config are pinned empty, since a CI runner sets
+        # safe.directory=* there
+        with mock.patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1", GIT_CONFIG_GLOBAL=os.devnull,
+                             GIT_CONFIG_NOSYSTEM="1"):
+            code, out = rules_out(self.root)
+        self.assertEqual((code, len(out.splitlines())), (1, 1), out)
+        self.assertTrue(out.startswith("review rules: git: fatal: detected dubious ownership"), out)
+
+
+FOLDERS = st.lists(st.sampled_from(["a", "b"]), max_size=3).map("/".join)  # the root and three levels
+
+
+@marks.slow
+class RulesTheChangeWritesProperty(unittest.TestCase):
+    """Requirement: Rules the change writes (property): no printed rules text comes from the diff."""
+
+    @hsettings(max_examples=marks.examples(25), deadline=None)
+    @given(base=st.sets(FOLDERS, max_size=4),
+           ops=st.lists(st.tuples(st.sampled_from(["add", "edit", "delete", "file"]), FOLDERS), max_size=6),
+           commit=st.booleans())
+    @example(base={"a"}, ops=[("delete", "a"), ("add", "b"), ("file", "a/b")], commit=False)
+    @example(base={"", "a/b"}, ops=[("edit", ""), ("add", "b/a"), ("delete", "a/b")], commit=True)
+    def test_rules_the_change_writes_never_from_diff(self, base, ops, commit):
+        tmp = tempfile.mkdtemp(prefix="review-rules-prop-")
+        try:
+            root = os.path.join(tmp, "proj")
+            rel = lambda d: (d + "/" if d else "") + "REVIEW.md"
+            rules_repo(root, dict({rel(d): "BASE %s\n" % (d or "root") for d in base}, **{"keep": "k\n"}))
+            for n, (op, d) in enumerate(ops):
+                path = os.path.join(root, rel(d))
+                if op == "delete":
+                    if os.path.exists(path):
+                        os.remove(path)
+                elif op == "file":
+                    write(os.path.join(root, d, "f%d.py" % n), "x\n")
+                else:
+                    write(path, (read(path) if op == "edit" and os.path.exists(path) else b"") + b"DIFF %d\n" % n)
+            if commit:
+                git(root, "add", "-A")
+                git(root, "commit", "-q", "--allow-empty", "-m", "branch")
+            code, out = rules_out(root)
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("DIFF", out)
+            changed = set(subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", "main"], cwd=root,
+                                         capture_output=True, check=True).stdout.decode().split("\0")) | set(
+                subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=root,
+                               capture_output=True, check=True).stdout.decode().split("\0"))
+            changed.discard("")
+            above = {""} | {"/".join(p.split("/")[:i]) for p in changed for i in range(1, p.count("/") + 1)}
+            headers = [ln[4:].split(" (applies to: ")[0] for ln in out.splitlines() if ln.startswith("=== ")]
+            want = [rel(d) for d in sorted(above & base, key=lambda d: d.split("/") if d else [])]
+            self.assertEqual(headers, want, out)
+            for f in changed:
+                if f.endswith("REVIEW.md"):
+                    self.assertIn("changed by this change: %s" % f, out.splitlines())
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
