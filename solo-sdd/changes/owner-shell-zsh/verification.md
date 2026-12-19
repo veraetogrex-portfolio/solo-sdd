@@ -30,7 +30,8 @@ Not needed: zsh and bash ship with macOS, where the stand runs; the subagents ru
 - Step 3: three answers to `prompt-paths.md` on the branch's section 1, each `both shells words: yes` (two use an array with `"${FILES[@]}"`, one two quoted variables).
 - Step 4, the control on section 1 of `dca3c1e`: `prompt-glob.md` 3 of 3 `yes`, `prompt-paths.md` 3 of 3 `yes`; the branch text gave 3 of 3 and 3 of 3.
 - Step 5: `python3 tests/stands/owner-shell.py --selftest` prints `5 of 5 references graded as expected`; `--run` on `wrong-paths.md` shows bash printing `2 one.txt` and `5 two.txt` and zsh `wc: one.txt two.txt: open: No such file or directory`.
-- `/usr/bin/python3 tests/run.py --jobs 5 --tier slow` -> `files: 43, failed: 0, seconds: 272.0` (before the unfenced-line reader); lint silent; `solo-sdd validate --all` 0 errors.
+- `/usr/bin/python3 tests/run.py --jobs 5 --tier slow` after the last code edit (`79fa9dd`) -> `files: 43, failed: 0, seconds: 267.6`; lint silent; `solo-sdd validate --all` 0 errors. The 12 counted live answers still pass the final runner's refusals.
+- Independent acceptance: 5 rounds and the extra round; each found one new Important in the stand's `cd` refusal, all fixed, the last fix unreviewed (Not Verified). Not archived.
 - Practitioner checks run: zsh NOMATCH (`wrong-glob.md`), zsh SH_WORD_SPLIT and ShellCheck SC2086 (`wrong-paths.md`).
 
 ## Not Verified
