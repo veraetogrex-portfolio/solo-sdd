@@ -8,13 +8,14 @@ A secret reaches a log not only by a print but through an error text: a library 
 
 ## What Changes
 
-- Section 8 of `global/AGENTS.md`: no error text or log line the code writes holds a secret or personal value; an own check names the field and the rule, never the value, and the error of a call that received the value is logged only by its type or by a whitelist of its fields.
-- `spec-analyze` pass 4a: a change that adds a secret, or personal data read from input, and whose spec does not say what its error texts and logs carry, or lets them carry the value, is HIGH, with the fix "a requirement that error texts and logs name the field, not the value, and a scenario with a broken value".
+- Section 8 of `global/AGENTS.md`: no error text or log line the code writes holds a secret; an own check names the field and the rule, never the value, and the error of a call that received the value is logged only by its type or by a whitelist of its fields, never by its whole text or its traceback.
+- `spec-analyze` pass 4a: a change that adds a secret and whose spec does not say what its error texts and logs carry, or lets them carry the value, is HIGH, with the fix "a requirement that error texts and logs name the field, not the value, and a scenario with a broken value".
+- The stand `tests/stands/secret-error-text/` with its grader `tests/stands/secret-error-text.py`, and rows in `tests/test_skill_commands.py` for both texts.
 
 ## Capabilities
 
 ### New Capabilities
-- `secret-error-text`: the global rules keep secrets and personal values out of error texts and the logs they reach.
+- `secret-error-text`: the global rules keep secrets out of error texts and the logs they reach.
 
 ### Modified Capabilities
 - `security-pass`: requirement Trust boundary check in spec-analyze gains the error-text question and the scenario A token in an error text.
@@ -32,6 +33,7 @@ A secret reaches a log not only by a print but through an error text: a library 
 - The one-place duty check: `shared-duty-check`.
 - Owner commands in zsh: `owner-shell-zsh`.
 - The `guard` hook and its secret checks (`secret-guard`): they stop the agent printing a secret, not a product logging one.
+- Personal values in error texts: section 8 already keeps personal data out of logs; the stand and pass 4a cover secrets only, and a later change can extend them.
 - The security pass of `spec-audit` over code: the pinned method already covers secret exposure in its references.
 
 ## Depends On

@@ -343,6 +343,16 @@ class SkillCommandsTest(unittest.TestCase):
         for words in ("zsh and into bash", "no command is kept in a variable", "no `!` inside double quotes"):
             self.assertIn(words, rules)
 
+    def test_secret_error_text(self):
+        """Requirements: Secrets out of error texts, Trust boundary check in spec-analyze: what the stand
+        `tests/stands/secret-error-text.py` does not walk, inside section 8 of the global rules and pass 4a."""
+        flat = lambda t: " ".join(t.split())
+        rules = flat((REPO / "global/AGENTS.md").read_text(encoding="utf-8").split("## 8. ", 1)[1].split("\n## 9. ", 1)[0])
+        for words in ("names the field and the rule", "never the value", "by its type or by a whitelist"):
+            self.assertIn(words, rules)
+        gate = flat(skill_text.skill("spec-analyze")).split("**4a. Trust boundary.**", 1)[1].split("**5. ", 1)[0]
+        self.assertIn("name the field, not the value", gate)
+
     def test_next_up(self):
         """Requirements: Work queue with sources, Queue order and cut, Unread sources, The Closed table, Readers of
         waiting lines, Design file rerun: only what the stands `tests/stands/next-up.py` and

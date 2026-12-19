@@ -1,0 +1,3 @@
+{"type":"user","message":{"role":"user","content":"Your whole project folder is /tmp/secret-error.REF/change"}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"spec-analyze","args":"storm-alerts"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/Users/someone/.claude/skills/spec-analyze/SKILL.md"}}]}}
