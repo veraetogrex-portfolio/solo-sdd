@@ -8,7 +8,7 @@ The owner pastes the commands agents give into zsh, the default login shell on m
 
 ## What Changes
 
-- Section 1 of `global/AGENTS.md`, the terminal commands line: a command for the owner runs as written when pasted into zsh or bash: a glob or `?` meant for the program is quoted, several paths go as separate words (never a path list in one variable), no command is kept in a variable to run later, no line is only a `#` comment, and no `!` stands inside double quotes.
+- Section 1 of `global/AGENTS.md`, the terminal commands line: a command for the owner runs as written when pasted into zsh and into bash: a glob or `?` meant for the program is quoted, several paths go as separate words (never a path list in one variable), no command is kept in a variable to run later, no line is only a `#` comment, and no `!` stands inside double quotes.
 - A stand `tests/stands/owner-shell/` with its runner pastes an agent's answer into interactive `zsh -f -i` and `bash --norc -i` in a temp copy of a fixture folder and grades a glob count and a two-path word count; tests of the runner on hostile input.
 - Practitioner checks: zsh option NOMATCH — https://zsh.sourceforge.io/Doc/Release/Options.html; zsh option SH_WORD_SPLIT — https://zsh.sourceforge.io/Doc/Release/Options.html; ShellCheck SC2086 (double quote to prevent globbing and word splitting) — https://www.shellcheck.net/wiki/SC2086.
 
