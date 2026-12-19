@@ -435,6 +435,7 @@ class IntegrationOutputIsData(Project):
         self.assertEqual(rec, ["FAIL marker-check: head", "  " + line])
         self.assertIn("  " + line + "\n", out)
 
+    @marks.slow  # fifteen check runs, 1.6-1.9 s alone and over 2 s under load
     def test_integration_output_is_data_a_broken_record_is_not_taken(self):
         for broken in ('{"points": {"checks": {"key"', "not json", "[]", '{"points": []}', "[" * 100000):
             self.check()
