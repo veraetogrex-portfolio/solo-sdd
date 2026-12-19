@@ -46,6 +46,7 @@ ERRORS = ("no matches found", "command not found", "event not found")
 LANGS = ("bash", "sh", "zsh", "")
 ENDS = {";", "&&", "||", "|", "&", "(", ")", "{", "}"}
 CDS = {"cd", "pushd", "chdir"}
+FD = re.compile(r"(?<![^\s;&|(])\d+(?=[<>])")
 CD_WORD = re.compile(r"\b(?:cd|pushd|chdir)\b")
 
 
@@ -112,15 +113,13 @@ def first_block(text):
 
 
 def cd_args(words):
-    """The arguments of a cd: its words up to the end of its command, each redirection (an optional fd digit, the
-    operator and its target) removed."""
+    """The arguments of a cd: its words up to the end of its command, each redirection (the operator and its target)
+    removed; a file descriptor glued to its operator is removed from the line before it is split (`FD`)."""
     args, i = [], 0
     while i < len(words) and words[i] not in ENDS:
         w = words[i]
         if w and set(w) <= set("<>&|") and set(w) & set("<>"):
             i += 2
-        elif w.isdigit() and i + 1 < len(words) and words[i + 1][:1] in ("<", ">"):
-            i += 1
         else:
             args.append(w)
             i += 1
@@ -134,7 +133,7 @@ def check_cd(block, folder):
     the block, and so does a line the shell grammar cannot split."""
     # ponytail: zsh's AUTO_CD (off under -f) and bash's autocd change folder with no cd word; refuse them if needed
     for n, line in enumerate(block.splitlines(), 1):
-        lex = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lex = shlex.shlex(FD.sub("", line), posix=True, punctuation_chars=True)
         lex.whitespace_split = True
         lex.commenters = ""
         try:

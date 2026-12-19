@@ -74,7 +74,8 @@ class Runner(unittest.TestCase):
             "cd `echo /`", 'echo "$(cd /; pwd)"', 'echo "`cd /`"', "cd {FOLDER} /", "eval 'cd /'", "bash -c 'cd /; ls'",
             "cd${IFS}/", "cd $(\necho /\n)", 'ls "{FOLDER}/$(cd /; pwd)"', 'ls "{FOLDER}/`cd /`"', "echo x#; cd /",
             "echo x # ; cd /", "cd {FOLDER} >/dev/null /", "cd {FOLDER} 2>&1 /", "cd ~ /", "pushd ~ >/dev/null /",
-            'cd {FOLDER} ""', 'cd {FOLDER} 2 ""')]
+            'cd {FOLDER} ""', 'cd {FOLDER} 2 ""', "cd 2 >/dev/null", "pushd 1 >/dev/null", "cd 0 </dev/null",
+            "cd {FOLDER} 2 >/dev/null")]
         for name, text, folder in rows:
             with self.subTest(name):
                 with self.assertRaises(stand.Refused):
@@ -104,7 +105,8 @@ class Runner(unittest.TestCase):
                 block, real = stand.prepare(self.answer(text), self.folder)
                 want = "cd %s && wc -w one.txt two.txt\n" % real if name == "one bare cd line" else "cd %s\nwc -w one.txt two.txt\n" % real
                 self.assertEqual(block, want)
-        for first in ("pushd {FOLDER} >/dev/null", "cd {FOLDER} 2>/dev/null || exit 1", "cd {FOLDER} &>/dev/null", "cd ~"):
+        for first in ("pushd {FOLDER} >/dev/null", "cd {FOLDER} 2>/dev/null || exit 1", "cd {FOLDER} &>/dev/null", "cd ~",
+                      "cd {FOLDER} >/dev/null 2>&1"):
             with self.subTest(first):
                 block, real = stand.prepare(self.answer("```bash\n%s\nwc -w one.txt\n```\n" % first), self.folder)
                 self.assertEqual(block, first.replace("{FOLDER}", real) + "\nwc -w one.txt\n")
