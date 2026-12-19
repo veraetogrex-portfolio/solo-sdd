@@ -1,6 +1,7 @@
 """`solo-sdd review-rules`: the REVIEW.md files that apply to the diff of a change, each read at the base ref, so a
 change cannot write the rules of its own review."""
 import os
+import unicodedata
 
 from solo_sdd import integration_run as R, settings
 
@@ -39,8 +40,10 @@ def base_ref(top):
     if not found(top, "rev-parse", "--verify", "-q", "HEAD"):
         raise Refused("no base")
     branch = found(top, "symbolic-ref", "-q", "--short", "HEAD")
-    if value and branch is not None and branch.decode().strip() == value:
-        raise Refused("no base branch")  # the base would be the change's own branch, whose commits it writes
+    same = lambda a: unicodedata.normalize("NFC", a).casefold()  # one ref on a case- or form-blind file system
+    if branch is None or (value and same(branch.decode("utf-8", "replace").strip()) == same(value)):
+        # a detached HEAD, or a base that is the change's own branch, whose commits the change writes
+        raise Refused("no base branch")
     for ref in (["refs/remotes/origin/" + value, "refs/heads/" + value] if value else ["refs/remotes/origin/HEAD"]):
         if found(top, "rev-parse", "--verify", "-q", ref) is not None:
             base = found(top, "merge-base", "HEAD", ref)
@@ -50,8 +53,8 @@ def base_ref(top):
 
 
 def found(top, *args):
-    """The output of a git call that answers by its exit code; None when git exits 1 with nothing on stderr (no such
-    ref, no common ancestor), Refused on any other failure."""
+    """The output of a git call that answers by its exit code; None when git fails with nothing on stderr (no such
+    ref, no common ancestor, a detached HEAD), Refused on any other failure."""
     try:
         return R.git(top, *args)
     except R.CheckError as e:
