@@ -1,5 +1,5 @@
 """Connecting work_hooks.py and process-guard.py hooks in ~/.claude/settings.json and removing them back by the recorded steps."""
-import copy, json, os, sys, time
+import copy, json, os, re, shutil, subprocess, sys, time
 
 from solo_sdd import layout
 
@@ -40,12 +40,67 @@ def _cmd(sub, **k):
     return dict({"type": "command", "command": G + sub}, **k)
 
 
+SKILL_EVENT = "PreSkillShellCommand"  # Claude Code 2.1.332+: a skill's inline shell command; older versions show a startup dialog for it
+SKILL_MIN = (2, 1, 332)
+VERSION_TIMEOUT = 5  # seconds for `claude --version`
+
+
+def _guard():
+    return _cmd("guard", timeout=10, onFailure="block")
+
+
+def skill_entry():
+    """The guard entry of SKILL_EVENT: no matcher, so every tool_name (Bash, PowerShell) reaches it."""
+    return {"hooks": [_guard()]}
+
+
+def claude_version():
+    """((major, minor, patch), None) from `claude --version` of the claude on PATH, else (None, reason)."""
+    exe = shutil.which("claude")
+    if not exe:
+        return None, "claude not found"
+    try:
+        p = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return None, "claude --version failed: timeout"
+    except (OSError, ValueError) as e:
+        return None, "claude --version failed: %s" % e
+    if p.returncode:
+        return None, "claude --version failed: exit %d" % p.returncode
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", p.stdout)
+    if not m:
+        return None, "claude --version failed: no version in the output"
+    return tuple(int(x) for x in m.groups()), None
+
+
+def skill_connected(settings):
+    """hooks.PreSkillShellCommand holds an entry running work_hooks.py, recorded or the owner's."""
+    h = settings.get("hooks") if isinstance(settings, dict) and isinstance(settings.get("hooks"), dict) else {}
+    lst = h.get(SKILL_EVENT)
+    return isinstance(lst, list) and any(_ours(g) for g in lst)
+
+
+def skill_recorded(steps):
+    """The SKILL_EVENT entries the recorded steps leave in place, in their recorded text: a later release may write
+    another text, and install still knows its own entry by the record, never by today's text."""
+    left = []
+    for step in steps or []:
+        for ev in step.get("hooks", []) if isinstance(step, dict) else []:
+            if not (isinstance(ev, dict) and ev.get("event") == SKILL_EVENT):
+                continue
+            for r in ev.get("removed", []):
+                if isinstance(r, list) and len(r) == 2 and r[1] in left:
+                    left.remove(r[1])
+            left += list(ev.get("added", []))
+    return left
+
+
 def _need():
     b = _cmd("beat", **{"async": True, "timeout": 5})
     need = {}
     add = lambda e, g: need.setdefault(e, []).append(g)
     add("SessionStart", {"hooks": [_cmd("context", timeout=15)]})
-    add("PreToolUse", {"matcher": "Bash|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|Agent|EnterWorktree|SubagentHandback|AskUserQuestion", "hooks": [_cmd("guard", timeout=10, onFailure="block")]})
+    add("PreToolUse", {"matcher": "Bash|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|Agent|EnterWorktree|SubagentHandback|AskUserQuestion", "hooks": [_guard()]})
     add("SubagentStart", {"hooks": [_cmd("subagent-context", timeout=10)]})
     add("PreToolUse", {"matcher": "*", "hooks": [b]})
     add("PostToolUse", {"matcher": "*", "hooks": [b]})
@@ -104,13 +159,16 @@ def load(p):
     return s, raw
 
 
-def apply(settings):
-    """(new settings, step|None); the originals are not changed."""
+def apply(settings, skill=None, recorded=()):
+    """(new settings, step|None); the originals are not changed. `skill` is the wish for SKILL_EVENT: True replaces a
+    recorded entry of another text and connects the guard entry unless an entry running work_hooks.py is there, False
+    removes the entries install recorded (`recorded`, from skill_recorded), None leaves the event as it is; no run
+    touches an owner's entry."""
     s = copy.deepcopy(settings)
     need, step = _need(), {}
     h = s.setdefault("hooks", {})
     had_pre, events = "PreToolUse" in h, []
-    for e in list(need) + [e for e in h if e not in need]:
+    for e in list(need) + [e for e in h if e not in need and e != SKILL_EVENT]:
         have = [(i, g) for i, g in enumerate(h.get(e, [])) if _ours(g)]
         want = need.get(e, [])
         if [g for _, g in have] == want:
@@ -121,6 +179,21 @@ def apply(settings):
         h.setdefault("PreToolUse", []).append(GUARD)
         events.append({"event": "PreToolUse", "added": [GUARD], "removed": [], "created": not had_pre and not any(
             ev["event"] == "PreToolUse" for ev in events)})
+    lst = h.get(SKILL_EVENT) if isinstance(h.get(SKILL_EVENT), list) else []
+    if skill is not None:
+        mine, pool, stale = skill_entry(), list(recorded), []
+        for i, g in enumerate(lst):
+            if g in pool and (skill is False or g != mine):
+                pool.remove(g)
+                stale.append(i)
+        keep = [g for i, g in enumerate(lst) if i not in stale]
+        add = [mine] if skill and not any(_ours(g) for g in keep) else []
+        if stale or add:
+            events.append({"event": SKILL_EVENT, "added": add, "removed": [[i, lst[i]] for i in stale], "created": SKILL_EVENT not in h})
+            if keep + add:
+                h[SKILL_EVENT] = keep + add
+            else:  # a settings file naming the event opens a startup dialog on 2.1.331 and older
+                del h[SKILL_EVENT]
     if events:
         step["hooks"] = events
     if "statusLine" not in s:
@@ -168,10 +241,10 @@ def _dump(s):
     return (json.dumps(s, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def connect():
+def connect(skill=None, recorded=()):
     p = path()
     s, raw = load(p)
-    new, step = apply({} if s is None else s)
+    new, step = apply({} if s is None else s, skill, recorded)
     if step is None:
         return None
     data = _dump(new)
@@ -239,10 +312,12 @@ def prune(settings, before):
 def setup():
     """Connects the hooks and records the step in the state. 0 is success, 1 means the settings are unusable (file untouched)."""
     p = path()
+    version, why = claude_version()
+    skill = None if version is None else version >= SKILL_MIN
     try:
         before, _ = load(p)
         state = layout.load_state()
-        step = connect()
+        step = connect(skill, skill_recorded(state.get("_hooks")))
     except (ValueError, OSError) as e:
         print(f"fail settings: {e}")
         return 1
@@ -256,7 +331,18 @@ def setup():
     print("ok: hooks connected, open /hooks or restart Claude Code")
     print(f"subagent depth {value}: " + ("set by the owner, not changed" if own else "written, applies to new sessions"))
     print("sandbox read deny: " + sandbox_read(load(p)[0])[1])
+    print("skill shell guard: " + skill_line(version, why, skill_connected(load(p)[0])))
     return 0
+
+
+def skill_line(version, why, connected):
+    """The `skill shell guard:` text of install after the run."""
+    if version is None:
+        return ("unchanged, " if connected else "off, ") + why
+    v = ".".join(map(str, version))
+    if version >= SKILL_MIN:
+        return "on"
+    return "off, Claude Code %s" % v + ("; your own entry stays in ~/.claude/settings.json" if connected else "")
 
 
 def restore(steps):

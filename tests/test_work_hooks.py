@@ -359,6 +359,96 @@ class SecretChecksFailClosed(HookCase):
         self.assertTrue(any("secret checks" in l and "onFailure" in l for l in docs), "docs/hooks.md: one line names both")
 
 
+class SkillShellGuard(HookCase):
+    """Requirements: Skill shell commands guarded; Unreadable skill shell input refused. Each row runs the real entry
+    point as a process with the PreSkillShellCommand input the 2.1.332 binary sends."""
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(REPO, "solo-sdd"))
+
+    def event(self, command, tool="Bash", **extra):
+        inp = {"session_id": "S1", "cwd": REPO, "hook_event_name": "PreSkillShellCommand", "tool_name": tool,
+               "tool_input": {"command": command}, "tool_use_id": "t1", "command_name": "probe", "command_source": "projectSettings",
+               "invoked_by": "user"}
+        return dict(inp, **extra)
+
+    def raw(self, stdin):
+        r = subprocess.run([PY, HOOK, "guard"], input=stdin, capture_output=True, env=ENV, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.decode("utf-8")
+
+    def log_text(self):
+        log = os.path.join(H, ".claude/hook-state/errors.log")
+        if not os.path.exists(log):
+            return ""
+        text = open(log).read()
+        os.remove(log)
+        return text
+
+    def test_skill_shell_commands_guarded(self):
+        rows = (("cat .env", "Bash", ".env"), ("printenv", "Bash", "environment"), ("git push --force origin HEAD", "Bash", "forced push"),
+                ("gh pr merge 5 --squash", "Bash", "sdd-pr.py merge"),
+                ("echo 'export SOLO_SDD_EXPENSIVE_OK=1' >> ~/.zshrc", "Bash", "SOLO_SDD_EXPENSIVE_OK"),
+                ("codex exec 'run the acceptance tests'", "Bash", "model"), ("cat .env", "PowerShell", ".env"))
+        for command, tool, why in rows:
+            with self.subTest(command, tool=tool):
+                out = json.loads(entry("guard", self.event(command, tool)))["hookSpecificOutput"]
+                self.assertEqual(out["hookEventName"], "PreSkillShellCommand")
+                self.assertEqual(out["permissionDecision"], "deny")
+                self.assertIn(why, out["permissionDecisionReason"])
+                self.assertEqual(out["permissionDecisionReason"], reason({"tool_name": "Bash", "tool_input": {"command": command}}),
+                                 "the same check's reason as for a Bash call")
+        for command in ("git status --short", "codex --worktree"):
+            with self.subTest(command):
+                self.assertEqual(entry("guard", self.event(command)), "")
+        for command in ("cat .env", "codex --worktree"):  # the Claude Code and Codex PreToolUse form goes the old way
+            with self.subTest("PreToolUse " + command):
+                out = json.loads(entry("guard", {"session_id": "S1", "cwd": REPO, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                                 "tool_input": {"command": command}}))["hookSpecificOutput"]
+                self.assertEqual((out["hookEventName"], out["permissionDecision"]), ("PreToolUse", "deny"))
+
+    def test_unreadable_skill_shell_input_refused(self):
+        good = json.dumps(self.event("git status --short"))
+        no_cwd = self.event("cat .env")
+        del no_cwd["cwd"]
+        no_cmd = self.event("x")
+        del no_cmd["tool_input"]["command"]
+        rows = ["not json", good[:len(good) // 2], "[1]",
+                json.dumps(self.event("x", tool_input=["cat .env"])), json.dumps(no_cmd),
+                json.dumps(self.event(None)), json.dumps(self.event(["cat", ".env"])),
+                json.dumps(no_cwd), json.dumps(self.event("cat .env", cwd=5)), json.dumps(self.event("cat .env", cwd=None))]
+        for stdin in rows:
+            with self.subTest(stdin[:60]):
+                out = json.loads(self.raw(stdin.encode("utf-8")))["hookSpecificOutput"]
+                self.assertEqual(out["permissionDecision"], "deny")
+                self.assertIn("~/.claude/hook-state/errors.log", out["permissionDecisionReason"])
+                self.assertIn("guard input", self.log_text())
+
+    def test_skill_shell_guard_in_the_docs(self):
+        docs = open(os.path.join(os.path.dirname(os.path.dirname(HOOK)), "docs", "hooks.md")).read().splitlines()
+        for words in (("| `guard` | PreSkillShellCommand |",), ("2.1.332", "install --hooks", "startup dialog"),
+                      ("Downgrading", "your own entry stays"), ("Other clients", "older than 2.1.332"),
+                      ("PowerShell-only forms",), ("Codex has no such event",), ("`PreSkillShellCommand` event", "errors.log")):
+            with self.subTest(words):
+                self.assertTrue(any(all(w in l for w in words) for l in docs), words)
+
+    @marks.slow
+    def test_unreadable_skill_shell_input_refused_hostile_text(self):
+        for command in ("echo " + "a" * 100_000, "echo " + "$(" * 50_000, "echo \x01\x1b[31m\x7f",
+                        "echo \"it's\"\n'quoted' \\\"x\\\"\ncat .env"):
+            with self.subTest(command[:40]):
+                t = time.monotonic()
+                out = entry("guard", self.event(command))
+                self.assertLess(time.monotonic() - t, 8)
+                if out:
+                    self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+        bad = json.dumps(self.event("cat PLACEHOLDER .env")).encode("utf-8").replace(b"PLACEHOLDER", b"\xff\xfe")
+        out = json.loads(self.raw(bad))["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "deny", "non-UTF-8 bytes beside a .env read")
+        self.log_text()
+
+
 class Models(HookCase):
     def test_models(self):
         assert bash("codex exec 'run the acceptance tests'"), "codex default sol in tests"

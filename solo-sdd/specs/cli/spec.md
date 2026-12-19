@@ -196,11 +196,15 @@ Copies with `drift` on `solo-sdd uninstall` SHALL stay and be listed; copies wit
 - **THEN** the first line is `source: <ROOT> <__version__>` with the current `ROOT`, then the output of `sync.py status`
 
 ### Requirement: Doctor setup checks
-`solo-sdd doctor` SHALL also check and print one line `ok|warn|fail <what>: <detail>` each: if `_hooks` exists, the hook entries are in place (otherwise `fail`), if not, `ok hooks: not connected`; `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` at least 2 (lower or unset: `warn` with `solo-sdd install --hooks`); `_source` matches the current `ROOT` (otherwise or if missing: `warn`); `gh` (missing: `warn`: needed for `ship` and `spec-dispatch`).
+`solo-sdd doctor` SHALL also check and print one line `ok|warn|fail <what>: <detail>` each: if `_hooks` exists, the hook entries other than the `PreSkillShellCommand` one are in place (otherwise `fail`), if not, `ok hooks: not connected`; `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` at least 2 (lower or unset: `warn` with `solo-sdd install --hooks`); `_source` matches the current `ROOT` (otherwise or if missing: `warn`); `gh` (missing: `warn`: needed for `ship` and `spec-dispatch`).
 
 #### Scenario: Hooks
 - **WHEN** `_hooks` is in the state, but the hook entries are not in place, or there is no `_hooks`
 - **THEN** in the first case `fail`, in the second `ok hooks: not connected`
+
+#### Scenario: The skill shell entry removed by hand
+- **WHEN** `_hooks` recorded the `PreSkillShellCommand` entry, the owner removed it from `~/.claude/settings.json`, and every other entry is in place
+- **THEN** the `hooks` row is `ok hooks: in place`, and the `skill shell guard` row reports the missing entry
 
 #### Scenario: Subagent depth
 - **WHEN** `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` is below 2 or not set
