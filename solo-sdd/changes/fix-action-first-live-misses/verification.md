@@ -26,11 +26,21 @@ Step 0, the selftest of task 1.2 and the suite need nothing outside the change's
 
 ## Result
 
-<!-- Filled during apply: date, what was run, what was observed. -->
+2026-12-19, Fallback (the orchestrator under `spec-dispatch`; steps 1-7 need the main session after the merge and `sync.py push`).
+
+- Step 0: `python3 tests/stands/action-first.py selftest` gives `64 of 64 checks passed`. Before the rule edit (task 1.1) it gave `61 of 64 checks passed` with the three new phrase checks `FAIL`.
+- `grep -cF 'a lookup or data pull included' global/AGENTS.md` gives `2`; `python3 tests/test_repo_language.py` gives `OK`; lint prints nothing; `solo-sdd validate fix-action-first-live-misses` gives `0 errors`; `python3 sync.py status` shows the three copies of `global/AGENTS.md` `outdated` (the edit, before `sync.py push`), no `drift`.
+- The Homebrew `python3` (3.15) of this machine lacks `hypothesis`, so the runs used `/usr/bin/python3`, which has `hypothesis` and `pyflakes`.
+- `tests/run.py --jobs 5 --affected global/AGENTS.md tests/stands/action-first.py`: `files: 14, failed: 0, seconds: 152.8`; after review round 1's rework (`--affected global/AGENTS.md`): `files: 14, failed: 0, seconds: 153.3`.
+- `tests/run.py --jobs 5 --tier slow` (once, after the code, before review round 1's two-line rule rework): `files: 42, failed: 1, seconds: 367.3`, the failure `test_work_hooks.HistoryGuard.test_forced_push_refused_broken_input_in_an_assignment`, the wall-clock limit `assert time.monotonic() - t < 10` (11.07 s) at load average 9-12; this change touches neither `global/work_hooks.py` nor its test. By the owner's decision of this run the suite is not rerun: CI decides on the PR.
+- Independent acceptance: 2 rounds; round 1 `Important: 1` (the section 6 lookup example was the stand's own `STEPS` request with its graded opening lines), fixed with an example no stand prompt uses; round 2 `Important: 0`.
+
+Suite: 264 (fix-guard-spaced-assignment) -> 367
 
 ## Not Verified
 
-<!-- Filled during apply: what stayed unproven and why. Write: nothing - if all proven. -->
+- Live steps 1-7: they need the merge, `sync.py push` and `sonnet` subagents of the main session, which the orchestrator cannot launch (Needs); a row in the first table of `docs/waiting.md`.
+- The slow suite is red only in the wall-clock limit of `test_work_hooks.py` under machine load; not rerun (owner's decision of this run), CI on the PR decides.
 
 ## Decisions Without Owner
 
@@ -43,4 +53,6 @@ Step 0, the selftest of task 1.2 and the suite need nothing outside the change's
 - analyze repeat: assess and research fell under neither class (HIGH) → the definition lists an analysis, assessment or research as outcomes, matching the four kinds of the section 1 analysis rule (pull data stays a step request).
 - analyze repeat: What Changes did not carry the outcome examples, and the rules used two names for the class (MEDIUM) → What Changes names them; task 1.2 makes the three rule lines say "a request of steps without a goal" and keeps the phrase to two lines, matching the `2` of its grep.
 - analyze repeat: LOW findings (an unchecked spec-plan scenario carried over unchanged, requirement lengths close to 500, "opens with its actions" read with the main window rule) → no edit: the first is recorded above, the other two hold as written.
+- review round 1 Nit 2: `skills/spec-plan/creation.md:5` keeps the old class name "A request that lists steps without the goal they serve" → left: outside this change's Impact; section 6, loaded in every spec-plan session, defines the class.
+- review round 1 Nit 3: the section 1 pointer paraphrases the definition ("actions with no reason or purpose, a lookup or data pull included") → kept: it shares the class name and the phrase, and a full copy would double the definition in two sections.
 - analyze: LOW findings → step 2's unprinted line is read by the lead (Live Scenario intro), task 1.3 runs the lint, task 2.2 names `0 errors`; the `(inferred)` mark on lookups, a failed analysis-file write and the shared `<stand>/empty` folder of steps 3 and 5 are left as they are: the first is checked on an edit request by step 6, the other two have no stand case and a `No action follows:` run writes no file.

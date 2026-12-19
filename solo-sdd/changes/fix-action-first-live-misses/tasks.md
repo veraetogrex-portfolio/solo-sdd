@@ -6,5 +6,5 @@
 
 ## 2. Acceptance
 
-- [ ] 2.1 Run the Live Scenario from verification.md, or its Fallback, and record the Result, Not Verified and Decisions Without Owner sections; a miss in steps 3-6 is recorded as it came
+- [x] 2.1 Run the Live Scenario from verification.md, or its Fallback, and record the Result, Not Verified and Decisions Without Owner sections; a miss in steps 3-6 is recorded as it came
 - [ ] 2.2 Run `solo-sdd validate fix-action-first-live-misses` (`0 errors`) and archive the change with `solo-sdd archive fix-action-first-live-misses --yes`
