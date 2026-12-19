@@ -4,7 +4,7 @@ Dispatcher: <model>
 Not launched: <id — reason> | none
 Launched together on a shared path: <`together:` lines> | none
 Artifacts outside git: <paths> | none
-Not transported: <id — the `not transported:` line from `transport`> | none
+Not transported: <id — the `not transported:` line from `transport` and the `kept:` line from `remove`, the folder in full, once per folder> | none
 Returned to orchestrators: <id — reason: status, conflict, checks, CI, CodeQL> | none
 Hook blocks: <text and what was done> | none
 Lessons: <id — the `Lesson` line from the status> | none

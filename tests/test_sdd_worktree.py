@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import time
 import unittest
+from unittest import mock
 import marks
 import shared_repo
 
@@ -657,6 +658,143 @@ class RemoveTests(unittest.TestCase):
         self.assertEqual((r.wt / "README.md").read_text(encoding="utf-8"), "edit without a commit\n")
         self.assertTrue(os.path.isdir(str(r.wt) + ".base"))
         self.assertTrue((r.wt / "node_modules/p").is_symlink())
+
+    def kept_repo(self, wt_env):
+        """A worktree prepared by setup (a link, a set change transported) with MAIN/.env = A=1 and WORKTREE/.env."""
+        r = Repo(ignore=GITIGNORE + ".env\nbuild/\n")
+        self.addCleanup(r.close)
+        put(r.main, "AGENTS.md", "a\n")
+        put(r.main, "node_modules/p/i.js", "1\n")
+        put(r.main, ".env", "A=1\n")
+        self.assertEqual(run("setup", r.main, r.wt).returncode, 0)
+        put(r.wt, SPEC, "s\n")
+        self.assertEqual(run("transport", r.main, r.wt).returncode, 0)  # makes <WORKTREE>.undo
+        if wt_env is not None:
+            put(r.wt, ".env", wt_env)
+        kept = r.main / ".git/sdd-kept" / ("wt-" + git(r.wt, "rev-parse", "HEAD").strip()[:12])
+        return r, kept
+
+    def in_place(self, r, links=True):
+        for suffix in ("", ".base", ".undo", ".start", ".links"):
+            self.assertTrue(os.path.exists(str(r.wt) + suffix), suffix)
+        self.assertEqual((r.wt / "node_modules/p").is_symlink(), links)
+
+    def test_untransported_copies_kept(self):
+        """Requirements Untransported copies kept, Kept copy failure and Kept list without settings: one row each."""
+        def changed(r, kept):
+            os.chmod(r.wt / ".env", 0o600)
+            res = run("remove", r.main, r.wt)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("kept: %s: .env\n" % kept, res.stdout)
+            self.assertEqual(((kept / ".env").read_text(), os.stat(kept / ".env").st_mode & 0o777), ("C=3\n", 0o600))
+            self.assertEqual(os.stat(kept).st_mode & 0o777, 0o700)
+            self.assertEqual((r.main / ".env").read_text(), "A=1\n")
+            self.assertFalse(r.wt.exists())
+
+        def not_kept(r, kept):
+            res = run("remove", r.main, r.wt)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertNotIn("kept:", res.stdout)
+            self.assertFalse(kept.exists())
+            self.assertFalse(r.wt.exists())
+
+        def only_in_worktree(r, kept):
+            put(r.wt, "build/out.js", "x\n")
+            not_kept(r, kept)
+
+        def copy_failed(r, kept):
+            put(r.main, ".git/sdd-kept", "a file\n")
+            res = run("remove", r.main, r.wt)
+            self.assertEqual(res.returncode, 1, res.stdout)
+            self.assertTrue(res.stderr.strip())
+            self.in_place(r)
+
+        def repeated(r, kept):
+            git(r.main, "worktree", "lock", "--reason", "locked", str(r.wt))
+            res = run("remove", r.main, r.wt)
+            self.assertEqual(res.returncode, 1, res.stdout)
+            self.assertIn("kept: %s: .env\n" % kept, res.stdout)
+            self.in_place(r, links=False)  # unlinked before git refused: the record stays for the repeat
+            git(r.main, "worktree", "unlock", str(r.wt))
+            put(r.wt, ".env", "D=4\n")
+            res = run("remove", r.main, r.wt)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual((kept / ".env").read_text(), "D=4\n")
+            for suffix in ("", ".base", ".start"):
+                self.assertFalse(os.path.exists(str(r.wt) + suffix), suffix)
+
+        def broken_settings(r, kept):
+            put(r.main, "solo-sdd/config", "delivery.mode: maybe\n")
+            res = run("remove", r.main, r.wt)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("settings", res.stderr)
+            self.assertIn("kept: %s: .env\n" % kept, res.stdout)
+            self.assertFalse(r.wt.exists())
+
+        for name, wt_env, check in (("a changed ignored file kept", "C=3\n", changed),
+                                    ("the same file is not kept", "A=1\n", not_kept),
+                                    ("a file only in the worktree", None, only_in_worktree),
+                                    ("the copy failed", "C=3\n", copy_failed),
+                                    ("a repeated remove", "C=3\n", repeated),
+                                    ("broken settings", "C=3\n", broken_settings)):
+            with self.subTest(name):
+                check(*self.kept_repo(wt_env))
+
+    @marks.slow
+    @settings(max_examples=marks.examples(25), deadline=None)
+    @example(["differ", "differ"], "last")
+    @example(["nested"], "first")
+    @example(["same", "nested", "in_set", "link", "main_only", "wt_only"], None)
+    @given(st.lists(st.sampled_from(["main_only", "wt_only", "same", "differ", "in_set", "link", "nested"]),
+                    min_size=1, max_size=6),
+           st.sampled_from([None, "first", "last"]))
+    def test_untransported_copies_kept_property(self, kinds, fail_at):
+        """Requirements Untransported copies kept and Kept copy failure: the kept set is not_carried; a failed copy
+        deletes nothing; a repeat with the cause gone keeps the same set with the current contents."""
+        r = Repo(ignore=GITIGNORE + "*.dat\n*.md\n")
+        try:
+            main, wt = str(r.main), str(r.wt)
+            put(main, "node_modules/p/i.js", "1\n")
+            rels = ["d%d/f.dat" % i if k == "nested" else "f%d.%s" % (i, "md" if k == "in_set" else "dat")
+                    for i, k in enumerate(kinds)]
+            for rel, k in zip(rels, kinds):
+                if k != "wt_only":
+                    put(main, rel, "m\n")
+            self.assertEqual(call(sw.setup, main, wt)[0], 0)
+            body = {}
+            for i, (rel, k) in enumerate(zip(rels, kinds)):
+                if k == "link":
+                    os.symlink(os.path.join(main, rel), os.path.join(wt, rel))
+                elif k != "main_only":
+                    body[rel] = "m\n" if k == "same" else "w%d\n" % i
+                    put(wt, rel, body[rel])
+            want = sorted(rel for rel, k in zip(rels, kinds) if k in ("differ", "nested"))
+            self.assertEqual(sw.not_carried(main, wt), want)
+            kept = os.path.join(main, ".git/sdd-kept", "wt-" + git(wt, "rev-parse", "HEAD").strip()[:12])
+            if fail_at and want:
+                calls, target, real = [], 0 if fail_at == "first" else len(want) - 1, shutil.copy2
+
+                def flaky(src, dst, **kw):
+                    calls.append(src)
+                    if len(calls) - 1 == target:
+                        raise OSError("injected copy failure")
+                    return real(src, dst, **kw)
+                with mock.patch.object(sw.shutil, "copy2", flaky), self.assertRaises(OSError):
+                    call(sw.remove, main, wt)
+                self.assertTrue(os.path.isdir(wt) and os.path.isdir(wt + ".base") and os.path.exists(wt + ".start"))
+                self.assertTrue(os.path.islink(os.path.join(wt, "node_modules/p")), "a link went before the copies")
+                for rel in want:
+                    body[rel] = "again %s\n" % rel
+                    put(wt, rel, body[rel])
+            code, out = call(sw.remove, main, wt)
+            self.assertEqual(code, 0)
+            got = sorted(os.path.relpath(os.path.join(d, f), kept) for d, _, fs in os.walk(kept) for f in fs)
+            self.assertEqual(got, want)
+            self.assertEqual("kept: %s: %s\n" % (kept, ", ".join(want)) in out, bool(want), out)
+            self.assertEqual({rel: pathlib.Path(kept, rel).read_text() for rel in want}, {rel: body[rel] for rel in want})
+            self.assertFalse(os.path.exists(wt) or os.path.exists(wt + ".base"))
+        finally:
+            r.close()
 
 
 def build_dev_remote(root):

@@ -3,7 +3,7 @@
 
      The script itself checks that `MAIN` is clean, merges by `delivery.local-merge` (`merge` with `--no-ff` by default, `squash`, `rebase`), transfers (`sdd-worktree.py transport`), runs the checks and `solo-sdd validate --all` once each, rolls back on failure (`reset --keep` and `undo`) with a rerun of the failed check on main, and cleans up (`remove`, `branch -d`; `-D` after a squash or rebase). In `local` mode the dispatcher does not run `git merge`, `reset --keep`, `transport`, `undo`, `remove` or `branch -d` itself.
 
-     Carry the line `not transported: <files>` from the output, with any code, into the report and continue.
+     Carry the line `not transported: <files>` and the line `kept: <folder>: <files>` (where `remove` copied those files before deleting the worktree) from the output, with any code, into the report and continue.
    - Code 0: `merged <hash>`, the worktree and branch removed; recalculate by step 2.
    - Code 2: "not merged: main folder not clean" with the files from the output: changed tracked files in `MAIN` are someone else's work.
    - Code 6: a merge or transfer conflict (the merge is already undone): "Return on conflict" with the files from the output.
@@ -24,7 +24,7 @@
      From the summary line `PR #<n> <url> CI: <result>` take `<url>` for `land`. Code 6: "Return on conflict" with the files from the output. Code 1: "not merged: PR" with the step and the reason from the output, not "CI: infra"; the line `not shipped: merge would overwrite ignored files in WORKTREE: <paths>` too, with no return to the orchestrator: its `overwrites` check would refuse the same files; the exception is code 1 at the `refresh` step with the line `after refresh: <command> — code <n>` or `— timeout`: that is the "Build failure after update" below.
    - `green` or `none`: one at a time, in acceptance order (`none`: no checks under `delivery.require-ci: off`; alert lines after `green` under `delivery.code-scanning: warn` go into the report): `python3 ~/.local/bin/sdd-pr.py land <MAIN> <WORKTREE> <url> <method>`. Carry the line "code scanning alerts not checked" after `green` into the report: `land` goes as usual.
 
-     Code 0: merged, the worktree and branch removed; carry the line `not transported: <files>` into the report; the line `promotion: <base> → <next>: sdd-pr.py promote <base> <next>` (printed when `delivery.promote` is set) goes once into "Needs from you": do not run `promote` and do not merge promotion PRs, that is the user's step; recalculate by step 2.
+     Code 0: merged, the worktree and branch removed; carry the line `not transported: <files>` and the line `kept: <folder>: <files>` into the report; the line `promotion: <base> → <next>: sdd-pr.py promote <base> <next>` (printed when `delivery.promote` is set) goes once into "Needs from you": do not run `promote` and do not merge promotion PRs, that is the user's step; recalculate by step 2.
 
      Code 5 (main moved ahead): `ship` in the background again and `land` after a new `green`. Code 1: "not merged: merge" with the reason.
 
@@ -34,7 +34,7 @@
 
      "Needs from you": merge the PR, then `python3 ~/.local/bin/sdd-pr.py land <MAIN> <WORKTREE> <url> --after-merge` (it pulls, transports and removes the worktree; an open PR gives code 8 again); the change leaves `--waiting` and is in no list, like "not merged" (changes depending on it wait for its archive in the main branch), recalculate by step 2 and go on with the next change; a run where only such changes are left goes to the report.
 
-     Code 7: the change counts as merged (it is on the remote), `land` is repeated once; a repeated code 7 means cleanup with the step and the reason in "Needs from you" of the report; recalculate by step 2.
+     Code 7: the change counts as merged (it is on the remote), `land` is repeated once; a repeated code 7 means cleanup with the step and the reason in "Needs from you" of the report; carry the line `kept: <folder>: <files>` printed before code 7 into the report, once per folder when the repeat prints it again; recalculate by step 2.
    - `red` (code 3): one return to the orchestrator with the failure lines from the `ship` output; after a new status, `sdd-pr.py ship` in the background again. A repeated `red` means "not merged: CI" with the PR link.
 
      `infra` (code 4): one rerun without edits: `gh run rerun --failed <run>` (run is the number after `/actions/runs/` in `gh pr checks <url> --json link`), then `python3 ~/.local/bin/sdd-pr.py wait <url>` in the background; a repeated one means "not merged: CI (infrastructure)".
