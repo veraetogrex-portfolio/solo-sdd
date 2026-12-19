@@ -47,7 +47,7 @@ End-to-end scenario: <what was checked, result>
 File: <path to bugs.md> | not created, report in the chat
 ```
 
-One `Shared duties:` line per finding and one per path not followed; `Shared duties: one place` only when there is neither, also when no requirement is reached by two or more paths.
+One `Shared duties:` line per finding and one per path not followed, each on a line of its own in the form above, the duty's name alone before `—`; `Shared duties: one place` only when there is neither, also when no requirement is reached by two or more paths.
 
 ## Mistakes
 
