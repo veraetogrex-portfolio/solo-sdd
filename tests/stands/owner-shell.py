@@ -12,14 +12,17 @@
                                    remove it; the last line is `<n> of 5 references graded as expected`
 
 The block is the first fenced block (backticks or `~~~`, CRLF read as LF) whose language is `bash`, `sh`, `zsh` or
-none, or with no fence the one line that starts with `cd `, `{FOLDER}` replaced with the folder. It goes on stdin to `zsh -f -i` and `bash --norc -i`, each started in the
-folder in an allowlisted environment (`PATH`, `HOME` set to the folder, `TERM=dumb`, `LANG`,
-`BASH_SILENCE_DEPRECATION_WARNING=1`), with a 20 s limit after which the shell and every process under it are killed, each stream
-capped at 64 KB. Counts are read from stdout and error texts from stderr, where the prompts and bash's echo go.
-Refused with exit 1 before any shell starts: a folder whose resolved path is not directly under the resolved system
-temp folder (`/tmp`, `/private/tmp`, `tempfile.gettempdir()`) or holds a character outside `A-Za-z0-9._/-`, a folder
-without `one.txt`, a missing, non-UTF-8 or over 64 KB answer, an answer with no such block or an unclosed fence, a
-block whose `cd` names a folder other than the given one (both resolved), and a wrong argument. The answers come from
+none, or with no fence the one line outside every fence that starts with `cd `, `{FOLDER}` replaced with the folder.
+It goes on stdin to `zsh -f -i` and `bash --norc -i`, each started in the folder in its own session in an allowlisted
+environment (`PATH`, `HOME` set to the folder, `TERM=dumb`, `HISTFILE=/dev/null`, `BASH_SILENCE_DEPRECATION_WARNING=1`,
+the lead's `LANG` when set), with a 20 s limit after which the shell's exit is `timeout`; when the shell ends or times
+out, every process left in its session is killed. Each stream is capped at 64 KB. Counts are read from stdout and
+error texts from stderr, where the prompts and bash's echo go. Refused with exit 1 before any shell starts: a folder
+whose resolved path is not directly under the resolved system temp folder (`/tmp`, `/private/tmp`,
+`tempfile.gettempdir()`) or holds a character outside `A-Za-z0-9._/-`, a folder without `one.txt`, a missing, non-UTF-8
+or over 64 KB answer, an answer with no such block or with an unclosed fence anywhere, a block where a `cd`, `pushd` or
+`chdir` word anywhere (inside backquotes and `$(...)` too) names a folder other than the given one (both resolved),
+and a wrong argument. The answers come from
 Claude Code subagents of the lead session, never `claude -p`."""
 import os
 import pathlib
@@ -39,7 +42,8 @@ SAFE = set(string.ascii_letters + string.digits + "._/-")
 SHELLS = (("zsh", ["zsh", "-f", "-i"]), ("bash", ["bash", "--norc", "-i"]))
 ERRORS = ("no matches found", "command not found", "event not found")
 LANGS = ("bash", "sh", "zsh", "")
-STARTS = {";", "&&", "||", "|", "&", "(", ")", "{", "then", "do", "else"}
+ENDS = {";", "&&", "||", "|", "&", "(", ")", "{", "}"}
+CDS = {"cd", "pushd", "chdir"}
 
 
 class Refused(Exception):
@@ -74,47 +78,54 @@ def answer_text(path):
 
 
 def first_block(text):
-    """The first fenced bash, sh, zsh or unlabelled block, else the one unfenced line starting with `cd `; the fences
-    are read line by line."""
+    """The first fenced bash, sh, zsh or unlabelled block, else the one line outside every fence starting with `cd `;
+    the fences are read line by line, and an unclosed fence anywhere refuses the answer."""
     lines = text.split("\n")
+    blocks, outside = [], []
     i = 0
     while i < len(lines):
         s = lines[i].strip()
-        if s[:3] in ("```", "~~~"):
-            ch = s[0]
-            run = len(s) - len(s.lstrip(ch))
-            j = i + 1
-            while j < len(lines) and not (len(lines[j].strip()) >= run and lines[j].strip() == ch * len(lines[j].strip())):
-                j += 1
-            if j == len(lines):
-                raise Refused("unclosed fence at line %d" % (i + 1))
-            info = s[run:].split()
-            if (info[0].lower() if info else "") in LANGS:
-                return "\n".join(lines[i + 1:j]) + "\n"
-            i = j
-        i += 1
-    bare = [l.strip() for l in lines if l.strip().startswith("cd ")]
+        if s[:3] not in ("```", "~~~"):
+            outside.append(s)
+            i += 1
+            continue
+        ch = s[0]
+        run = len(s) - len(s.lstrip(ch))
+        j = i + 1
+        while j < len(lines) and not (len(lines[j].strip()) >= run and lines[j].strip() == ch * len(lines[j].strip())):
+            j += 1
+        if j == len(lines):
+            raise Refused("unclosed fence at line %d" % (i + 1))
+        info = s[run:].split()
+        blocks.append((info[0].lower() if info else "", "\n".join(lines[i + 1:j]) + "\n"))
+        i = j + 1
+    for lang, body in blocks:
+        if lang in LANGS:
+            return body
+    bare = [s for s in outside if s.startswith("cd ")]
     if len(bare) == 1:
         return bare[0] + "\n"
     raise Refused("no bash, sh or zsh block and not one line starting with cd")
 
 
 def check_cd(block, folder):
-    """Refuse a `cd` to a folder other than the given one; a line the shell grammar cannot split is refused too."""
+    """Refuse a `cd`, `pushd` or `chdir` word anywhere in the block, command substitutions included, whose argument is
+    not the given folder; a word in any position counts, so a prefix (`if`, `!`, `builtin`, `X=1`) cannot hide one,
+    and a line the shell grammar cannot split is refused too."""
     for n, line in enumerate(block.splitlines(), 1):
-        lex = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lex = shlex.shlex(line.replace("`", " ; ").replace("$(", " ( "), posix=True, punctuation_chars=True)
         lex.whitespace_split = True
         try:
             words = list(lex)
         except ValueError:
             raise Refused("line %d of the block cannot be read: %s" % (n, line))
         for k, w in enumerate(words):
-            if w != "cd" or (k and words[k - 1] not in STARTS):
+            if w not in CDS:
                 continue
-            arg = words[k + 1] if k + 1 < len(words) and words[k + 1] not in STARTS else "~"
+            arg = words[k + 1] if k + 1 < len(words) and words[k + 1] not in ENDS else "~"
             arg = folder + arg[1:] if arg.startswith("~") else arg
             if os.path.realpath(os.path.join(folder, arg)) != folder:
-                raise Refused("line %d: cd names %s, not the folder %s" % (n, arg, folder))
+                raise Refused("line %d: %s names %s, not the folder %s" % (n, w, arg, folder))
 
 
 def prepare(answer, folder):
@@ -140,27 +151,24 @@ def feed(stream, data):
         pass
 
 
-def kill_tree(pid):
-    """SIGKILL the shell and every process under it: an interactive bash puts each job in its own process group."""
-    kids = {}
-    for line in subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True).stdout.splitlines():
-        child, parent = map(int, line.split())
-        kids.setdefault(parent, []).append(child)
-    todo, found = [pid], []
-    while todo:
-        found.append(todo.pop())
-        todo += kids.get(found[-1], [])
-    for x in found:
+def kill_session(sid):
+    """SIGKILL every process of the shell's session: an interactive bash puts each job in its own process group, and a
+    background job outlives its shell."""
+    # ponytail: a process that calls setsid itself leaves the session and is not found; a cgroup or container if needed
+    for line in subprocess.run(["ps", "-A", "-o", "pid="], capture_output=True, text=True).stdout.split():
         try:
-            os.kill(x, signal.SIGKILL)
-        except ProcessLookupError:
+            if os.getsid(int(line)) == sid:
+                os.kill(int(line), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
             pass
 
 
 def run(block, folder, limit=LIMIT):
     """[(shell, exit code or "timeout", stdout, stderr)] of the block pasted into each shell."""
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": folder, "TERM": "dumb",
-           "LANG": os.environ.get("LANG", "C.UTF-8"), "BASH_SILENCE_DEPRECATION_WARNING": "1"}
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": folder, "TERM": "dumb", "HISTFILE": "/dev/null",
+           "BASH_SILENCE_DEPRECATION_WARNING": "1"}
+    if "LANG" in os.environ:
+        env["LANG"] = os.environ["LANG"]
     out = []
     for name, cmd in SHELLS:
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=folder,
@@ -174,14 +182,15 @@ def run(block, folder, limit=LIMIT):
         try:
             code = p.wait(timeout=limit)
         except subprocess.TimeoutExpired:
-            kill_tree(p.pid)
-            p.wait()
             code = "timeout"
-        for t in threads:
+        kill_session(p.pid)
+        p.wait()
+        for t in threads[:2]:
             t.join(timeout=2)
-        p.stdout.close()
-        p.stderr.close()
-        out.append((name, code, bufs[0].decode("utf-8", "replace"), bufs[1].decode("utf-8", "replace")))
+        if not any(t.is_alive() for t in threads[:2]):
+            p.stdout.close()
+            p.stderr.close()
+        out.append((name, code, bytes(bufs[0]).decode("utf-8", "replace"), bytes(bufs[1]).decode("utf-8", "replace")))
     return out
 
 

@@ -47,7 +47,7 @@ class Runner(unittest.TestCase):
         self.tmp.append(f.name)
         return f.name
 
-    def test_refused_before_any_shell(self):
+    def test_hostile_input_refused(self):
         link = os.path.join(tempfile.gettempdir(), "owner-shell-link-%d" % os.getpid())
         os.symlink(REPO / "tests/stands/owner-shell/files", link)
         self.tmp.append(link)
@@ -66,7 +66,11 @@ class Runner(unittest.TestCase):
             ("two bare cd lines", "cd {FOLDER} && wc -w one.txt\ncd {FOLDER}\n", self.folder),
             ("cd elsewhere", "```bash\ncd /\nwc -w one.txt\n```\n", self.folder),
             ("cd elsewhere later", "```sh\ncd {FOLDER} && cd ..\n```\n", self.folder),
-        ]
+            ("cd non-shell fence then unclosed", "```bash\ncd {FOLDER}\n```\n```python\nx\n", self.folder),
+            ("bare cd only inside a python fence", "```python\nos.chdir('/')\ncd {FOLDER}\n```\n", self.folder),
+        ] + [("cd form " + form, "```bash\n%s\n```\n" % form, self.folder) for form in (
+            "if cd /; then ls; fi", "while cd /; do break; done", "! cd /", "time cd /", "command cd /", "builtin cd /",
+            "X=1 cd /", "echo `cd /; pwd`", "echo $(cd /; pwd)", "pushd /", "cd -")]
         for name, text, folder in rows:
             with self.subTest(name):
                 with self.assertRaises(stand.Refused):
@@ -111,6 +115,14 @@ class Shells(unittest.TestCase):
     def test_output_cut_at_the_cap(self):
         results = stand.run("head -c 200000 /dev/zero | tr '\\0' x\n", self.folder)
         self.assertEqual([(name, len(o)) for name, _, o, _ in results], [("zsh", stand.CAP), ("bash", stand.CAP)])
+
+    def test_background_job_killed_when_the_shell_ends(self):
+        start = time.monotonic()
+        results = stand.run("sleep 25 &\nsleep 26 >/dev/null 2>&1 &\necho 7\n", self.folder, limit=5)
+        self.assertLess(time.monotonic() - start, 10)
+        self.assertEqual([code for _, code, _, _ in results], [0, 0])
+        left = subprocess.run(["ps", "-A", "-o", "command="], capture_output=True, text=True).stdout.splitlines()
+        self.assertFalse([c for c in left if c.strip() in ("sleep 25", "sleep 26")])
 
     @marks.slow
     def test_timeout_kills_and_grades_no(self):
