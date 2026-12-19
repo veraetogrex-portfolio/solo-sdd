@@ -1134,6 +1134,26 @@ class ShipLand(ShipLandRepo):
         self.assertIn("not transported: notes.md", r.stdout)  # the dispatcher reads this line
         self.assertEqual(r.stdout.splitlines()[-1], f"PR #7 {URL} land: done")
 
+    def test_land_passes_kept_line(self):
+        """Requirement Land passes the kept line: after a done land and after remove failed on a locked worktree."""
+        self.put(self.main, ".git/info/exclude", "notes.md\n")
+        self.put(self.main, "notes.md", "main\n")
+        self.put(self.wt, "notes.md", "wt\n")
+        kept = f"kept: {self.main}/.git/sdd-kept/wt-{self.head()[:12]}: notes.md"
+        g(self.main, "worktree", "lock", "--reason", "locked", str(self.wt))
+        r = self.land(self.mk())
+        self.assertEqual(r.returncode, 7, r.stderr)
+        self.assertIn(kept, r.stdout.splitlines())
+        self.assertIn("merged, not finished: remove: error: git worktree remove: fatal: cannot remove a locked working "
+                      "tree, lock reason: locked", r.stderr)
+        g(self.main, "worktree", "unlock", str(self.wt))
+        e = self.mk(view_json=[dict(OPEN, headRefOid=self.head(), state="MERGED")])
+        r = self.land(e)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertLess(lines.index("not transported: notes.md"), lines.index(kept))
+        self.assertLess(lines.index(kept), lines.index(f"PR #7 {URL} land: done"))
+
     @marks.slow
     def test_land_failure_after_merge_then_resume(self):
         self.put(self.main, "openspec/a.md", "a\nMAIN\nc\n")
