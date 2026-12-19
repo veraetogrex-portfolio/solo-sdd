@@ -588,10 +588,14 @@ def write(p, data):
 WARNED = set()  # AGENTS.md files already named for old keywords in this process
 
 
+class BrokenSettings(RuntimeError):
+    """solo-sdd/config or AGENTS.md of MAIN cannot be read by its rules."""
+
+
 def section(main):
     """(paths, the prepare command or None, the after-refresh command or None, linked folders) of the worktree.* keys:
     solo-sdd/config, else the «Working copy» items of AGENTS.md, else the defaults. An item value the key refuses is
-    named on stderr once; broken settings raise RuntimeError naming the line: never a silent fall back."""
+    named on stderr once; broken settings raise BrokenSettings naming the line: never a silent fall back."""
     agents = os.path.join(main, "AGENTS.md")
     try:
         found = migrate_agents(read(agents).decode("utf-8", "replace"))[1]
@@ -600,7 +604,7 @@ def section(main):
     try:
         values, bad = read_settings(main), working_items(main)[1]
     except (OSError, ValueError) as e:
-        raise RuntimeError("settings: %s" % e)
+        raise BrokenSettings("settings: %s" % e)
     if agents not in WARNED:
         WARNED.add(agents)
         if found:
@@ -639,15 +643,15 @@ def process_root(project):
 # process-root:end
 
 
-def roots(main, wt):
-    return [process_root(main)] + ROOTS + section(main)[0] + listed(wt)
+def roots(main, wt, paths=None):
+    return [process_root(main)] + ROOTS + (section(main)[0] if paths is None else paths) + listed(wt)
 
 
 def regular(p):
     return os.path.isfile(p) and not os.path.islink(p)
 
 
-def loose_ignored(main):
+def loose_ignored(main, links=None):
     """Files git ignores one by one: entries from --directory without a trailing /."""
     r = git(main, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
     if r.returncode:
@@ -656,7 +660,7 @@ def loose_ignored(main):
     # git does not collapse an ignored folder with a tracked file: its files come one by one;
     # --no-index, otherwise check-ignore treats such a folder as tracked
     hidden = set(ignored(main, sorted({os.path.dirname(f) for f in names} - {""}), "--no-index"))
-    links = section(main)[3]
+    links = section(main)[3] if links is None else links
     return sorted(f for f in names if regular(os.path.join(main, f)) and os.path.dirname(f) not in hidden
                   and not under_link(f, links))
 
@@ -666,11 +670,12 @@ def is_document(main, f):
             and os.path.getsize(os.path.join(main, f)) <= DOC_LIMIT)
 
 
-def not_carried(main, wt):
-    """Individually ignored files outside the set that exist on both sides and differ."""
-    known = set(files_under(main, roots(main, wt)))
+def not_carried(main, wt, paths=None, links=None):
+    """Individually ignored files outside the set that exist on both sides and differ; paths and links, when given,
+    stand for the settings' worktree.paths and worktree.links."""
+    known = set(files_under(main, roots(main, wt, paths)))
     out = []
-    for f in loose_ignored(main):
+    for f in loose_ignored(main, links):
         w = os.path.join(wt, f)
         if f not in known and regular(w) and not filecmp.cmp(os.path.join(main, f), w, shallow=False):
             out.append(f)
@@ -1038,22 +1043,51 @@ def rmdir_temp_parent(wt):
             pass
 
 
+def keep_untransported(main, wt):
+    """Copies the files transport names as not transported to <common>/sdd-kept/<WORKTREE name>-<HEAD 12 hex>/ and
+    prints the kept line. Broken settings do not block: the list is then built without worktree.paths and with the
+    links of the setup record (no record: node_modules and .venv). A git or copy error raises before anything is
+    deleted."""
+    try:
+        files = not_carried(main, wt)
+    except BrokenSettings as e:
+        print("%s: the kept list is built without worktree.paths" % e, file=sys.stderr)
+        files = not_carried(main, wt, [], listed_links(wt) or ["node_modules", ".venv"])
+    if not files:
+        return
+    common, head = git(main, "rev-parse", "--git-common-dir"), git(wt, "rev-parse", "HEAD")
+    if common.returncode or head.returncode:
+        raise RuntimeError("git rev-parse: " + (common.stderr or head.stderr).decode("utf-8", "replace").strip())
+    folder = os.path.join(main, common.stdout.decode().strip(), "sdd-kept",
+                          "%s-%s" % (os.path.basename(wt), head.stdout.decode().strip()[:12]))
+    os.makedirs(folder, exist_ok=True)
+    os.chmod(folder, 0o700)  # the copies are secrets files and the like
+    for f in files:
+        dst = os.path.join(folder, f)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.lexists(dst):  # a read-only copy of an earlier run: copy2 cannot open it for writing
+            os.unlink(dst)
+        shutil.copy2(os.path.join(wt, f), dst)
+    print("kept: %s: %s" % (folder, ", ".join(files)), flush=True)
+
+
 def remove(main, wt):
     # uncommitted work: refuse before cleanup, otherwise the worktree would be left without a snapshot and links
     dirty = git(wt, "status", "--porcelain")
     if dirty.returncode or dirty.stdout.strip():
         raise RuntimeError("git worktree remove: the worktree has uncommitted changes, nothing removed")
+    keep_untransported(main, wt)
     unlink_links(wt)
-    for x in (wt + ".base", wt + ".undo"):
-        shutil.rmtree(x, ignore_errors=True)
-    if os.path.exists(wt + ".links"):
-        os.unlink(wt + ".links")
     # without --force: ignored copies and excluded links do not get in the way, and git will not let uncommitted work be erased
     r = git(main, "worktree", "remove", wt)
     if r.returncode:
         raise RuntimeError("git worktree remove: " + r.stderr.decode("utf-8", "replace").strip())
-    if os.path.exists(wt + ".start"):
-        os.unlink(wt + ".start")
+    # the snapshot and the records go only now: a repeat after a failure builds the same kept list, unlinks by the record
+    for x in (wt + ".base", wt + ".undo"):
+        shutil.rmtree(x, ignore_errors=True)
+    for x in (wt + ".links", wt + ".start"):
+        if os.path.exists(x):
+            os.unlink(x)
     rmdir_temp_parent(wt)
     print("worktree removed")
     return 0
