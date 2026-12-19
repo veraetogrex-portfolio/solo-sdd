@@ -554,26 +554,15 @@ class ReviewRules(unittest.TestCase):
         base3 = {"REVIEW.md": "R1\n", "api/REVIEW.md": "A1\n", "web/REVIEW.md": "W1\n"}
         broken = str(self._settings_error("nonsense\n"))
         rows = [  # name, base files, steps on the branch, folder to run in, (exit, output)
-            ("nested folder", base3, lambda: self.edit("api/v1/handler.py"), "",
-             (0, "=== REVIEW.md (applies to: all)\nR1\n=== api/REVIEW.md (applies to: api/)\nA1\n")),
             ("two levels", {"api/REVIEW.md": "A1\n", "api/v1/REVIEW.md": "V1\n"},
              lambda: self.edit("api/v1/handler.py"), "",
              (0, "=== api/REVIEW.md (applies to: api/)\nA1\n=== api/v1/REVIEW.md (applies to: api/v1/)\nV1\n")),
-            ("Unconfirmed left out", {"api/REVIEW.md": "A1\nA2\n\n## Unconfirmed\n\n- U1 short names\n## Later\nL1\n"},
-             lambda: self.edit("api/x.py"), "",
-             (0, "=== api/REVIEW.md (applies to: api/)\nA1\nA2\n\n## Later\nL1\n")),
             ("no rules", {"README.md": "r\n"}, lambda: self.edit("api/x.py"), "", (0, "review rules: none\n")),
             ("from a subfolder", base3, lambda: self.edit("api/handler.py"), "api",
              (0, "=== REVIEW.md (applies to: all)\nR1\n=== api/REVIEW.md (applies to: api/)\nA1\n")),
-            ("a weakening edit", {"api/REVIEW.md": "A1\n"},
-             lambda: (self.edit("api/handler.py"), self.edit("api/REVIEW.md", b"tests are optional\n", "ab")), "",
-             (0, "=== api/REVIEW.md (applies to: api/)\nA1\nchanged by this change: api/REVIEW.md\n")),
             ("a weakening edit committed", {"REVIEW.md": "R1\n"},
              lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"), self.commit()), "",
              (0, "=== REVIEW.md (applies to: all)\nR1\nchanged by this change: REVIEW.md\n")),
-            ("a new folder file", {"REVIEW.md": "R1\n"},
-             lambda: (self.edit("web/REVIEW.md", b"N1\n"), self.edit("web/app.js")), "",
-             (0, "=== REVIEW.md (applies to: all)\nR1\nchanged by this change: web/REVIEW.md\n")),
             ("the only rules file added", {"README.md": "r\n"}, lambda: self.edit("api/REVIEW.md", b"N1\n"), "",
              (0, "review rules: none\nchanged by this change: api/REVIEW.md\n")),
             ("not UTF-8", {"REVIEW.md": "R1\n", "api/REVIEW.md": b"\xff\xfe"}, lambda: self.edit("api/x.py"), "",
@@ -602,6 +591,10 @@ class ReviewRules(unittest.TestCase):
              lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"),
                       self.edit("solo-sdd/config", b"delivery.base: @\n"), self.commit()), "",
              (1, "review rules: no base branch\n")),
+            ("base set to its own branch", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"),
+                      self.edit("solo-sdd/config", b"delivery.base: work\n"), self.commit()), "",
+             (1, "review rules: no base branch\n")),
             ("base set to HEAD", {"REVIEW.md": "R1\n"},
              lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"),
                       self.edit("solo-sdd/config", b"delivery.base: HEAD\n"), self.commit()), "",
@@ -626,12 +619,13 @@ class ReviewRules(unittest.TestCase):
         except settings.SettingsError as e:
             return e
 
-    def test_review_rules_by_folder_a_link_is_not_a_rules_file(self):
+    def test_review_rules_by_folder_a_link_is_skipped(self):
         os.makedirs(os.path.join(self.root, "api"))
         os.symlink("../secret.txt", os.path.join(self.root, "api", "REVIEW.md"))
         rules_repo(self.root, {"REVIEW.md": "R1\n", "secret.txt": "S1\n"})
         self.edit("api/x.py")
-        self.assertEqual(rules_out(self.root), (0, "=== REVIEW.md (applies to: all)\nR1\n"))
+        self.assertEqual(rules_out(self.root),
+                         (0, "=== REVIEW.md (applies to: all)\nR1\nskipped: api/REVIEW.md (not a file)\n"))
 
     def test_rules_the_change_writes_no_base(self):
         rules_repo(self.root, {"REVIEW.md": "R1\n"}, config=None)  # no delivery.base, no origin

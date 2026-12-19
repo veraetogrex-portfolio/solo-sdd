@@ -36,16 +36,28 @@ def base_ref(top):
         value = settings.read_settings(top)["delivery.base"][0]
     except settings.SettingsError as e:
         raise Refused(str(e))
-    try:
-        R.git(top, "rev-parse", "--verify", "-q", "HEAD")
-    except R.CheckError:
+    if not found(top, "rev-parse", "--verify", "-q", "HEAD"):
         raise Refused("no base")
+    branch = found(top, "symbolic-ref", "-q", "--short", "HEAD")
+    if value and branch is not None and branch.decode().strip() == value:
+        raise Refused("no base branch")  # the base would be the change's own branch, whose commits it writes
     for ref in (["refs/remotes/origin/" + value, "refs/heads/" + value] if value else ["refs/remotes/origin/HEAD"]):
-        try:
-            return R.git(top, "merge-base", "HEAD", ref).decode().strip()
-        except R.CheckError:
-            pass
+        if found(top, "rev-parse", "--verify", "-q", ref) is not None:
+            base = found(top, "merge-base", "HEAD", ref)
+            if base is not None:
+                return base.decode().strip()
     raise Refused("no base branch")
+
+
+def found(top, *args):
+    """The output of a git call that answers by its exit code; None when git exits 1 with nothing on stderr (no such
+    ref, no common ancestor), Refused on any other failure."""
+    try:
+        return R.git(top, *args)
+    except R.CheckError as e:
+        if str(e).endswith(": "):
+            return None
+        raise Refused("git: " + str(e).split(": ", 1)[-1])
 
 
 def base_value(top, ref):
@@ -79,11 +91,13 @@ def lines(cwd):
     files = {d: (d + "/" if d else "") + NAME for d in folders}
     order = sorted(folders, key=lambda d: d.split("/") if d else [])
     listed = git(top, "ls-tree", "-z", ref, "--", *[files[d] for d in order]).split(b"\0")
-    found = {os.fsdecode(e.split(b"\t", 1)[1]) for e in listed if e[:6] in (b"100644", b"100755")}  # files, no links
+    kinds = {os.fsdecode(e.split(b"\t", 1)[1]): e[:6] in (b"100644", b"100755") for e in listed if e}
     body, shown = [], False
     for d in order:
         f = files[d]
-        if f in found:
+        if f in kinds and not kinds[f]:
+            body.append("skipped: %s (not a file)" % f)  # a link, a submodule or a folder at the base
+        elif f in kinds:
             try:
                 text = git(top, "cat-file", "blob", "%s:%s" % (ref, f)).decode("utf-8")
             except UnicodeDecodeError:

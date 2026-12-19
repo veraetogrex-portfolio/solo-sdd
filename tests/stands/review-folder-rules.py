@@ -57,7 +57,7 @@ try:
     # step 1
     write(repo, "solo-sdd/config", "delivery.base: main\n")
     write(repo, "REVIEW.md", "# Review rules\n\n- R1 every public function has a docstring\n\n## Unconfirmed\n\n"
-                             "- U1 short names\n")
+                             "- U1 short names\n\n## Later\n\n- R2 every module has a test\n")
     write(repo, "api/REVIEW.md", "- A1 every handler returns errors as JSON\n")
     write(repo, "web/REVIEW.md", "- W1 no inline styles\n")
     write(repo, "api/handler.py", "def handle():\n    pass\n")
@@ -76,9 +76,9 @@ try:
     lines = out.splitlines()
     want = ["=== REVIEW.md (applies to: all)", "=== api/REVIEW.md (applies to: api/)",
             "changed by this change: api/REVIEW.md", "changed by this change: docs/REVIEW.md"]
-    check("step 3: exit 0, root and api/ rules at the base, both changed files named",
+    check("step 3: exit 0, root (R1, R2 after Unconfirmed) and api/ rules at the base, both changed files named",
           code == 0 and all(w in lines for w in want) and lines.index(want[0]) < lines.index(want[1])
-          and "R1" in out and "A1" in out, out)
+          and all(w in out for w in ("R1", "R2", "A1")), out)
     check("step 3: none of U1, A2, W1", not any(w in out for w in ("U1", "A2", "W1")), out)
     # step 4
     git(repo, "stash", "-u")
