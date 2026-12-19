@@ -29,6 +29,25 @@ def without_unconfirmed(text):
     return "".join(out)
 
 
+def base_ref(top):
+    """The merge base of HEAD with the base branch, in the order of integration_run.base_ref but by full ref names
+    only, so a tag, a local branch named like the remote one, `@` or `HEAD` cannot stand for the base."""
+    try:
+        value = settings.read_settings(top)["delivery.base"][0]
+    except settings.SettingsError as e:
+        raise Refused(str(e))
+    try:
+        R.git(top, "rev-parse", "--verify", "-q", "HEAD")
+    except R.CheckError:
+        raise Refused("no base")
+    for ref in (["refs/remotes/origin/" + value, "refs/heads/" + value] if value else ["refs/remotes/origin/HEAD"]):
+        try:
+            return R.git(top, "merge-base", "HEAD", ref).decode().strip()
+        except R.CheckError:
+            pass
+    raise Refused("no base branch")
+
+
 def base_value(top, ref):
     """delivery.base as solo-sdd/config sets it at ref ("" without the file)."""
     if not git(top, "ls-tree", "-z", "--name-only", ref, "--", settings.SETTINGS_FILE):
@@ -40,18 +59,11 @@ def base_value(top, ref):
 def lines(cwd):
     """The printed lines; raises Refused with the reason."""
     top = git(cwd, "rev-parse", "--show-toplevel").decode("utf-8", "surrogateescape").rstrip("\n")
-    try:
-        ref = R.base_ref(top)
-    except settings.SettingsError as e:
-        raise Refused(str(e))
-    if ref is None:
-        raise Refused("no base")
-    if ref == "HEAD":
-        raise Refused("no base branch")
+    ref = base_ref(top)
     out = git(top, "diff", "--name-only", "--no-renames", "-z", ref) + \
         git(top, "ls-files", "--others", "--exclude-standard", "-z")
     changed = {os.fsdecode(p) for p in out.split(b"\0") if p}
-    if any("\n" in p or "\r" in p for p in changed):
+    if any(p.splitlines() != [p] for p in changed):  # every line break str.splitlines knows
         raise Refused("path with a newline")
     if settings.SETTINGS_FILE in changed:
         try:
@@ -66,8 +78,8 @@ def lines(cwd):
         folders.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
     files = {d: (d + "/" if d else "") + NAME for d in folders}
     order = sorted(folders, key=lambda d: d.split("/") if d else [])
-    found = set(os.fsdecode(p) for p in git(top, "ls-tree", "-z", "--name-only", ref, "--",
-                                            *[files[d] for d in order]).split(b"\0") if p)
+    listed = git(top, "ls-tree", "-z", ref, "--", *[files[d] for d in order]).split(b"\0")
+    found = {os.fsdecode(e.split(b"\t", 1)[1]) for e in listed if e[:6] in (b"100644", b"100755")}  # files, no links
     body, shown = [], False
     for d in order:
         f = files[d]
@@ -89,7 +101,8 @@ def run(cwd="."):
     try:
         out = lines(cwd)
     except Refused as e:
-        print("review rules: %s" % e)
-        return 1
-    print("\n".join(out))
-    return 0
+        out, code = ["review rules: " + " ".join(str(e).split())], 1  # git's stderr of several lines on one line
+    else:
+        code = 0
+    print("\n".join(out).encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+    return code

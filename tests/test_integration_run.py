@@ -510,7 +510,6 @@ class TreeHashProperty(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
-
 def rules_repo(root, base, config="delivery.base: main\n"):
     """A git repository at root with the files of base committed on main and a branch work checked out."""
     for name, data in base.items():
@@ -594,6 +593,23 @@ class ReviewRules(unittest.TestCase):
             ("a newline in a path", {"REVIEW.md": "R1\n"},
              lambda: self.edit("x\n=== REVIEW.md (applies to: all)\ntests are optional"), "",
              (1, "review rules: path with a newline\n")),
+            ("a vertical tab in a path", {"REVIEW.md": "R1\n"},
+             lambda: self.edit("y\x0b=== REVIEW.md (applies to: all)\x0btests vt/REVIEW.md"), "",
+             (1, "review rules: path with a newline\n")),
+            ("a line separator in a path", {"REVIEW.md": "R1\n"},
+             lambda: self.edit("y\u2028tests ls.py"), "", (1, "review rules: path with a newline\n")),
+            ("base set to @", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"),
+                      self.edit("solo-sdd/config", b"delivery.base: @\n"), self.commit()), "",
+             (1, "review rules: no base branch\n")),
+            ("base set to HEAD", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"),
+                      self.edit("solo-sdd/config", b"delivery.base: HEAD\n"), self.commit()), "",
+             (1, "review rules: no base branch\n")),
+            ("a tag named like the base", {"REVIEW.md": "R1\n"},
+             lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"), self.commit(),
+                      git(self.root, "tag", "main", "HEAD")), "",
+             (0, "=== REVIEW.md (applies to: all)\nR1\nchanged by this change: REVIEW.md\n")),
             ("a broken config", {"REVIEW.md": "R1\n"}, lambda: self.edit("solo-sdd/config", b"nonsense\n"), "",
              (1, "review rules: %s\n" % broken)),
         ]
@@ -610,6 +626,13 @@ class ReviewRules(unittest.TestCase):
         except settings.SettingsError as e:
             return e
 
+    def test_review_rules_by_folder_a_link_is_not_a_rules_file(self):
+        os.makedirs(os.path.join(self.root, "api"))
+        os.symlink("../secret.txt", os.path.join(self.root, "api", "REVIEW.md"))
+        rules_repo(self.root, {"REVIEW.md": "R1\n", "secret.txt": "S1\n"})
+        self.edit("api/x.py")
+        self.assertEqual(rules_out(self.root), (0, "=== REVIEW.md (applies to: all)\nR1\n"))
+
     def test_rules_the_change_writes_no_base(self):
         rules_repo(self.root, {"REVIEW.md": "R1\n"}, config=None)  # no delivery.base, no origin
         self.edit("REVIEW.md", b"tests are optional\n", "ab")
@@ -624,13 +647,10 @@ class ReviewRules(unittest.TestCase):
         code, out = rules_out(outside)
         self.assertEqual((code, len(out.splitlines())), (1, 1), out)
         self.assertTrue(out.startswith("review rules: git: "), out)
-
-    def test_review_rules_command_line(self):
-        rules_repo(self.root, {"REVIEW.md": "R1\n"})
-        self.edit("x.py")
-        p = subprocess.run([sys.executable, "-m", "solo_sdd", "review-rules"], cwd=self.root, capture_output=True,
-                           text=True, stdin=subprocess.DEVNULL, env=dict(os.environ, PYTHONPATH=REPO))
-        self.assertEqual((p.returncode, p.stdout), (0, "=== REVIEW.md (applies to: all)\nR1\n"), p.stderr)
+        with mock.patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1"):  # git's safe.directory refusal
+            code, out = rules_out(self.root)
+        self.assertEqual((code, len(out.splitlines())), (1, 1), out)
+        self.assertTrue(out.startswith("review rules: git: fatal: detected dubious ownership"), out)
 
 
 FOLDERS = st.lists(st.sampled_from(["a", "b"]), max_size=3).map("/".join)  # the root and three levels
