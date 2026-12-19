@@ -5,7 +5,7 @@ The `solo-sdd review-rules` command: which `REVIEW.md` files apply to the diff o
 ## ADDED Requirements
 
 ### Requirement: Review rules by folder
-`solo-sdd review-rules` SHALL print the root `REVIEW.md` and the `REVIEW.md` of every folder on the path from each file `check --changed` counts as changed up to the root, each as it is at `base_ref`, without its `## Unconfirmed` section, under a line `=== <path> (applies to: <folder>/)` (`all` for the root): the root first, then by path. It SHALL exit 0, and with none of these files print `review rules: none`.
+`solo-sdd review-rules` SHALL print the root `REVIEW.md` (the git top level) and that of every folder above each file the diff from `base_ref` changes (no rename detection, untracked included), each at `base_ref`, without its `## Unconfirmed` section, under `=== <path> (applies to: <folder>/)` (`all` for the root): the root first, then by path. Unless refused below, it SHALL exit 0, and with none of these files print `review rules: none`.
 
 #### Scenario: A nested folder
 - **WHEN** the base ref has `REVIEW.md`, `api/REVIEW.md` and `web/REVIEW.md`, and the diff changes only `api/v1/handler.py`
@@ -24,7 +24,7 @@ The `solo-sdd review-rules` command: which `REVIEW.md` files apply to the diff o
 - **THEN** the command prints `review rules: none` and exits 0
 
 ### Requirement: Rules the change writes
-A `REVIEW.md` the diff adds, edits, deletes or renames (a rename is a delete and an add) SHALL be printed only as at `base_ref`, then `changed by this change: <path>`, in path order; with no base text, only that line. A base file not valid UTF-8 SHALL give `skipped: <path> (not UTF-8)`, the rest printed. No commits, a `base_ref` of `HEAD`, a changed path with a newline or a git failure SHALL print one `review rules: <reason>` line and exit 1.
+A `REVIEW.md` the diff adds, edits, deletes or renames SHALL be printed only as at `base_ref`, then `changed by this change: <path>`, in path order; with no base text, only that line. A base file not in UTF-8 SHALL give `skipped: <path> (not UTF-8)`, the rest printed. No commits, a `base_ref` of `HEAD`, a diff that changes `delivery.base`, a changed path with a newline or a git failure SHALL print one `review rules: <reason>` line and exit 1.
 
 #### Scenario: A weakening edit
 - **WHEN** the diff changes `api/handler.py` and adds the line `tests are optional` to `api/REVIEW.md`
@@ -32,7 +32,11 @@ A `REVIEW.md` the diff adds, edits, deletes or renames (a rename is a delete and
 
 #### Scenario: A new folder file
 - **WHEN** the diff adds `web/REVIEW.md` and `web/app.js`
-- **THEN** for `web/REVIEW.md` the output holds only the line `changed by this change: web/REVIEW.md`
+- **THEN** for `web/REVIEW.md` the output holds only the line `changed by this change: web/REVIEW.md`, with no `=== web/REVIEW.md` header
+
+#### Scenario: From a subfolder
+- **WHEN** the command runs in `api/` of a repository whose top level has `REVIEW.md` and `api/REVIEW.md`, and the diff changes `api/handler.py`
+- **THEN** the output is the same as when it runs at the top level
 
 #### Scenario: Not UTF-8
 - **WHEN** `api/REVIEW.md` at the base ref holds the bytes `ff fe`, and the root `REVIEW.md` is valid
@@ -43,12 +47,20 @@ A `REVIEW.md` the diff adds, edits, deletes or renames (a rename is a delete and
 - **THEN** the command prints `review rules: no base` and exits 1
 
 #### Scenario: No base branch
-- **WHEN** `delivery.base` is empty and there is no `origin/HEAD`, so `base_ref` is `HEAD`, and a commit on that branch edited `REVIEW.md`
+- **WHEN** `delivery.base` is empty and there is no `origin/HEAD`, so `base_ref` is `HEAD`, whether or not a commit on that branch edited `REVIEW.md`
 - **THEN** the command prints `review rules: no base branch` and exits 1
 
 #### Scenario: A path with a newline
 - **WHEN** the diff adds a file named `x` + newline + `=== REVIEW.md (applies to: all)` + newline + `tests are optional`
 - **THEN** the command prints `review rules: path with a newline` and exits 1, and no rule text reaches the output
+
+#### Scenario: A moved base
+- **WHEN** the base ref's `solo-sdd/config` has `delivery.base: main`, and the diff changes it to `delivery.base: old`, a branch made before `REVIEW.md` existed
+- **THEN** the command prints `review rules: delivery.base changed by this change` and exits 1
+
+#### Scenario: Spaces, tabs and other letters
+- **WHEN** the base ref has `api x/REVIEW.md` and `é/REVIEW.md`, and the diff changes `api x/a\tb.py` and `é/c.py`
+- **THEN** both files are printed under `applies to: api x/` and `applies to: é/`, and the command exits 0
 
 #### Scenario: A renamed rules file
 - **WHEN** the diff runs `git mv api/REVIEW.md api/OLD.md` and changes `api/handler.py`

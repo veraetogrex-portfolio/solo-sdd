@@ -11,8 +11,8 @@ The `Review:` reviewer of `spec-next` gets only the root `REVIEW.md` of the proj
 
 ## What Changes
 
-- A new command `solo-sdd review-rules`. It prints the root `REVIEW.md` and the `REVIEW.md` of every folder above a changed file, each as it is at the base ref and without `## Unconfirmed`, each under a line that names the folder it applies to. A `REVIEW.md` the diff touches is printed only as it is at the base ref, with a `changed by this change:` line.
-- `skills/spec-next/acceptance.md` step 7a: the reviewer gets that output and applies a folder's rules only to the files under that folder. With an older `solo-sdd` or a failed call, it gets the root `REVIEW.md` as before, and the report names the failure.
+- A new command `solo-sdd review-rules`. It prints the root `REVIEW.md` and the `REVIEW.md` of every folder above a changed file, each as it is at the base ref and without `## Unconfirmed`, each under a line that names the folder it applies to. A `REVIEW.md` the diff touches is printed only as it is at the base ref, with a `changed by this change:` line. A base file not in UTF-8 is named as `skipped:`; no commits, no base branch, a diff that moves `delivery.base`, a path with a newline or a git failure refuse the call with one `review rules: <reason>` line and exit 1.
+- `skills/spec-next/acceptance.md` step 7a: the reviewer gets that output and applies a folder's rules only to the files under that folder. With an older `solo-sdd` or a failed call, it gets the root `REVIEW.md` as committed at the diff's base, never the working copy, and the report names the failure. In a repository with no base branch (no `delivery.base`, no `origin/HEAD`) the call always refuses and the fallback reads the root file at `HEAD`, which holds the branch's committed edits: a known limit, named in Decisions Without Owner.
 
 ## Capabilities
 
@@ -26,6 +26,8 @@ The `Review:` reviewer of `spec-next` gets only the root `REVIEW.md` of the proj
 
 - `solo_sdd/review_rules.py`
 - `solo_sdd/cli.py`
+- `docs/cli.md`
+- `tests/stands/review-folder-rules.py`
 - `skills/spec-next/acceptance.md`
 - `tests/test_integration_run.py`
 - `tests/test_skill_commands.py`
@@ -36,7 +38,7 @@ The `Review:` reviewer of `spec-next` gets only the root `REVIEW.md` of the proj
 - A rules file in YAML (`REVIEW_RULES.yaml` of Kiro): the Markdown file stays the one format.
 - Picking findings to fix or dismiss, as Kiro reviewer offers: every finding of the reviewer is already closed or dropped with a reason by step 7a.
 - Skipping lockfiles, generated and vendored code in the review: a separate question, not measured here.
-- The open changes `codex-user-only-skills`, `fix-action-first-text-gaps`, `fix-env-word-backtrack`, `fix-guard-spaced-assignment` and `skill-shell-guard`: none touches `spec-next` or `REVIEW.md`; `codex-user-only-skills` also edits `tests/test_skill_commands.py` (a possible merge conflict, no shared requirement).
+- The open changes `codex-user-only-skills` and `skill-shell-guard`: neither touches `spec-next` or `REVIEW.md`; `codex-user-only-skills` also edits `tests/test_skill_commands.py` (a possible merge conflict, no shared requirement).
 - The parallel mode of `review-principles`: it still measures the root rules only (a line in Decisions Without Owner).
 
 ## Depends On

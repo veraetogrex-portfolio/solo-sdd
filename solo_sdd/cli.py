@@ -1,7 +1,7 @@
 """solo-sdd entry point: command parsing."""
 import difflib, os, shlex, subprocess, sys, tempfile
 
-from solo_sdd import __version__, doctor, hooks, import_openspec, integration_run, integrations, keywords, layout, process_cli, process_format, providers, settings, settings_ui
+from solo_sdd import __version__, doctor, hooks, import_openspec, integration_run, integrations, keywords, layout, process_cli, process_format, providers, review_rules, settings, settings_ui
 from solo_sdd import init as project_init
 
 layout.PULL_HINT = "solo-sdd sync pull"
@@ -52,6 +52,9 @@ COMMANDS = """solo-sdd commands:
   check --point review|audit [--changed] [--tag <tag>]
                                      run nothing: one MATERIAL <name>: <path> line per enabled integration of the point;
                                      --tag: per enabled one with the tag, the bundled ones included, also outside a project
+  review-rules                       the root REVIEW.md and that of every folder above a file changed from the base
+                                     ref, each as at the base ref without ## Unconfirmed, under === <path> (applies to:
+                                     <folder>/ | all); a REVIEW.md the diff touches is named by changed by this change:
   import openspec [folder] [--write] plan of converting openspec/ into solo-sdd/; --write creates solo-sdd/, openspec/ stays
   ignore [--write]                   the git.ignore lines no rule of the repository's .gitignore files outside the solo-sdd
                                      block hides (every ! line too) and the tracked files they hide; --write puts them
@@ -394,6 +397,8 @@ def _main(argv=None):
         code = integration_run.run(argv[1:])
         if code is not None:
             return code
+    if argv == ["review-rules"]:
+        return review_rules.run()
     if argv in (["ignore"], ["ignore", "--write"]):
         return ignore(".", len(argv) == 2)
     if argv and argv[0] == "import":

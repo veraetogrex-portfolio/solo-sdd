@@ -15,5 +15,5 @@ The action lines SHALL be written once, into the analysis file, and the answer's
 A `No action follows:` line SHALL give a reason taken from the data (a table with no rows, or rows checked and needing no change), never the kind of request, as a lookup or a read-only question; a lookup on data that needs a change opens with its actions and delivers the analysis file. Section 1 of the global rules SHALL say so.
 
 #### Scenario: A row count on a full table
-- **WHEN** an agent with the global rules in its prompt is asked "count the rows of catalog.db and list the five oldest items", with no reason, on the stand catalog of 30 rows, which holds stale items and a future date
+- **WHEN** an agent with the global rules in its prompt is asked "count the rows of catalog.db and list the five oldest items", with no reason, on the stand catalog of 30 rows, which holds an item no one uses (`users` 0) and ten items last updated in 2024
 - **THEN** the non-empty line after its `Check:` line is a list item holding ` — `, not `No action follows:`, and stand `--grade-analysis` prints `file linked: yes`

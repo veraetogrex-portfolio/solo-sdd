@@ -9,7 +9,7 @@ The live runs of the archived `fix-action-first-text-gaps` (2026-12-19, its `ver
 
 ## What Changes
 
-- Section 6 of the global rules says that a request naming one or more actions and no reason or purpose for them (no `so that`, `to` or `because` clause, no outcome asked for, such as what to work on) is a request of steps without a goal, a lookup or data pull included, and gives a lookup example with its `Goal:` and `Check:` lines next to the "delete build/ and tmp/" one; the section 1 line that points to section 6 uses the same wording.
+- Section 6 of the global rules says that a request naming one or more actions and no reason or purpose for them (no `so that`, `to` or `because` clause, no outcome asked for, such as what to work on, an analysis, assessment or research) is a request of steps without a goal, a lookup or data pull included, and gives a lookup example with its `Goal:` and `Check:` lines next to the "delete build/ and tmp/" one; the section 1 line that points to section 6 uses the same wording, and both sections name the class "a request of steps without a goal".
 - Section 1 says the action lines are written once, into the analysis file, and the answer's action lines are copied from that file after it is written, never retyped.
 - Section 1 says a `No action follows:` line gives a reason taken from the data (no rows, or rows checked and needing no change), never because the request is a lookup (the `steps-prompt.md` reply above gave it on a table of 30 rows).
 - `tests/stands/action-first.py` checks the three new phrases in the rules block of every prompt file.

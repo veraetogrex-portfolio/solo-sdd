@@ -14,7 +14,7 @@ For a step request (requirement Step request defined), `spec-plan` SHALL end the
 ## ADDED Requirements
 
 ### Requirement: Step request defined
-A step request SHALL be a request that names one or more actions and no reason or purpose for them (no `so that`, `to` or `because` clause, no outcome asked for, such as what to work on), a lookup or data pull included. Section 6 of the global rules SHALL say so and give a lookup example with its `Goal:` and `Check:` lines next to its edit example; the section 1 line pointing to section 6 SHALL use the same wording.
+A step request (in the rules, "a request of steps without a goal") SHALL be a request that names one or more actions and no reason or purpose for them (no `so that`, `to` or `because` clause, no outcome asked for, such as what to work on, an analysis, assessment or research), a lookup or data pull included. Section 6 of the global rules SHALL say so, with a lookup example and its `Goal:` and `Check:` lines beside the edit example; the section 1 pointer to section 6 SHALL use the same wording.
 
 #### Scenario: A row count and the oldest items
 - **WHEN** an agent with the global rules in its prompt is asked "count the rows of catalog.db and list the five oldest items", with no reason
