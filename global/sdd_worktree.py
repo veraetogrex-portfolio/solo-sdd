@@ -1046,7 +1046,8 @@ def rmdir_temp_parent(wt):
 def keep_untransported(main, wt):
     """Copies the files transport names as not transported to <common>/sdd-kept/<WORKTREE name>-<HEAD 12 hex>/ and
     prints the kept line. Broken settings do not block: the list is then built without worktree.paths and with the
-    links of the setup record (a superset, never a loss). A git or copy error raises before anything is deleted."""
+    links of the setup record (no record: node_modules and .venv). A git or copy error raises before anything is
+    deleted."""
     try:
         files = not_carried(main, wt)
     except BrokenSettings as e:
@@ -1062,8 +1063,11 @@ def keep_untransported(main, wt):
     os.makedirs(folder, exist_ok=True)
     os.chmod(folder, 0o700)  # the copies are secrets files and the like
     for f in files:
-        os.makedirs(os.path.dirname(os.path.join(folder, f)), exist_ok=True)
-        shutil.copy2(os.path.join(wt, f), os.path.join(folder, f))
+        dst = os.path.join(folder, f)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.lexists(dst):  # a read-only copy of an earlier run: copy2 cannot open it for writing
+            os.unlink(dst)
+        shutil.copy2(os.path.join(wt, f), dst)
     print("kept: %s: %s" % (folder, ", ".join(files)), flush=True)
 
 

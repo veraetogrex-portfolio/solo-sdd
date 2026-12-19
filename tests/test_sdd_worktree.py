@@ -706,16 +706,18 @@ class RemoveTests(unittest.TestCase):
             put(r.main, ".git/sdd-kept", "a file\n")
             res = run("remove", r.main, r.wt)
             self.assertEqual(res.returncode, 1, res.stdout)
-            self.assertTrue(res.stderr.strip())
+            self.assertIn(str(kept), res.stderr)
             self.in_place(r)
 
         def repeated(r, kept):
+            os.chmod(r.wt / ".env", 0o400)  # a read-only kept copy is still overwritten by the repeat
             git(r.main, "worktree", "lock", "--reason", "locked", str(r.wt))
             res = run("remove", r.main, r.wt)
             self.assertEqual(res.returncode, 1, res.stdout)
             self.assertIn("kept: %s: .env\n" % kept, res.stdout)
             self.in_place(r, links=False)  # unlinked before git refused: the record stays for the repeat
             git(r.main, "worktree", "unlock", str(r.wt))
+            os.chmod(r.wt / ".env", 0o600)
             put(r.wt, ".env", "D=4\n")
             res = run("remove", r.main, r.wt)
             self.assertEqual(res.returncode, 0, res.stderr)

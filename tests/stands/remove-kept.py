@@ -109,7 +109,7 @@ try:
     m = script(new, "remove", r, wt)
     left = [str(p) for p in (wt, pathlib.Path(str(wt) + ".base"), pathlib.Path(str(wt) + ".start")) if p.exists()]
     check("branch: copy onto a file: code %d, stderr %r, in place: %d of 3" % (m.returncode, m.stderr.strip(), len(left)),
-          m.returncode == 1 and m.stderr.strip() and len(left) == 3)
+          m.returncode == 1 and str(kept) in m.stderr and len(left) == 3)
     (r / ".git/sdd-kept").unlink()
     git(r, "worktree", "lock", "--reason", "locked", str(wt))
     m = script(new, "remove", r, wt)
