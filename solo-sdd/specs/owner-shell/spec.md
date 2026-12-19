@@ -1,7 +1,9 @@
+# owner-shell Specification
+
 ## Purpose
 A command the agent gives the owner to paste runs as written in zsh and in bash, so it works in the owner's login shell (zsh on macOS), where a pasted line is read interactively, unmatched globs fail and unquoted variables are not split.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Owner commands run in zsh and bash
 The global rules SHALL require a terminal command given to the owner to run as written when pasted into zsh and into bash: a glob or `?` meant for the program quoted, several paths passed as separate words (never a path list kept in one variable), no command kept in a variable to run later, no line that is only a `#` comment, and no `!` inside double quotes.
