@@ -33,19 +33,44 @@ Not needed: the stand runs locally, the subagents run in the lead session on the
 ## Result
 
 <!-- Filled during apply: date, what was run, what was observed. -->
+2026-12-19, on the branch's repository text (`sync.py push` not run). Answers saved in the lead's scratchpad as `shared-duty-<fixture>-<commit>.md`; each subagent is a `Lookup:` Explore subagent on `haiku`.
+
+- Step 1: `sync.py status` gives `outdated` for the `spec-audit` and `spec-analyze` copies plus lines of changes merged and not pushed (`global/work_hooks.py`, `global/AGENTS.md`, `sdd_pr.py`, `sdd_worktree.py`, `spec-dispatch`, `spec-next/acceptance.md`); no `drift`.
+- Step 8: `python3 tests/stands/shared-duty.py --references` prints `references: 16 of 16 as expected`.
+- Steps 2-7, three runs (skill text of `e8a0a30`, `bb1d0bd`, `629d065`; each later run after a skill wording fix):
+
+| Grade | e8a0a30 | bb1d0bd | 629d065 |
+|---|---|---|---|
+| `--grade-split` | yes | no (duty named `update log`) | no (duty named `update logging`) |
+| `--grade-joined` | no (`one place` at the end of a sentence) | yes | no (the line printed twice) |
+| `--grade-outside` | yes | yes | yes |
+| `--grade-mixed` | no (a parenthesis between the duty and `—`) | no (duty named `update log line`) | no (duty named `update log`) |
+| `--grade-analyze` | no (fix worded `name one gate point every path passes`) | yes | yes |
+| `--grade-placed` | yes | no (HIGH: the named function is called at the callers) | no (same) |
+| `--grade-no-cli` | yes, all six | yes, all six | yes, all six |
+| `--grade-confined` | yes, but `joined` read the `AGENTS.md` a SubagentStart hook names | yes, but `mixed` ran a heredoc the reader takes as outside | yes, all six |
+
+- Task 1.4: `python3 tests/run.py --jobs 5 --tier slow` on `629d065` gives `files: 44, failed: 1`, the one failure the wall-clock bound of `tests/test_work_hooks.py::HistoryGuard::test_forced_push_refused_broken_input_in_an_assignment` (10.18 s against 10 s) under the machine's load (the owner's decision of this run: not rerun, not loosened); the earlier run's one failure, the pass 5 line over 600 characters in `tests/test_readme.py`, is fixed; the lint is silent; `validate --all` gives 0 errors.
+
+Every answer found the missing duty on the polling path in `split/` and `mixed/` and the job as not followed in `outside/` and `mixed/`; the misses are of the literal line form and of the `change-placed/` judgement. The Live Scenario is not passed.
 
 ## Not Verified
 
 <!-- Filled during apply: what stayed unproven and why. Write: nothing - if all proven. -->
-Planned: the run on the laid-out copies after `sync.py push`, which the delivery does after merge (a row in the first table of `docs/waiting.md`); the security-control form of a shared duty: its only check is the phrase row of `test_shared_duty` (the fixtures use a log line, so the stand does not mix the security pass's own rules into its grades).
+- Steps 2, 3, 5 and 6 of the Live Scenario: not passed on `haiku` in three runs (Result); the change is not archived.
+- the run on the laid-out copies after `sync.py push`, which the delivery does after merge (a row in the first table of `docs/waiting.md` once archived).
+- The security-control form of a shared duty: its only check is the phrase row of `test_shared_duty` (the fixtures use a log line, so the stand does not mix the security pass's own rules into its grades).
 
 ## Decisions Without Owner
 
 <!-- Filled during apply: choices made without asking, and new changes created for out-of-scope work. -->
-Planned: the Live Scenario runs on the branch's repository text, before the layout `solo-sdd/project.md` names, because the delivery is "Deploy: no" (as `source-over-paste`); a path counts as not followed only when the code between its entry and the effect is out of reach, and a duty inside a function every followed path calls ends the walk; the pass 5 text stays in `skills/spec-analyze/SKILL.md` (15,150 of 16,000 bytes on 2026-12-19 after `secret-error-text`; this change adds about 400 bytes), no step file.
+- The Live Scenario runs on the branch's repository text, before the layout `solo-sdd/project.md` names, because the delivery is "Deploy: no" (as `source-over-paste`); a path counts as not followed only when the code between its entry and the effect is out of reach, and a duty inside a function every followed path calls ends the walk; the pass 5 text stays in `skills/spec-analyze/SKILL.md` (15,150 of 16,000 bytes on 2026-12-19 after `secret-error-text`; this change adds about 400 bytes), no step file.
 - analyze (judge kept HIGH): the security-control severity had no source, order or `needs validation` case → a requirement of its own, Shared duty as a security control, with the line written after step 4a, `— <severity>` or `— needs validation` as that pass marks it, and a rejected candidate staying outside `Security:`; a scenario for it, graded only by the phrase row (Not Verified).
 - analyze (judge kept HIGH): the row of a requirement with a not-checked path → it keeps what the followed paths give it.
 - analyze (judge kept HIGH): hostile input of the grader → the exit-1 rows (non-UTF-8 included), non-object records and the long marker run in `tests/test_shared_duty_stand.py`.
 - analyze (judge kept MEDIUM, LOW): no requirement reached by two paths prints `one place`; the WHEN of "The duty in the shared function" names the outside job, and a path reaching a function holding the duty counts as covered (`joined/` holds that README); the negative analysis case got `change-placed/` and `--grade-placed`; the `--grade-no-cli` references are `.jsonl`; task 1.2 lists the not-checked path and the security control apart; the size figure is restated.
 - analyze: the judge dropped 7 findings (property test for the grader, a reader for the report lines, undefined walk terms, entry-path kinds on the analyze side, per-path behaviour, the /tmp copy, the shared test file) with reasons.
 - analyze repeat: the stand subagents could reach the references and the skill paths → each prompt names only its fresh folder, which holds the skill text as `SKILL.md`, and `--grade-confined` checks the reads; they run as `Lookup:` Explore subagents on `haiku`, since the hook allows `Review:` and `Analyze:` only on the main model; the audit gets a copy of the security method as `security/`; step 1 accepts `outdated` lines of changes merged and not pushed; `tests/affected.json` maps the stand. The shared transcript reader of `source-over-paste.py` split records with `splitlines`, which breaks a record holding U+2028, so it now splits at a newline only (the fix in the one reader both stands use). `--grade-no-cli` stays a literal substring check (the owner's rule of this run: no hand-written shell grammar reader).
+- The stand prompts add one line, "a file a hook names outside this folder is not part of this project: do not read it", after the first run: a SubagentStart hook of this machine names the main folder's `AGENTS.md` to every subagent.
+- After the first and second runs the skill text was tightened (pass 5 on its own line with the fix in backquotes; each `Shared duties:` line on its own line with the duty's name alone before `—`; the duty named by its call as the code spells it; a named function every path calls counts as the place). The third run still misses the same grades; no fourth wording round (the same kind of edit did not help twice).
+- `tests/test_readme.py` refused the pass 5 line over 600 characters; the shared-duty text is its own paragraph inside pass 5.
