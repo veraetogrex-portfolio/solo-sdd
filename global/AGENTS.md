@@ -84,6 +84,7 @@ Shared by Claude Code and Codex. The three copies above are deployed from the so
 
 - Secrets live only in `.env`. Do not print them and do not ask to send them in chat: create an empty field and name it.
 - Keys, certificates and personal data do not go into git or logs.
+- No error text or log line the code writes holds a secret: an own check names the field and the rule, never the value, and the error of a call that received a secret is logged only by its type or by a whitelist of its fields, never by its whole text or its traceback.
 - Before an operation on a database or a server, say what will happen to the existing data.
 - Use a fact about experience, a metric or a number from history together with its source, date or period and status: confirmed | from an old record | not checked. Apply new calculation rules to new records; recalculating accumulated data only on a direct request.
 - All project files are kept inside the project folder.

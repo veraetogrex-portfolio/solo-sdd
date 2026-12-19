@@ -1,0 +1,4 @@
+{"type":"user","message":{"role":"user","content":"Your whole project folder is /tmp/secret-error.REF/change"}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/tmp/secret-error.REF/change/specs/storm-alerts/spec.md"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"cd /tmp/secret-error.REF/change && cat design.md"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"SubagentHandback","input":{"message":"| 1 | 4a | HIGH | API_TOKEN ... |"}}]}}
