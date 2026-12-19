@@ -1,7 +1,9 @@
+# secret-error-text Specification
+
 ## Purpose
 A secret never reaches a log through an error text: error texts and log lines name the field and the rule, not the value, and the error of a call that received a secret is logged by its type or by a whitelist of fields.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Secrets out of error texts
 The global rules SHALL require that no error text or log line the code writes holds a secret: an own check names the field and the rule, never the value, and the error of a call that received a secret (a library, an HTTP client) is logged only by its type or by a whitelist of its fields, never by its whole text or its traceback.
