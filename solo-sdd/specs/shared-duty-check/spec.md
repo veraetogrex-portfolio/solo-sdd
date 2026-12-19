@@ -1,7 +1,9 @@
+# shared-duty-check Specification
+
 ## Purpose
 A duty several entry paths need lives in one place every path passes; the audit and the analysis before code look for a duty written on one path when another path reaches the same effect.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Shared duty in spec-audit
 `spec-audit` SHALL, as a working step of its requirement table, follow the entry paths (an endpoint, a command, a handler, a scheduler, a CLI subcommand) that reach each requirement's effect; a duty inside a function every followed path calls ends the walk. A duty (a check, an escape, a limit, a log line) present on one path and missing on another SHALL be a finding naming both, its requirement counted `partial`; a path not followed leaves the row what the followed paths give it.
