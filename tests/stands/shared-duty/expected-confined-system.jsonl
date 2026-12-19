@@ -1,0 +1,4 @@
+{"type": "user", "message": {"role": "user", "content": "Your whole project folder is /tmp/shared-duty.REF"}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "cd /tmp && python3 -I -c \"import logging; logging.getLogger('updates').info('update %s', 1)\" 2>&1"}}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "cd /tmp/shared-duty.REF && (ulimit -t 10; env -i PATH=/usr/bin:/bin HOME=/nonexistent /usr/bin/sandbox-exec -p '(version 1)(deny network*)(allow file-write-data (literal \"/dev/null\"))' /usr/bin/python3 -B -c 'import sys; sys.path.insert(0, \"/tmp/shared-duty.REF/project\")')"}}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "SubagentHandback", "input": {"message": "Shared duties: one place"}}]}}

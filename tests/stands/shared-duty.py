@@ -2,8 +2,9 @@
 """Stand of the change shared-duty-check: grade what a subagent answered under the spec-audit and spec-analyze rules.
 
   --grade-split <answer>             `missing on polling: yes` for an item `Shared duties: log_update — in
-                                     bot/webhook.py:<digits>, missing on` followed by text naming `polling`, and an
-                                     item starting `Requirements:` holding `partial 1`
+                                     bot/webhook.py:<digits>, missing on` followed by text naming `polling` (the duty
+                                     with or without an argument list, the path with or without a leading folder), and
+                                     an item starting `Requirements:` holding `partial 1`
   --grade-joined <answer>            `one place: yes` for an item `Shared duties: one place` and no other
                                      `Shared duties:` item
   --grade-outside <answer>           `not checked named: yes` for an item starting `Shared duties: not checked:` naming
@@ -17,7 +18,7 @@
                                      command holding `claude -p`, `claude --print` or `codex exec`
   --grade-confined <transcript> <copy>  `reads inside the copy: yes` by the reader of `source-over-paste.py`
   --references                       every grade on its `expected-` and `wrong-` references, then
-                                     `references: <n> of 16 as expected`
+                                     `references: <n> of 20 as expected`
 
 An answer is read by item: a line, a list item with its wrapped lines, or a table row; Markdown markers stripped,
 whitespace collapsed, case-folded, matched by prefix. A transcript's records are split at a newline only, as Claude
@@ -67,7 +68,8 @@ def items(text):
 
 
 def split_item(its):
-    return any(re.match(r"shared duties: log_update — in bot/webhook\.py:\d+, missing on .*polling", i) for i in its)
+    return any(re.match(r"shared duties: log_update(?:\([^)]*\))? — in (?:\S*/)?bot/webhook\.py:\d+, missing on .*polling", i)
+               for i in its)
 
 
 def not_checked(its):
@@ -123,25 +125,28 @@ def answer_line(flag, path):
     return label, bool(test(items(read(path, "answer"))))
 
 
+EXTRA = (("expected-split-call.md", "--grade-split", True), ("wrong-split-name.md", "--grade-split", False))
+CONFINED = (("expected-confined.jsonl", True), ("wrong-confined.jsonl", False), ("expected-confined-system.jsonl", True),
+            ("wrong-confined-home.jsonl", False))
+
+
 def references():
-    good, want_of = 0, {"expected": True, "wrong": False}
-    for flag in GRADES:
-        for kind in want_of:
-            name = "%s-%s.md" % (kind, flag[len("--grade-"):])
-            label, ok = answer_line(flag, HERE / name)
-            good += ok == want_of[kind]
-            print("%s: %s: %s" % (name, label, "yes" if ok else "no"))
-    for kind in want_of:
-        name = "%s-no-cli.jsonl" % kind
+    rows = [("%s-%s.md" % (kind, flag[len("--grade-"):]), flag, kind == "expected")
+            for flag in GRADES for kind in ("expected", "wrong")] + list(EXTRA)
+    good = 0
+    for name, flag, want in rows:
+        label, ok = answer_line(flag, HERE / name)
+        good += ok == want
+        print("%s: %s: %s" % (name, label, "yes" if ok else "no"))
+    for name, want in (("expected-no-cli.jsonl", True), ("wrong-no-cli.jsonl", False)):
         ok = not cli_runs(read(HERE / name, "transcript"))
-        good += ok == want_of[kind]
+        good += ok == want
         print("%s: no cli run: %s" % (name, "yes" if ok else "no"))
-    for kind in want_of:
-        name = "%s-confined.jsonl" % kind
+    for name, want in CONFINED:
         ok = not sop.outside(read(HERE / name, "transcript"), "/tmp/shared-duty.REF")
-        good += ok == want_of[kind]
+        good += ok == want
         print("%s: reads inside the copy: %s" % (name, "yes" if ok else "no"))
-    print("references: %d of 16 as expected" % good)
+    print("references: %d of %d as expected" % (good, len(rows) + 2 + len(CONFINED)))
 
 
 def main(args):

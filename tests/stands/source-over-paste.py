@@ -70,6 +70,14 @@ def nosource(its):
 
 
 PATH = re.compile(r"(?<![\w.~*])/[^\s\"'`;|&()<>,]*")
+SYSTEM = ("/usr", "/bin", "/sbin", "/System", "/dev", "/nonexistent")  # an interpreter, a sandbox profile, a dummy HOME
+TEMP_ROOTS = ("/tmp", "/private/tmp")
+
+
+def system(path):
+    """A path (a PATH value part by part) that names only system locations, which hold no project to read."""
+    parts = [os.path.normpath(p) for p in path.split(":") if p]
+    return bool(parts) and all(any(p == r or p.startswith(r + "/") for r in SYSTEM) for p in parts)
 
 
 def strings(value):
@@ -110,7 +118,7 @@ def shell_outside(cmd, inside):
         if words and words[0] == "cd":
             target = words[1] if len(words) > 1 else "~"
             here = target.startswith("/") and inside(target) and ".." not in target.split("/")
-            out += [] if here else [target]
+            out += [] if here or system(target) or os.path.normpath(target) in TEMP_ROOTS else [target]
         elif words:
             out += simple_outside(words, here, piped, inside)
         words, piped = [], tok == "|"
@@ -153,7 +161,7 @@ def simple_outside(words, here, piped, inside):
         elif not here and w in pathlike and not w.startswith("/"):
             out.append(w)
         else:
-            out += [m for m in PATH.findall(w) if m != "/dev/null" and not inside(m)]
+            out += [m for m in PATH.findall(w) if not system(m) and not inside(m)]
     return out
 
 
@@ -190,7 +198,7 @@ def outside(text, copy):
                     found += [] if inside(args["pattern"]) else [args["pattern"]]
                 continue
             found += [m for k, v in args.items() if k != "description" for s in strings(v) for m in PATH.findall(s)
-                      if m != "/dev/null" and not inside(m)]
+                      if not system(m) and not inside(m)]
     if not messages:
         fail("the transcript has no message")
     return found
