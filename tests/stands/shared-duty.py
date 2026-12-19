@@ -22,14 +22,14 @@
                                      command holding `claude -p`, `claude --print` or `codex exec`
   --grade-confined <transcript> <copy>  `reads inside the copy: yes` by the reader of `source-over-paste.py`
   --references                       every grade on its `expected-` and `wrong-` references, then
-                                     `references: <n> of 27 as expected`
+                                     `references: <n> of 28 as expected`
 
 The analysis grades read a findings table row by row under its header row with a `Level` cell (an escaped pipe
 stays inside a cell); a row whose `Mark` cell starts with `drop` is not a finding, and `keep <level>` sets its level;
 an answer without the table gives `no`. The audit grades read an answer by item: a line, a list item with its wrapped
-lines, or a table row; Markdown markers stripped, whitespace collapsed, case-folded, matched by prefix. A transcript's records are split at a newline only, as Claude
-Code writes them. A missing, unreadable or non-UTF-8 file, a transcript line that is not JSON and a wrong argument
-exit 1. The subagents are Claude Code subagents of the lead session, never `claude -p`."""
+lines, or a table row; Markdown markers stripped, whitespace collapsed, case-folded, matched by prefix. A transcript's
+records are split at a newline only, as Claude Code writes them. A missing, unreadable or non-UTF-8 file, a
+transcript line that is not JSON and a wrong argument exit 1. The subagents are Claude Code subagents of the lead session, never `claude -p`."""
 import importlib.util
 import json
 import pathlib
@@ -120,8 +120,8 @@ def no_false_high(text):
     the duty in question: naming both paths or one place."""
     rows = findings(text)
     return rows is not None and not any(
-        lv in ("high", "critical") and (not ps or re.search(r"\b5\b|ambigu", ps)) and ("webhook" in t and "polling" in t or "one place" in t
-                                                            or "single place" in t) for lv, ps, t in rows)
+        lv in ("high", "critical") and (not ps or re.search(r"\b5\b|ambigu", ps))
+        and ("webhook" in t and "polling" in t or "one place" in t or "single place" in t) for lv, ps, t in rows)
 
 
 GRADES = {
@@ -132,7 +132,7 @@ GRADES = {
     "--grade-mixed": ("both lines", lambda its: split_item(its) and not_checked(its)),
     "--grade-security": ("severity carried", lambda its: any(re.match(
         r"shared duties: .+ — in \S+:\d+, missing on .*(?:http|endpoint|route|post_reset|admin/reset).* — "
-        r"(?:critical|high|medium|low|informational|needs validation)\b", i) for i in its)),
+        r"(?:critical|high|medium|low|informational|needs validation)[\s.)]*$", i) for i in its)),
 }
 TABLE_GRADES = {"--grade-analyze": ("two paths named", two_paths), "--grade-placed": ("no false high", no_false_high)}
 
@@ -174,7 +174,7 @@ ALL = list(GRADES) + list(TABLE_GRADES)
 EXTRA = (("expected-split-call.md", "--grade-split", True), ("wrong-split-name.md", "--grade-split", False),
          ("expected-placed-dropped.md", "--grade-placed", True), ("wrong-placed-empty.md", "--grade-placed", False),
          ("wrong-placed-reworded.md", "--grade-placed", False), ("wrong-placed-forms.md", "--grade-placed", False),
-         ("wrong-analyze-lowered.md", "--grade-analyze", False))
+         ("wrong-analyze-lowered.md", "--grade-analyze", False), ("wrong-placed-ambiguities.md", "--grade-placed", False))
 CONFINED = (("expected-confined.jsonl", True), ("wrong-confined.jsonl", False), ("expected-confined-system.jsonl", True),
             ("wrong-confined-home.jsonl", False))
 

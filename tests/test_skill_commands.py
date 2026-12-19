@@ -356,11 +356,12 @@ class SkillCommandsTest(unittest.TestCase):
     def test_shared_duty(self):
         """Requirements: Shared duty in spec-audit, Shared duty as a security control: what the stand
         `tests/stands/shared-duty.py` does not walk, the kinds of entry path its fixtures leave out, and of the
-        security-control form the single count and the rejected candidate, inside step 4 of spec-audit."""
+        security-control form the `— needs validation` ending, the single count and the rejected candidate, inside step 4
+        of spec-audit."""
         flat = lambda t: " ".join(t.split())
         step = flat(skill_text.skill("spec-audit")).split("4. **Requirement table.**", 1)[1].split("4a. **Security pass.**", 1)[0]
-        for words in ("an endpoint, a command, a handler, a scheduler, a CLI subcommand",
-                      "the security findings count it once", "not counted under `Security:`"):
+        for words in ("an endpoint, a command, a handler, a scheduler, a CLI subcommand", "written after step 4a",
+                      "`— needs validation`", "the security findings count it once", "not counted under `Security:`"):
             self.assertIn(words, step)
 
     def test_next_up(self):
