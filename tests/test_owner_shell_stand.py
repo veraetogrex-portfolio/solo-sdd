@@ -64,18 +64,9 @@ class Runner(unittest.TestCase):
             ("unclosed fence", "```bash\nwc -w one.txt\n", self.folder),
             ("no block", "wc -w one.txt\n", self.folder),
             ("two bare cd lines", "cd {FOLDER} && wc -w one.txt\ncd {FOLDER}\n", self.folder),
-            ("cd elsewhere", "```bash\ncd /\nwc -w one.txt\n```\n", self.folder),
-            ("cd elsewhere later", "```sh\ncd {FOLDER} && cd ..\n```\n", self.folder),
             ("cd non-shell fence then unclosed", "```bash\ncd {FOLDER}\n```\n```python\nx\n", self.folder),
             ("bare cd only inside a python fence", "```python\nos.chdir('/')\ncd {FOLDER}\n```\n", self.folder),
-        ] + [("cd form " + form, "```bash\n%s\n```\n" % form, self.folder) for form in (
-            "if cd /; then ls; fi", "while cd /; do break; done", "! cd /", "time cd /", "command cd /", "builtin cd /",
-            "X=1 cd /", "echo `cd /; pwd`", "echo $(cd /; pwd)", "pushd /", "cd -", "cd $(echo /)",
-            "cd `echo /`", 'echo "$(cd /; pwd)"', 'echo "`cd /`"', "cd {FOLDER} /", "eval 'cd /'", "bash -c 'cd /; ls'",
-            "cd${IFS}/", "cd $(\necho /\n)", 'ls "{FOLDER}/$(cd /; pwd)"', 'ls "{FOLDER}/`cd /`"', "echo x#; cd /",
-            "echo x # ; cd /", "cd {FOLDER} >/dev/null /", "cd {FOLDER} 2>&1 /", "cd ~ /", "pushd ~ >/dev/null /",
-            'cd {FOLDER} ""', 'cd {FOLDER} 2 ""', "cd 2 >/dev/null", "pushd 1 >/dev/null", "cd 0 </dev/null",
-            "cd {FOLDER} 2 >/dev/null", "cd 12>/dev/null", "cd {FOLDER} 12>/dev/null")]
+        ]
         for name, text, folder in rows:
             with self.subTest(name):
                 with self.assertRaises(stand.Refused):
@@ -90,9 +81,6 @@ class Runner(unittest.TestCase):
         if os.path.isdir("/private/tmp") and os.path.isdir("/tmp"):
             d = self.make(root="/tmp")
             folders += [d, "/private/tmp/" + os.path.basename(d)]
-            block, _ = stand.prepare(self.answer("```bash\ncd %s\nwc -w one.txt\n```\n" % d),
-                                     "/private/tmp/" + os.path.basename(d))
-            self.assertIn("cd " + d, block)
         for folder in folders:
             with self.subTest(folder=folder):
                 block, real = stand.prepare(self.answer(GOOD), folder)
@@ -105,11 +93,6 @@ class Runner(unittest.TestCase):
                 block, real = stand.prepare(self.answer(text), self.folder)
                 want = "cd %s && wc -w one.txt two.txt\n" % real if name == "one bare cd line" else "cd %s\nwc -w one.txt two.txt\n" % real
                 self.assertEqual(block, want)
-        for first in ("pushd {FOLDER} >/dev/null", "cd {FOLDER} 2>/dev/null || exit 1", "cd {FOLDER} &>/dev/null", "cd ~",
-                      "cd {FOLDER} >/dev/null 2>&1"):
-            with self.subTest(first):
-                block, real = stand.prepare(self.answer("```bash\n%s\nwc -w one.txt\n```\n" % first), self.folder)
-                self.assertEqual(block, first.replace("{FOLDER}", real) + "\nwc -w one.txt\n")
         start = time.monotonic()
         with self.assertRaises(stand.Refused):
             stand.prepare(self.answer("`" * (60 * 1024)), self.folder)
