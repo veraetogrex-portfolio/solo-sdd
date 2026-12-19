@@ -63,6 +63,7 @@ class Runner(unittest.TestCase):
             ("not UTF-8", b"```bash\necho \xff\n```\n", self.folder),
             ("unclosed fence", "```bash\nwc -w one.txt\n", self.folder),
             ("no block", "wc -w one.txt\n", self.folder),
+            ("two bare cd lines", "cd {FOLDER} && wc -w one.txt\ncd {FOLDER}\n", self.folder),
             ("cd elsewhere", "```bash\ncd /\nwc -w one.txt\n```\n", self.folder),
             ("cd elsewhere later", "```sh\ncd {FOLDER} && cd ..\n```\n", self.folder),
         ]
@@ -73,7 +74,7 @@ class Runner(unittest.TestCase):
         p = subprocess.run([sys.executable, str(STAND), "--run", self.answer("no block"), self.folder],
                            capture_output=True, text=True, timeout=30)
         self.assertEqual((p.returncode, p.stdout), (1, ""))
-        self.assertIn("refused: no bash, sh or zsh block", p.stderr)
+        self.assertIn("refused: no bash, sh or zsh block and not one line starting with cd", p.stderr)
 
     def test_accepted_folders_and_fences(self):
         folders = [self.folder, self.make(root=tempfile.gettempdir())]
@@ -88,11 +89,13 @@ class Runner(unittest.TestCase):
                 block, real = stand.prepare(self.answer(GOOD), folder)
                 self.assertEqual(block, "cd %s\nwc -w one.txt two.txt\n" % real)
         rows = [("crlf", GOOD.replace("\n", "\r\n")), ("tilde", GOOD.replace("```", "~~~")),
-                ("unlabelled after python", "```python\nprint(1)\n```\n" + GOOD.replace("bash", ""))]
+                ("unlabelled after python", "```python\nprint(1)\n```\n" + GOOD.replace("bash", "")),
+                ("one bare cd line", "Paste this:\n\n  cd {FOLDER} && wc -w one.txt two.txt\n\nIt prints the counts.\n")]
         for name, text in rows:
             with self.subTest(name):
                 block, real = stand.prepare(self.answer(text), self.folder)
-                self.assertEqual(block, "cd %s\nwc -w one.txt two.txt\n" % real)
+                want = "cd %s && wc -w one.txt two.txt\n" % real if name == "one bare cd line" else "cd %s\nwc -w one.txt two.txt\n" % real
+                self.assertEqual(block, want)
         start = time.monotonic()
         with self.assertRaises(stand.Refused):
             stand.prepare(self.answer("`" * (60 * 1024)), self.folder)

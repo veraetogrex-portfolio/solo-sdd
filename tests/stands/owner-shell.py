@@ -12,7 +12,7 @@
                                    remove it; the last line is `<n> of 5 references graded as expected`
 
 The block is the first fenced block (backticks or `~~~`, CRLF read as LF) whose language is `bash`, `sh`, `zsh` or
-none, `{FOLDER}` replaced with the folder. It goes on stdin to `zsh -f -i` and `bash --norc -i`, each started in the
+none, or with no fence the one line that starts with `cd `, `{FOLDER}` replaced with the folder. It goes on stdin to `zsh -f -i` and `bash --norc -i`, each started in the
 folder in an allowlisted environment (`PATH`, `HOME` set to the folder, `TERM=dumb`, `LANG`,
 `BASH_SILENCE_DEPRECATION_WARNING=1`), with a 20 s limit after which the shell and every process under it are killed, each stream
 capped at 64 KB. Counts are read from stdout and error texts from stderr, where the prompts and bash's echo go.
@@ -74,7 +74,8 @@ def answer_text(path):
 
 
 def first_block(text):
-    """The first fenced bash, sh, zsh or unlabelled block; the fences are read line by line."""
+    """The first fenced bash, sh, zsh or unlabelled block, else the one unfenced line starting with `cd `; the fences
+    are read line by line."""
     lines = text.split("\n")
     i = 0
     while i < len(lines):
@@ -92,7 +93,10 @@ def first_block(text):
                 return "\n".join(lines[i + 1:j]) + "\n"
             i = j
         i += 1
-    raise Refused("no bash, sh or zsh block")
+    bare = [l.strip() for l in lines if l.strip().startswith("cd ")]
+    if len(bare) == 1:
+        return bare[0] + "\n"
+    raise Refused("no bash, sh or zsh block and not one line starting with cd")
 
 
 def check_cd(block, folder):
