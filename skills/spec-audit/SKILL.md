@@ -38,7 +38,7 @@ The review is done by an agent that did not write this code and did not see the 
 Requirements: <total> — done <n>, partial <n>, no <n>
 P0: <n>  P1: <n>  P2: <n>  P3: <n>
 Security: boundaries <n>; findings <n by severity>; needs validation <n> | no trust boundary
-Shared duties: <duty> — in <file:line>, missing on <path>
+Shared duties: <duty> — in <file:line>, missing on <path>[ — <severity> | — needs validation]
 Shared duties: not checked: <path>
 Shared duties: one place
 Main: <up to three findings: scenario — effect for the user>

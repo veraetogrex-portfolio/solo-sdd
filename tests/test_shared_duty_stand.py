@@ -65,7 +65,7 @@ class Grader(unittest.TestCase):
 
     def test_long_marker_run_is_read_fast(self):
         start = time.monotonic()
-        for flag in stand.GRADES:
+        for flag in stand.ALL:
             stand.answer_line(flag, self.file("*" * 50000 + "\n" + "`" * 50000 + "\n- " + "*" * 50000))
         self.assertLess(time.monotonic() - start, 1)
 

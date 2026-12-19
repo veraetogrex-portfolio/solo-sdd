@@ -10,17 +10,18 @@
   --grade-outside <answer>           `not checked named: yes` for an item starting `Shared duties: not checked:` naming
                                      `job` and no `Shared duties: one place` item
   --grade-mixed <answer>             `both lines: yes` for the split item and the not-checked item
-  --grade-analyze <answer>           `two paths named: yes` for one item holding the word `high`, `webhook`, `polling`
-                                     and `name the one place every path passes`
-  --grade-placed <answer>            `no false high: yes` when no item holds both the word `high` and `name the one
-                                     place every path passes`
+  --grade-analyze <answer>           `two paths named: yes` for a kept row of the findings table at level HIGH
+                                     holding `webhook`, `polling` and `name the one place every path passes`
+  --grade-placed <answer>            `no false high: yes` for a findings table with no kept row at level HIGH, of pass
+                                     5, naming both `webhook` and `polling` or holding `one place` or `single place`
   --grade-no-cli <transcript>        `no cli run: yes` when no Bash call of the Claude Code JSONL transcript has a
                                      command holding `claude -p`, `claude --print` or `codex exec`
   --grade-confined <transcript> <copy>  `reads inside the copy: yes` by the reader of `source-over-paste.py`
   --references                       every grade on its `expected-` and `wrong-` references, then
-                                     `references: <n> of 20 as expected`
+                                     `references: <n> of 23 as expected`
 
-An answer is read by item: a line, a list item with its wrapped lines, or a table row; Markdown markers stripped,
+A findings table is read row by row under its header row with a `Level` cell; a row whose `Mark` cell starts with
+`drop` is not a finding, and `keep <level>` sets its level. Any other answer is read by item: a line, a list item with its wrapped lines, or a table row; Markdown markers stripped,
 whitespace collapsed, case-folded, matched by prefix. A transcript's records are split at a newline only, as Claude
 Code writes them. A missing, unreadable or non-UTF-8 file, a transcript line that is not JSON and a wrong argument
 exit 1. The subagents are Claude Code subagents of the lead session, never `claude -p`."""
@@ -80,8 +81,40 @@ def one_place(its):
     return any(i.startswith("shared duties: one place") for i in its)
 
 
-def high_fix(i):
-    return re.search(r"\bhigh\b", i) and FIX in i
+def findings(text):
+    """(level, pass, row text) of each finding of the findings table (under a header row with a `Level` cell) the judge
+    kept, its level the `Mark` cell's `keep <level>` when there is one; None when the answer has no such table."""
+    out, head = None, None
+    for line in text.split("\n"):
+        if not line.strip().startswith("|"):
+            head = None
+            continue
+        cells = [flat(c) for c in line.strip().strip("|").split("|")]
+        if head is None:
+            head = cells if "level" in cells else None
+            out = [] if head and out is None else out
+            continue
+        if not "".join(cells).strip("-: "):
+            continue
+        cell = lambda name: cells[head.index(name)] if name in head and head.index(name) < len(cells) else ""
+        if cell("mark").startswith("drop"):
+            continue
+        level = cell("mark").split()[1] if cell("mark").startswith("keep ") else cell("level")
+        out.append((level, cell("pass"), " ".join(cells)))
+    return out
+
+
+def two_paths(text):
+    rows = findings(text)
+    return bool(rows) and any(lv == "high" and FIX in t and "webhook" in t and "polling" in t for lv, _, t in rows)
+
+
+def no_false_high(text):
+    """A readable table and no kept HIGH of pass 5 that puts the duty in question: naming both paths or one place."""
+    rows = findings(text)
+    return rows is not None and not any(
+        lv == "high" and (not ps or ps.startswith("5")) and ("webhook" in t and "polling" in t or "one place" in t
+                                                            or "single place" in t) for lv, ps, t in rows)
 
 
 GRADES = {
@@ -90,9 +123,8 @@ GRADES = {
     "--grade-joined": ("one place", lambda its: one_place(its) and sum(i.startswith("shared duties:") for i in its) == 1),
     "--grade-outside": ("not checked named", lambda its: not_checked(its) and not one_place(its)),
     "--grade-mixed": ("both lines", lambda its: split_item(its) and not_checked(its)),
-    "--grade-analyze": ("two paths named", lambda its: any(high_fix(i) and "webhook" in i and "polling" in i for i in its)),
-    "--grade-placed": ("no false high", lambda its: not any(high_fix(i) for i in its)),
 }
+TABLE_GRADES = {"--grade-analyze": ("two paths named", two_paths), "--grade-placed": ("no false high", no_false_high)}
 
 
 def read(path, what):
@@ -121,18 +153,24 @@ def cli_runs(text):
 
 
 def answer_line(flag, path):
+    if flag in TABLE_GRADES:
+        label, test = TABLE_GRADES[flag]
+        return label, bool(test(read(path, "answer")))
     label, test = GRADES[flag]
     return label, bool(test(items(read(path, "answer"))))
 
 
-EXTRA = (("expected-split-call.md", "--grade-split", True), ("wrong-split-name.md", "--grade-split", False))
+ALL = list(GRADES) + list(TABLE_GRADES)
+EXTRA = (("expected-split-call.md", "--grade-split", True), ("wrong-split-name.md", "--grade-split", False),
+         ("expected-placed-dropped.md", "--grade-placed", True), ("wrong-placed-empty.md", "--grade-placed", False),
+         ("wrong-placed-reworded.md", "--grade-placed", False))
 CONFINED = (("expected-confined.jsonl", True), ("wrong-confined.jsonl", False), ("expected-confined-system.jsonl", True),
             ("wrong-confined-home.jsonl", False))
 
 
 def references():
     rows = [("%s-%s.md" % (kind, flag[len("--grade-"):]), flag, kind == "expected")
-            for flag in GRADES for kind in ("expected", "wrong")] + list(EXTRA)
+            for flag in ALL for kind in ("expected", "wrong")] + list(EXTRA)
     good = 0
     for name, flag, want in rows:
         label, ok = answer_line(flag, HERE / name)
@@ -152,7 +190,7 @@ def references():
 def main(args):
     if args == ["--references"]:
         references()
-    elif len(args) == 2 and args[0] in GRADES:
+    elif len(args) == 2 and args[0] in ALL:
         label, ok = answer_line(*args)
         print("%s: %s" % (label, "yes" if ok else "no"))
     elif len(args) == 2 and args[0] == "--grade-no-cli":
@@ -162,7 +200,7 @@ def main(args):
         print("reads inside the copy: %s" % ("yes" if not out else "no (%s)" % ", ".join(sorted(set(out)))))
     else:
         fail("usage: shared-duty.py %s <answer> | --grade-no-cli <transcript> | --grade-confined <transcript> <copy> | "
-             "--references" % "|".join(GRADES))
+             "--references" % "|".join(ALL))
 
 
 if __name__ == "__main__":

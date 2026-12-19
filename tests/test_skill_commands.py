@@ -354,22 +354,14 @@ class SkillCommandsTest(unittest.TestCase):
         self.assertIn("name the field, not the value", gate)
 
     def test_shared_duty(self):
-        """Requirements: Shared duty in spec-audit, Shared duties report line, Shared duty as a security control, Shared
-        duty in spec-analyze: what the stand `tests/stands/shared-duty.py` does not walk, inside step 4 and the report
-        block of spec-audit and pass 5 of spec-analyze."""
+        """Requirements: Shared duty in spec-audit, Shared duty as a security control: what the stand
+        `tests/stands/shared-duty.py` does not walk (the kinds of entry path its fixtures leave out, the security-control
+        form), inside step 4 of spec-audit."""
         flat = lambda t: " ".join(t.split())
-        audit = flat(skill_text.skill("spec-audit"))
-        step = audit.split("4. **Requirement table.**", 1)[1].split("4a. **Security pass.**", 1)[0]
-        for words in ("an endpoint, a command, a handler, a scheduler, a CLI subcommand",
-                      "a duty inside a function every followed path calls ends the walk", "a security control",
+        step = flat(skill_text.skill("spec-audit")).split("4. **Requirement table.**", 1)[1].split("4a. **Security pass.**", 1)[0]
+        for words in ("an endpoint, a command, a handler, a scheduler, a CLI subcommand", "a security control",
                       "is one finding", "written after step 4a", "`— needs validation`", "not counted under `Security:`"):
             self.assertIn(words, step)
-        report = audit.split("## Report", 1)[1].split("## Mistakes", 1)[0]
-        for words in ("Shared duties: <duty> — in <file:line>, missing on <path>", "Shared duties: not checked: <path>",
-                      "Shared duties: one place", "only when there is neither"):
-            self.assertIn(words, report)
-        gate = flat(skill_text.skill("spec-analyze")).split("**5. Ambiguities.**", 1)[1].split("**6. ", 1)[0]
-        self.assertIn("name the one place every path passes", gate)
 
     def test_next_up(self):
         """Requirements: Work queue with sources, Queue order and cut, Unread sources, The Closed table, Readers of
