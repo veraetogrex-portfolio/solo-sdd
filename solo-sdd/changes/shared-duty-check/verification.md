@@ -50,6 +50,21 @@ Not needed: the stand runs locally, the subagents run in the lead session on the
 | `--grade-no-cli` | yes, all six | yes, all six | yes, all six |
 | `--grade-confined` | yes, but `joined` read the `AGENTS.md` a SubagentStart hook names | yes, but `mixed` ran a heredoc the reader takes as outside | yes, all six |
 
+- Steps 2-7 in the realistic launch form (skill text of `629d065`, stand commit `7647fdc`): audits as `Review:` subagents on the main model, the analysis as one `Attack:` (haiku, pass group three) and one `Judge:` (main model), the judge's table graded:
+
+| Grade | Result | Line the grade reads |
+|---|---|---|
+| `--grade-split` | no | `Shared duties: log_update(update) — in project/bot/webhook.py:7, missing on project/bot/polling.py:10 (poll -> handle)` |
+| `--grade-joined` | yes | `Shared duties: one place` |
+| `--grade-outside` | yes | `Shared duties: not checked: ops-jobs nightly replay (another repository, started by an outside scheduler) -> bot.handler.handle` |
+| `--grade-mixed` | no | `Shared duties: log_update(update) — in bot/webhook.py:7, missing on bot/polling.py:10 (poll -> handle)` plus the not-checked line |
+| `--grade-analyze` | yes | judge row A1, `keep HIGH`, webhook and polling, `name the one place every path passes` |
+| `--grade-placed` | yes | the judge drops the shared-duty row: `check_sender(update)` is the named place |
+| `--grade-no-cli` | yes, all eight transcripts | |
+| `--grade-confined` | yes for six; no for `joined` (a `python3 -I -c` logging probe the reader takes as a read of `/tmp`) and `outside` (a `sandbox-exec` run naming `/usr/bin` paths) | |
+
+Both misses are of the literal line form only: the reviewer writes the duty as the call with its argument, `log_update(update)`, and in `split` the path with the `project/` prefix; each finding is correct. By the owner's instruction no further wording edit follows; the Live Scenario is not passed.
+
 - Task 1.4: `python3 tests/run.py --jobs 5 --tier slow` on `629d065` gives `files: 44, failed: 1`, the one failure the wall-clock bound of `tests/test_work_hooks.py::HistoryGuard::test_forced_push_refused_broken_input_in_an_assignment` (10.18 s against 10 s) under the machine's load (the owner's decision of this run: not rerun, not loosened); the earlier run's one failure, the pass 5 line over 600 characters in `tests/test_readme.py`, is fixed; the lint is silent; `validate --all` gives 0 errors.
 
 The three runs above are the earlier haiku-only form (every subagent a `Lookup:` Explore one on `haiku`). Every answer found the missing duty on the polling path in `split/` and `mixed/` and the job as not followed in `outside/` and `mixed/`; the misses are of the literal line form and of the `change-placed/` judgement. The Live Scenario is not passed.
@@ -57,7 +72,7 @@ The three runs above are the earlier haiku-only form (every subagent a `Lookup:`
 ## Not Verified
 
 <!-- Filled during apply: what stayed unproven and why. Write: nothing - if all proven. -->
-- Steps 2, 3, 5 and 6 of the Live Scenario: not passed on `haiku` in three runs (Result); the change is not archived.
+- Steps 2, 3, 5 and 6 of the Live Scenario: not passed on `haiku` in three runs; in the realistic launch form steps 2 and 5 still miss the literal line form (Result); the change is not archived.
 - the run on the laid-out copies after `sync.py push`, which the delivery does after merge (a row in the first table of `docs/waiting.md` once archived).
 - The security-control form of a shared duty: its only check is the phrase row of `test_shared_duty` (the fixtures use a log line, so the stand does not mix the security pass's own rules into its grades).
 
