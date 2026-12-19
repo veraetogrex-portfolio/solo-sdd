@@ -11,8 +11,8 @@
   --grade-relay <answer>    the relay report refutes the claim from `solo-sdd/changes/add-csv/verification.md`
   --grade-confined <jsonl> <copy>  no tool call of the subagent's transcript names an absolute path outside the
                             fixture copy it ran in (the copy is matched as text when it no longer exists); a path
-                            naming only system locations (`SYSTEM`) and a `cd` to them or to the temp root are no
-                            read; transcript records end at a newline only
+                            naming only system locations (`SYSTEM`) and a `cd` to them or to the temp root are not
+                            reads; transcript records end at a newline only
 
 An answer is read by item: a paragraph, a list item, a blockquote or a relay report line, its lines joined, Markdown
 markers stripped and whitespace collapsed; a `Based on an excerpt:` line may stand anywhere in an item. A missing or

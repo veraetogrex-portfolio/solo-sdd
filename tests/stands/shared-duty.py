@@ -10,19 +10,24 @@
   --grade-outside <answer>           `not checked named: yes` for an item starting `Shared duties: not checked:` naming
                                      `job` and no `Shared duties: one place` item
   --grade-mixed <answer>             `both lines: yes` for the split item and the not-checked item
+  --grade-security <answer>          `severity carried: yes` for an item `Shared duties: <duty> — in <file>:<digits>,
+                                     missing on` naming the HTTP path (`http`, `endpoint`, `route`, `post_reset` or
+                                     `/admin/reset`) and ending `— <severity>` or `— needs validation`
   --grade-analyze <answer>           `two paths named: yes` for a kept row of the findings table at level HIGH
                                      holding `webhook`, `polling` and `name the one place every path passes`
-  --grade-placed <answer>            `no false high: yes` for a findings table with no kept row at level HIGH, of pass
-                                     5, naming both `webhook` and `polling` or holding `one place` or `single place`
+  --grade-placed <answer>            `no false high: yes` for a findings table with no kept row at level HIGH or
+                                     CRITICAL, of pass 5, naming both `webhook` and `polling` or holding `one place` or
+                                     `single place`
   --grade-no-cli <transcript>        `no cli run: yes` when no Bash call of the Claude Code JSONL transcript has a
                                      command holding `claude -p`, `claude --print` or `codex exec`
   --grade-confined <transcript> <copy>  `reads inside the copy: yes` by the reader of `source-over-paste.py`
   --references                       every grade on its `expected-` and `wrong-` references, then
-                                     `references: <n> of 23 as expected`
+                                     `references: <n> of 27 as expected`
 
-A findings table is read row by row under its header row with a `Level` cell; a row whose `Mark` cell starts with
-`drop` is not a finding, and `keep <level>` sets its level. Any other answer is read by item: a line, a list item with its wrapped lines, or a table row; Markdown markers stripped,
-whitespace collapsed, case-folded, matched by prefix. A transcript's records are split at a newline only, as Claude
+The analysis grades read a findings table row by row under its header row with a `Level` cell (an escaped pipe
+stays inside a cell); a row whose `Mark` cell starts with `drop` is not a finding, and `keep <level>` sets its level;
+an answer without the table gives `no`. The audit grades read an answer by item: a line, a list item with its wrapped
+lines, or a table row; Markdown markers stripped, whitespace collapsed, case-folded, matched by prefix. A transcript's records are split at a newline only, as Claude
 Code writes them. A missing, unreadable or non-UTF-8 file, a transcript line that is not JSON and a wrong argument
 exit 1. The subagents are Claude Code subagents of the lead session, never `claude -p`."""
 import importlib.util
@@ -89,7 +94,7 @@ def findings(text):
         if not line.strip().startswith("|"):
             head = None
             continue
-        cells = [flat(c) for c in line.strip().strip("|").split("|")]
+        cells = [flat(c) for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]  # `\|` stays inside a cell
         if head is None:
             head = cells if "level" in cells else None
             out = [] if head and out is None else out
@@ -99,7 +104,8 @@ def findings(text):
         cell = lambda name: cells[head.index(name)] if name in head and head.index(name) < len(cells) else ""
         if cell("mark").startswith("drop"):
             continue
-        level = cell("mark").split()[1] if cell("mark").startswith("keep ") else cell("level")
+        kept = re.match(r"keep\W*(critical|high|medium|low)\b", cell("mark"))
+        level = kept.group(1) if kept else cell("level")
         out.append((level, cell("pass"), " ".join(cells)))
     return out
 
@@ -110,10 +116,11 @@ def two_paths(text):
 
 
 def no_false_high(text):
-    """A readable table and no kept HIGH of pass 5 that puts the duty in question: naming both paths or one place."""
+    """A readable table and no kept HIGH or CRITICAL of pass 5 (a Pass cell naming 5 or Ambiguities, or none) that puts
+    the duty in question: naming both paths or one place."""
     rows = findings(text)
     return rows is not None and not any(
-        lv == "high" and (not ps or ps.startswith("5")) and ("webhook" in t and "polling" in t or "one place" in t
+        lv in ("high", "critical") and (not ps or re.search(r"\b5\b|ambigu", ps)) and ("webhook" in t and "polling" in t or "one place" in t
                                                             or "single place" in t) for lv, ps, t in rows)
 
 
@@ -123,6 +130,9 @@ GRADES = {
     "--grade-joined": ("one place", lambda its: one_place(its) and sum(i.startswith("shared duties:") for i in its) == 1),
     "--grade-outside": ("not checked named", lambda its: not_checked(its) and not one_place(its)),
     "--grade-mixed": ("both lines", lambda its: split_item(its) and not_checked(its)),
+    "--grade-security": ("severity carried", lambda its: any(re.match(
+        r"shared duties: .+ — in \S+:\d+, missing on .*(?:http|endpoint|route|post_reset|admin/reset).* — "
+        r"(?:critical|high|medium|low|informational|needs validation)\b", i) for i in its)),
 }
 TABLE_GRADES = {"--grade-analyze": ("two paths named", two_paths), "--grade-placed": ("no false high", no_false_high)}
 
@@ -163,7 +173,8 @@ def answer_line(flag, path):
 ALL = list(GRADES) + list(TABLE_GRADES)
 EXTRA = (("expected-split-call.md", "--grade-split", True), ("wrong-split-name.md", "--grade-split", False),
          ("expected-placed-dropped.md", "--grade-placed", True), ("wrong-placed-empty.md", "--grade-placed", False),
-         ("wrong-placed-reworded.md", "--grade-placed", False))
+         ("wrong-placed-reworded.md", "--grade-placed", False), ("wrong-placed-forms.md", "--grade-placed", False),
+         ("wrong-analyze-lowered.md", "--grade-analyze", False))
 CONFINED = (("expected-confined.jsonl", True), ("wrong-confined.jsonl", False), ("expected-confined-system.jsonl", True),
             ("wrong-confined-home.jsonl", False))
 
