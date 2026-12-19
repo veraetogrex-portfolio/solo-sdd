@@ -655,7 +655,10 @@ class ReviewRules(unittest.TestCase):
         code, out = rules_out(outside)
         self.assertEqual((code, len(out.splitlines())), (1, 1), out)
         self.assertTrue(out.startswith("review rules: git: "), out)
-        with mock.patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1"):  # git's safe.directory refusal
+        # git's safe.directory refusal; the global and system config are pinned empty, since a CI runner sets
+        # safe.directory=* there
+        with mock.patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1", GIT_CONFIG_GLOBAL=os.devnull,
+                             GIT_CONFIG_NOSYSTEM="1"):
             code, out = rules_out(self.root)
         self.assertEqual((code, len(out.splitlines())), (1, 1), out)
         self.assertTrue(out.startswith("review rules: git: fatal: detected dubious ownership"), out)
