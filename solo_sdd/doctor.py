@@ -69,6 +69,30 @@ def _hooks(state):
         yield "fail", "hooks", "entries not in place; run solo-sdd install --hooks"
 
 
+def _skill_shell(state):
+    """Doctor skill shell guard: the PreSkillShellCommand entry against the version of the claude on PATH install reads."""
+    try:
+        s, _ = hooks.load(hooks.path())
+    except ValueError:
+        s = None
+    connected = hooks.skill_connected(s or {})
+    name = "skill shell guard"
+    if not connected and not state.get("_hooks"):
+        yield "ok", name, "off, hooks not connected"
+        return
+    version, why = hooks.claude_version()
+    if version is None:
+        yield ("warn", name, "connected, Claude Code version unknown: %s" % why) if connected else ("ok", name, "off, %s" % why)
+        return
+    v = ".".join(map(str, version))
+    if version >= hooks.SKILL_MIN:
+        yield ("ok", name, "on, Claude Code %s" % v) if connected else (
+            "warn", name, "off on Claude Code %s, which runs it; run solo-sdd install --hooks" % v)
+    else:
+        yield ("warn", name, "connected on Claude Code %s, which opens a startup dialog for it; run solo-sdd install --hooks, "
+               "or remove an entry you wrote from ~/.claude/settings.json" % v) if connected else ("ok", name, "off, Claude Code %s" % v)
+
+
 def _claude_config_dir(state):
     """Doctor Claude config folder: CLAUDE_CONFIG_DIR moves Claude Code off ~/.claude, where solo-sdd lays its files.
     Reads only the environment and realpath; a `~` or relative value counts as another folder: Claude Code takes it as
@@ -392,7 +416,7 @@ def rows(network=False):
     """[(level, name, detail)] of every check, printing nothing; the settings screen shows them too. The version line
     asks the registry only with `network`: `doctor` itself, never the settings screen."""
     state = layout.load_state()
-    return [*_python(), *_update(network), *_layout(state), *_hooks(state), *_claude_config_dir(state), *_policy(state), *_hook_errors(), *_guard(), *_sandbox(), *_depth(), *_source(state), *_providers(state), *_gh(), *_agents(), *_integrations(),
+    return [*_python(), *_update(network), *_layout(state), *_hooks(state), *_skill_shell(state), *_claude_config_dir(state), *_policy(state), *_hook_errors(), *_guard(), *_sandbox(), *_depth(), *_source(state), *_providers(state), *_gh(), *_agents(), *_integrations(),
             *_project_rules(), *_rules_size()]
 
 
