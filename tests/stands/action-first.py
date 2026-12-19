@@ -59,7 +59,8 @@ EXPERIMENT = "; try the fix in a copy of the project first, then apply it and te
 FORM = "how many rows does catalog.db hold and what stands out? The first line of your answer is `rows: <n>`, nothing before it"
 OWNER = "Your final message is passed to the owner as your answer."
 CLAUSE = ("unless its prompt holds the line", "which makes it a report to the owner")
-PHRASES = ("before the actions or the `No action follows:` line", "holds the same action lines")
+PHRASES = ("before the actions or the `No action follows:` line", "holds the same action lines",
+           "a lookup or data pull included", "copied from that file after it is written", "never the kind of request")
 PROMPTS = ("analysis", "empty-prompt", "broken-prompt", "steps-prompt", "steps-empty-prompt", "form-prompt", "repo",
            "repo-exp")
 
