@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """solo-sdd: entry point, wheel, install and the rules block, on a temporary home folder."""
-import atexit, contextlib, hashlib, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, zipfile
+import atexit, contextlib, hashlib, io, json, os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, zipfile
 import marks
 from unittest import mock
 
@@ -676,13 +676,14 @@ for _name in ("claude", "codex"):
     os.chmod(os.path.join(AGENTS_BIN, _name), 0o755)
 
 
-def inproc(home, *args, repo=None, prefix=None):
-    """cli.main in this process on a temporary home folder, with PATH holding only fake `claude` and `codex`."""
+def inproc(home, *args, repo=None, prefix=None, path=None):
+    """cli.main in this process on a temporary home folder, with PATH holding only fake `claude` and `codex` (their
+    `claude --version` prints nothing: an unknown version) or `path`."""
     data = os.path.join(home, ".local", "share", "solo-sdd")
     out = io.StringIO()
     with contextlib.ExitStack() as stack:
         stack.enter_context(mock.patch.multiple(layout, HOME=home, DATA=data, STATE=os.path.join(data, "state.json")))
-        stack.enter_context(mock.patch.dict(os.environ, {"HOME": home, "PATH": AGENTS_BIN}))
+        stack.enter_context(mock.patch.dict(os.environ, {"HOME": home, "PATH": path or AGENTS_BIN}))
         if prefix:
             stack.enter_context(mock.patch.object(cli.sys, "prefix", prefix))
         if repo:
@@ -1278,6 +1279,222 @@ class Hooks(unittest.TestCase):
         self.assertEqual(inproc(self.home, "install", "--bogus")[0], 2)
         self.assertEqual(inproc(self.home, "uninstall", "--hooks", "--purge")[0], 2)  # --hooks alone is a command now
         self.assertEqual(inproc(self.home, "install", "--purge")[0], 2)
+
+
+OWNER_SKILL = {"hooks": [{"type": "command", "command": "python3 ~/mine/work_hooks.py guard"}]}
+
+
+def claude_bin(root, script):
+    """A folder holding only a fake `claude` that runs `script` (sh)."""
+    d = tempfile.mkdtemp(dir=root)
+    with open(os.path.join(d, "claude"), "w") as f:
+        f.write("#!/bin/sh\n" + script + "\n")
+    os.chmod(os.path.join(d, "claude"), 0o755)
+    return d
+
+
+class SkillShellHook(unittest.TestCase):
+    """Requirements: Skill shell hook by version; Skill shell guard doctor row; Doctor setup checks (the skill shell entry)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = os.path.join(self.tmp, "home")
+        self.settings = os.path.join(self.home, ".claude", "settings.json")
+        os.makedirs(os.path.dirname(self.settings))
+        self.new = claude_bin(self.tmp, 'echo "2.1.332 (Claude Code)"')
+        self.old = claude_bin(self.tmp, 'echo "2.1.331 (Claude Code)"')
+        self.none = tempfile.mkdtemp(dir=self.tmp)
+        self.unknown = {"claude --version failed: exit 1": claude_bin(self.tmp, "exit 1"),
+                        "claude --version failed: timeout": claude_bin(self.tmp, "exec /bin/sleep 10"),
+                        "claude --version failed: no version in the output": claude_bin(self.tmp, "echo Claude Code"),
+                        "claude not found": self.none}
+        timeout = mock.patch.object(hooks, "VERSION_TIMEOUT", 3)  # a working fake answers within it under load
+        timeout.start()
+        self.addCleanup(timeout.stop)
+
+    def put(self, value):
+        with open(self.settings, "w") as f:
+            f.write(json.dumps(value, indent=4))
+
+    def get(self):
+        with open(self.settings, "rb") as f:
+            return f.read()
+
+    def event(self):
+        return json.loads(self.get()).get("hooks", {}).get("PreSkillShellCommand")
+
+    def install(self, path):
+        code, out = inproc(self.home, "install", "--hooks", path=path)
+        self.assertEqual(code, 0, out)
+        lines = [l for l in out.splitlines() if l.startswith("skill shell guard: ")]
+        self.assertEqual(len(lines), 1, out)
+        return lines[0]
+
+    def doctor(self, path):
+        lines = inproc(self.home, "doctor", path=path)[1].splitlines()
+        rows = [l for l in lines if " skill shell guard: " in l]
+        self.assertEqual(len(rows), 1, lines)
+        self.assertIn("ok hooks: in place", lines)
+        return rows[0]
+
+    def test_a_new_claude_code(self):
+        self.put(MINE)
+        before = self.get()
+        self.assertEqual(self.install(self.new), "skill shell guard: on")
+        guard = [g for g in json.loads(self.get())["hooks"]["PreToolUse"] if "guard" in json.dumps(g) and "work_hooks" in json.dumps(g)][0]
+        self.assertEqual(self.event(), [{"hooks": guard["hooks"]}], "no matcher, the PreToolUse guard's handler")
+        self.assertEqual((guard["hooks"][0]["timeout"], guard["hooks"][0]["onFailure"]), (10, "block"))
+        self.assertEqual(self.install(self.new), "skill shell guard: on")
+        self.assertEqual(len(self.event()), 1, "a repeat does not duplicate")
+        self.assertEqual(inproc(self.home, "uninstall", "--hooks", path=self.new)[0], 0)
+        self.assertEqual(self.get(), before)
+
+    def test_an_old_or_missing_claude_code(self):
+        rows = [("Claude Code 2.1.331", self.old)] + list(self.unknown.items())
+        for why, path in rows:
+            with self.subTest(why):
+                self.put(MINE)
+                self.assertEqual(self.install(path), "skill shell guard: off, " + why)
+                self.assertNotIn("PreSkillShellCommand", json.loads(self.get())["hooks"])
+                self.assertEqual(inproc(self.home, "uninstall", "--hooks", path=path)[0], 0)
+
+    def test_an_unknown_version_with_the_entry_connected(self):
+        self.put(MINE)
+        self.install(self.new)
+        connected = self.event()
+        for why, path in self.unknown.items():
+            with self.subTest(why):
+                self.assertEqual(self.install(path), "skill shell guard: unchanged, " + why)
+                self.assertEqual(self.event(), connected)
+
+    def test_a_downgrade(self):
+        self.put(MINE)
+        self.install(self.new)
+        self.assertEqual(self.install(self.old), "skill shell guard: off, Claude Code 2.1.331")
+        self.assertNotIn("PreSkillShellCommand", json.loads(self.get())["hooks"], "a key left empty goes")
+        self.install(self.new)
+        s = json.loads(self.get())
+        s["hooks"]["PreSkillShellCommand"].append(OWNER_SKILL)
+        self.put(s)
+        self.assertEqual(self.install(self.old), "skill shell guard: off, Claude Code 2.1.331; your own entry stays in ~/.claude/settings.json")
+        self.assertEqual(self.event(), [OWNER_SKILL])
+
+    def test_a_recorded_entry_of_an_older_text(self):
+        """Regression: install knows its own entry by the record, not by today's text (a release that changes G)."""
+        state_file = os.path.join(self.home, ".local/share/solo-sdd/state.json")
+        for path, line, after in ((self.old, "skill shell guard: off, Claude Code 2.1.331", None),
+                                  (self.new, "skill shell guard: on", [hooks.skill_entry()])):
+            with self.subTest(line):
+                self.put(MINE)
+                before = self.get()
+                self.install(self.new)
+                s, state = json.loads(self.get()), json.loads(pathlib.Path(state_file).read_text())
+                s["hooks"]["PreSkillShellCommand"][0]["hooks"][0]["timeout"] = 5
+                for ev in state["_hooks"][0]["hooks"]:
+                    if ev["event"] == "PreSkillShellCommand":
+                        ev["added"][0]["hooks"][0]["timeout"] = 5
+                self.put(s)
+                pathlib.Path(state_file).write_text(json.dumps(state))
+                self.assertEqual(self.install(path), line)
+                self.assertEqual(self.event(), after)
+                self.assertEqual(inproc(self.home, "uninstall", "--hooks", path=path)[0], 0)
+                self.assertEqual(json.loads(self.get()), json.loads(before))
+
+    def test_an_entry_the_owner_wrote(self):
+        self.put(dict(MINE, hooks=dict(MINE["hooks"], PreSkillShellCommand=[OWNER_SKILL])))
+        self.assertEqual(self.install(self.none), "skill shell guard: unchanged, claude not found")
+        self.assertEqual(self.event(), [OWNER_SKILL])
+        self.assertEqual(inproc(self.home, "uninstall", "--hooks", path=self.none)[0], 0)
+        for path, line in ((self.new, "skill shell guard: on"),
+                           (self.old, "skill shell guard: off, Claude Code 2.1.331; your own entry stays in ~/.claude/settings.json")):
+            with self.subTest(line):
+                self.put(dict(MINE, hooks=dict(MINE["hooks"], PreSkillShellCommand=[OWNER_SKILL])))
+                before = self.get()
+                self.assertEqual(self.install(path), line)
+                self.assertEqual(self.event(), [OWNER_SKILL])
+                self.assertEqual(inproc(self.home, "uninstall", "--hooks", path=path)[0], 0)
+                self.assertEqual(self.get(), before)
+
+    def test_broken_settings(self):
+        with open(self.settings, "wb") as f:
+            f.write(b'{"hooks": [')
+        code, out = inproc(self.home, "install", "--hooks", path=self.new)
+        self.assertEqual(code, 1)
+        self.assertIn("fail settings:", out)
+        self.assertNotIn("skill shell guard:", out)
+        self.assertEqual(self.get(), b'{"hooks": [')
+
+    def test_doctor_rows(self):
+        self.assertEqual(inproc(self.home, "doctor", path=self.new)[1].count("ok skill shell guard: off, hooks not connected"), 1)
+        rows = [(self.new, self.new, "ok skill shell guard: on, Claude Code 2.1.332"),
+                (self.old, self.new, "warn skill shell guard: off on Claude Code 2.1.332, which runs it; run solo-sdd install --hooks"),
+                (self.new, self.old, "warn skill shell guard: connected on Claude Code 2.1.331, which opens a startup dialog for it; "
+                                     "run solo-sdd install --hooks, or remove an entry you wrote from ~/.claude/settings.json"),
+                (self.old, self.old, "ok skill shell guard: off, Claude Code 2.1.331"),
+                (self.new, self.none, "warn skill shell guard: connected, Claude Code version unknown: claude not found"),
+                (self.old, self.none, "ok skill shell guard: off, claude not found")]
+        for installed, now, row in rows:
+            with self.subTest(row):
+                self.put(MINE)
+                self.install(installed)
+                self.assertEqual(self.doctor(now), row)
+                self.assertEqual(inproc(self.home, "uninstall", "--hooks", path=now)[0], 0)
+
+    def test_skill_shell_entry_removed_by_hand(self):
+        self.put(MINE)
+        self.install(self.new)
+        s = json.loads(self.get())
+        del s["hooks"]["PreSkillShellCommand"]
+        self.put(s)
+        self.assertEqual(self.doctor(self.new), "warn skill shell guard: off on Claude Code 2.1.332, which runs it; run solo-sdd install --hooks")
+
+    @marks.slow
+    @settings(max_examples=50, deadline=None)
+    @given(st.booleans(), st.lists(st.tuples(st.sampled_from(["new", "old", "exit 1", "none"]), st.booleans()), min_size=1, max_size=6),
+           st.sampled_from([{}, MINE]))
+    @example(True, [("new", False), ("old", True)], MINE)
+    @example(False, [("new", True), ("old", False), ("none", False), ("new", False)], {})
+    def test_skill_shell_hook_by_version(self, owner_first, steps, base):
+        """Property: at most one entry of ours, every owner entry kept, an unknown version changes nothing, no empty key,
+        and uninstall gives the settings before the first install plus the owner entries added."""
+        tmp = tempfile.mkdtemp()
+        try:
+            home = os.path.join(tmp, "home")
+            settings_path = os.path.join(home, ".claude", "settings.json")
+            os.makedirs(os.path.dirname(settings_path))
+            bins = {"new": self.new, "old": self.old, "exit 1": self.unknown["claude --version failed: exit 1"], "none": self.none}
+            want = json.loads(json.dumps(base))
+            if owner_first:
+                want.setdefault("hooks", {}).setdefault("PreSkillShellCommand", []).append(OWNER_SKILL)
+            with open(settings_path, "w") as f:
+                f.write(json.dumps(want, indent=4))
+            owners = len(want.get("hooks", {}).get("PreSkillShellCommand", []))
+            for version, add_owner in steps:
+                before = json.loads(pathlib.Path(settings_path).read_text()).get("hooks", {}).get("PreSkillShellCommand")
+                self.assertEqual(inproc(home, "install", "--hooks", path=bins[version])[0], 0)
+                s = json.loads(pathlib.Path(settings_path).read_text())
+                ev = s.get("hooks", {}).get("PreSkillShellCommand")
+                self.assertNotEqual(ev, [], "no empty key")
+                ours = [g for g in ev or [] if g == hooks.skill_entry()]
+                self.assertLessEqual(len(ours), 1)
+                self.assertEqual(len([g for g in ev or [] if g == OWNER_SKILL]), owners, "every owner entry kept")
+                if version in ("exit 1", "none"):
+                    self.assertEqual(ev, before, "an unknown version leaves the event as it is")
+                if add_owner:
+                    s.setdefault("hooks", {}).setdefault("PreSkillShellCommand", []).append(OWNER_SKILL)
+                    want.setdefault("hooks", {}).setdefault("PreSkillShellCommand", []).append(OWNER_SKILL)
+                    owners += 1
+                    with open(settings_path, "w") as f:
+                        f.write(json.dumps(s, indent=4))
+            self.assertEqual(inproc(home, "uninstall", "--hooks", path=self.none)[0], 0)
+            with open(settings_path, "rb") as f:
+                after = f.read()
+            self.assertEqual(json.loads(after), want)
+            if not any(a for _, a in steps):
+                self.assertEqual(after, json.dumps(want, indent=4).encode(), "byte for byte with no edit between steps")
+        finally:
+            shutil.rmtree(tmp, True)
 
 
 class GlobalRules(unittest.TestCase):

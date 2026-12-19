@@ -1037,8 +1037,11 @@ def cmd_subagent_context(inp):
 
 # ---------- guard: PreToolUse ----------
 
+EVENT = "PreToolUse"  # the event `deny` answers: cmd_guard sets PreSkillShellCommand for a skill's inline command
+
+
 def deny(reason):
-    emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+    emit({"hookSpecificOutput": {"hookEventName": EVENT, "permissionDecision": "deny",
                                  "permissionDecisionReason": reason}})
     sys.exit(0)
 
@@ -2953,7 +2956,39 @@ def text_field(ti, *keys):
     return next((v for v in values if v), "")
 
 
+def skill_input(inp):
+    """(command, cwd) of a PreSkillShellCommand input; raises on a `tool_input` that is not an object and on a command
+    or `cwd` that is absent, null or not a string (an empty `cwd` too): a skill's command is never checked elsewhere."""
+    ti = inp.get("tool_input")
+    if not isinstance(ti, dict):
+        raise TypeError("tool_input is not an object")
+    cmd, cwd = ti.get("command"), inp.get("cwd")
+    if not isinstance(cmd, str):
+        raise TypeError("tool_input.command is not a string: %s" % type(cmd).__name__)
+    if not isinstance(cwd, str) or not cwd:
+        raise TypeError("cwd is not a non-empty string: %s" % type(cwd).__name__)
+    return cmd, os.path.realpath(cwd)
+
+
+def guard_skill_shell(inp):
+    """PreSkillShellCommand (Claude Code 2.1.332+): a skill's or a command's inline shell command, whatever its
+    `tool_name`, gets the Bash checks that read only the command and `cwd`; the worktree, archive and claim steps act on
+    the session's own work and do not run."""
+    cmd, cwd = fail_closed("guard input", skill_input, inp)
+    text = fail_closed("guard_secrets_bash", command_text, cmd)
+    fail_closed("guard_secrets_bash", guard_secrets_bash, text, cwd, cmd)
+    guard_override_bash(cmd)
+    guard_models_bash(text, cmd)
+    guard_merge(text, cwd, cmd)
+    guard_history(text, cmd)
+
+
 def cmd_guard(inp):
+    global EVENT
+    EVENT = "PreToolUse"
+    if isinstance(inp, dict) and inp.get("hook_event_name") == "PreSkillShellCommand":
+        EVENT = "PreSkillShellCommand"
+        return guard_skill_shell(inp)
     tool = inp.get("tool_name") if isinstance(inp, dict) else None
     if tool in SECRET_TOOLS or not isinstance(inp, dict):
         tool, ti, sid, cwd = fail_closed("guard input", guard_input, inp)
@@ -3392,6 +3427,8 @@ def cmd_status(inp):
 
 
 def main():
+    global EVENT
+    EVENT = "PreToolUse"  # stdin that cannot be read names no event
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
         inp = fail_closed("guard input", json.load, sys.stdin) if cmd == "guard" else json.load(sys.stdin)
