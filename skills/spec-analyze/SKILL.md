@@ -65,6 +65,8 @@ Fix: a requirement "who may <action>; any other actor gets <answer>" with a scen
 
 **5. Ambiguities.** Where a decision is not made: the boundaries of the area; states and transitions of entities; empty, erroneous and partial cases (no data, an external system failure, a break, a repeated run); telling "no data" from "could not read"; idempotence on a repeat; what the user sees in each outcome; one term named differently in different artifacts (a task value in backquotes that differs from its requirement goes under pass 7, not here). `TBD`, `[NEEDS CLARIFICATION]`, "clarify later": HIGH.
 
+Shared duty: for a requirement two or more entry paths reach (a route, a command, a handler, a scheduler), where its duty (a check, an escape, a limit, a log line) lives. Artifacts that name two or more paths to one effect and no single place for the duty (a function the artifacts name that every path calls is that place): HIGH naming the paths, with the fix in these words: `name the one place every path passes`.
+
 **6. Wording.** A method instead of a property ("look for the substring X" instead of "git history does not change"); places by line numbers instead of structure; hard-coded values that should be asked from the system; words without a measure: "fast", "reliable", "convenient", "if needed", "etc.". MEDIUM if acceptance depends on the wording, otherwise LOW.
 
 **7. Consistency.** The delta spec contradicts the main one without MODIFIED/REMOVED; `design.md` chooses a decision that is not in the tasks; a task uses what appears later; the change leads away from the intent in `solo-sdd/project.md`: CRITICAL.

@@ -276,6 +276,12 @@
   "tests/stands/provider-probe.py": [
    "tests/test_providers.py"
   ],
+  "tests/stands/shared-duty.py": [
+   "tests/test_shared_duty_stand.py"
+  ],
+  "tests/stands/shared-duty/": [
+   "tests/test_shared_duty_stand.py"
+  ],
   "tests/stands/skill-ablation.py": [
    "tests/test_skill_ablation.py",
    "tests/test_skill_commands.py"
@@ -286,6 +292,9 @@
   ],
   "tests/stands/slow-tests-cost.py": [
    "tests/test_shared_repo.py"
+  ],
+  "tests/stands/source-over-paste.py": [
+   "tests/test_shared_duty_stand.py"
   ],
   "tests/targets-before.json": [
    "tests/test_providers.py",

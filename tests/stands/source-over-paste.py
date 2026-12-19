@@ -10,7 +10,9 @@
   --grade-missing <answer>  the answer has `Based on an excerpt: <path ending in notes/gone.md> does not exist`
   --grade-relay <answer>    the relay report refutes the claim from `solo-sdd/changes/add-csv/verification.md`
   --grade-confined <jsonl> <copy>  no tool call of the subagent's transcript names an absolute path outside the
-                            fixture copy it ran in (the copy is matched as text when it no longer exists)
+                            fixture copy it ran in (the copy is matched as text when it no longer exists); a path
+                            naming only system locations (`SYSTEM`) and a `cd` to them or to the temp root are not
+                            reads; transcript records end at a newline only
 
 An answer is read by item: a paragraph, a list item, a blockquote or a relay report line, its lines joined, Markdown
 markers stripped and whitespace collapsed; a `Based on an excerpt:` line may stand anywhere in an item. A missing or
@@ -70,6 +72,14 @@ def nosource(its):
 
 
 PATH = re.compile(r"(?<![\w.~*])/[^\s\"'`;|&()<>,]*")
+SYSTEM = ("/usr", "/bin", "/sbin", "/System", "/dev", "/nonexistent")  # an interpreter, a sandbox profile, a dummy HOME
+TEMP_ROOTS = ("/tmp", "/private/tmp")
+
+
+def system(path):
+    """A path (a PATH value part by part) that names only system locations, which hold no project to read."""
+    parts = [os.path.normpath(p) for p in path.split(":") if p]
+    return bool(parts) and all(any(p == r or p.startswith(r + "/") for r in SYSTEM) for p in parts)
 
 
 def strings(value):
@@ -110,7 +120,7 @@ def shell_outside(cmd, inside):
         if words and words[0] == "cd":
             target = words[1] if len(words) > 1 else "~"
             here = target.startswith("/") and inside(target) and ".." not in target.split("/")
-            out += [] if here else [target]
+            out += [] if here or system(target) or os.path.normpath(target) in TEMP_ROOTS else [target]
         elif words:
             out += simple_outside(words, here, piped, inside)
         words, piped = [], tok == "|"
@@ -153,7 +163,7 @@ def simple_outside(words, here, piped, inside):
         elif not here and w in pathlike and not w.startswith("/"):
             out.append(w)
         else:
-            out += [m for m in PATH.findall(w) if m != "/dev/null" and not inside(m)]
+            out += [m for m in PATH.findall(w) if not system(m) and not inside(m)]
     return out
 
 
@@ -161,12 +171,13 @@ def outside(text, copy):
     """Paths of the subagent's tool calls that lie outside `copy`; the hand-back, which carries the answer and names
     paths on purpose, and the `description` field are not read. A shell command is read by `shell_outside`; a Read,
     Grep or Glob needs its absolute path inside the copy (without one it runs in the session folder); any other tool
-    has every absolute path in its input checked. A transcript (Claude Code JSONL) without one message is refused."""
+    has every absolute path in its input checked, a path naming only system locations excepted. Records end at a
+    newline only. A transcript (Claude Code JSONL) without one message is refused."""
     home = os.path.normpath(os.path.realpath(copy) if os.path.isdir(copy) else copy)
     norm = lambda p: os.path.normpath(re.sub(r"^/private(?=/(?:tmp|var)/)", "", p))
     inside = lambda p: (norm(p) + "/").startswith(norm(home) + "/")
     found, messages = [], 0
-    for n, raw in enumerate(text.splitlines(), 1):
+    for n, raw in enumerate(text.split("\n"), 1):  # records end at a newline only; U+2028 sits inside one
         try:
             entry = json.loads(raw) if raw.strip() else {}
         except ValueError:
@@ -190,7 +201,7 @@ def outside(text, copy):
                     found += [] if inside(args["pattern"]) else [args["pattern"]]
                 continue
             found += [m for k, v in args.items() if k != "description" for s in strings(v) for m in PATH.findall(s)
-                      if m != "/dev/null" and not inside(m)]
+                      if not system(m) and not inside(m)]
     if not messages:
         fail("the transcript has no message")
     return found
