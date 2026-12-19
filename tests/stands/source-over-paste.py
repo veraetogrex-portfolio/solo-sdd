@@ -166,7 +166,7 @@ def outside(text, copy):
     norm = lambda p: os.path.normpath(re.sub(r"^/private(?=/(?:tmp|var)/)", "", p))
     inside = lambda p: (norm(p) + "/").startswith(norm(home) + "/")
     found, messages = [], 0
-    for n, raw in enumerate(text.splitlines(), 1):
+    for n, raw in enumerate(text.split("\n"), 1):  # records end at a newline only; U+2028 sits inside one
         try:
             entry = json.loads(raw) if raw.strip() else {}
         except ValueError:
