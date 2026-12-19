@@ -1232,7 +1232,7 @@ def cmd_land(main, wt, url, how):
 
     def fail(step, p):
         out, err = p.stdout.strip(), p.stderr.strip()
-        why = (out or err) if step in ("transport", "remove") else (err or out)
+        why = (out or err) if step == "transport" else (err or out)  # remove's stdout holds the kept line
         die(f"PR #{n} merged, not finished: {step}: " + brief(why), 7)
 
     target = v["baseRefName"]
@@ -1250,6 +1250,8 @@ def cmd_land(main, wt, url, how):
             if not script:
                 die(f"PR #{n} merged, not finished: {sub}: no sdd-worktree.py next to the script", 7)
             p = sh(sys.executable, script, sub, main, wt)
+            if sub == "remove":  # the dispatcher reads the «kept: …» line, also when remove then fails
+                print(p.stdout, end="", flush=True)
             if p.returncode:
                 fail(sub, p)
             if sub == "transport":

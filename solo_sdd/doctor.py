@@ -69,6 +69,25 @@ def _hooks(state):
         yield "fail", "hooks", "entries not in place; run solo-sdd install --hooks"
 
 
+def _claude_config_dir(state):
+    """Doctor Claude config folder: CLAUDE_CONFIG_DIR moves Claude Code off ~/.claude, where solo-sdd lays its files.
+    Reads only the environment and realpath; a `~` or relative value counts as another folder: Claude Code takes it as
+    written, in each session's own folder."""
+    value = os.environ.get("CLAUDE_CONFIG_DIR", "")
+    if not value:
+        yield "ok", "claude-config-dir", "~/.claude"
+        return
+    shown = "".join(c if c.isprintable() else repr(c)[1:-1] for c in value)
+    if os.path.isabs(value) and os.path.realpath(value) == os.path.realpath(os.path.expanduser("~/.claude")):
+        yield "ok", "claude-config-dir", f"CLAUDE_CONFIG_DIR={shown} is ~/.claude"
+        return
+    note = ("; ~ is not expanded" if value.startswith("~")
+            else "" if os.path.isabs(value) else "; a relative path is read in each session's folder")
+    yield ("fail" if state.get("_hooks") else "warn"), "claude-config-dir", (
+        f"CLAUDE_CONFIG_DIR={shown}: Claude Code does not load ~/.claude/settings.json, where solo-sdd connects its hooks,"
+        " nor, since 2.1.348, ~/.claude/CLAUDE.md, where the global rules go" + note)
+
+
 def _policy(state):
     """The deployed model policy the guard hook reads; only with hooks connected."""
     if not state.get("_hooks"):
@@ -373,7 +392,7 @@ def rows(network=False):
     """[(level, name, detail)] of every check, printing nothing; the settings screen shows them too. The version line
     asks the registry only with `network`: `doctor` itself, never the settings screen."""
     state = layout.load_state()
-    return [*_python(), *_update(network), *_layout(state), *_hooks(state), *_policy(state), *_hook_errors(), *_guard(), *_sandbox(), *_depth(), *_source(state), *_providers(state), *_gh(), *_agents(), *_integrations(),
+    return [*_python(), *_update(network), *_layout(state), *_hooks(state), *_claude_config_dir(state), *_policy(state), *_hook_errors(), *_guard(), *_sandbox(), *_depth(), *_source(state), *_providers(state), *_gh(), *_agents(), *_integrations(),
             *_project_rules(), *_rules_size()]
 
 

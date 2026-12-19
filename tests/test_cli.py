@@ -1802,6 +1802,100 @@ class RulesSize(unittest.TestCase):
         self.assertEqual(level, "fail" if total > limit else "warn" if total * 5 >= limit * 4 else "ok")
 
 
+class ClaudeConfigDir(unittest.TestCase):
+    # Requirement: Doctor Claude config folder; Requirement: Doctor Claude config folder detail (cli)
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = os.path.join(self.tmp, "home")
+        self.claude = os.path.join(self.home, ".claude")
+        os.makedirs(self.claude)
+        self.settings = os.path.join(self.claude, "settings.json")
+        with open(self.settings, "w") as f:
+            f.write("{}")
+        os.makedirs(os.path.join(self.tmp, "other"))
+        os.symlink(self.claude, os.path.join(self.tmp, "link"))
+        os.symlink(os.path.join(self.tmp, "other"), os.path.join(self.tmp, "elink"))
+
+    def line(self, value, hooks_on=False):
+        from solo_sdd import doctor
+        env = {"HOME": self.home, "CLAUDE_CONFIG_DIR": value or ""}
+        with mock.patch.dict(os.environ, env), mock.patch.object(hooks, "load", side_effect=AssertionError("hooks.load read")):
+            if value is None:
+                del os.environ["CLAUDE_CONFIG_DIR"]
+            rows = list(doctor._claude_config_dir({"_hooks": True} if hooks_on else {}))
+        self.assertEqual(len(rows), 1)
+        level, name, detail = rows[0]
+        self.assertEqual(name, "claude-config-dir")
+        return f"{level} {name}: {detail}"
+
+    def test_doctor_claude_config_dir(self):
+        old = os.getcwd()
+        os.chdir(self.home)  # a relative .claude names ~/.claude only here, never in a project's session
+        self.addCleanup(os.chdir, old)
+        files = ("CLAUDE_CONFIG_DIR=/tmp/cc-alt", "~/.claude/settings.json", "~/.claude/CLAUDE.md")
+        for value, hooks_on, prefix, held in (
+                ("", True, "ok claude-config-dir: ~/.claude", ()),
+                ("/tmp/cc-alt", True, "fail claude-config-dir:", files),
+                ("/tmp/cc-alt", False, "warn claude-config-dir:", files),
+                (".claude", True, "fail claude-config-dir:", ("CLAUDE_CONFIG_DIR=.claude", "a relative path is read in each session's folder")),
+                ("/tmp/a\nb", False, "warn claude-config-dir:", ("CLAUDE_CONFIG_DIR=/tmp/a\\nb",))):
+            line = self.line(value, hooks_on)
+            self.assertTrue(line.startswith(prefix), (value, line))
+            if value == "":
+                self.assertEqual(line, prefix)
+            self.assertEqual(len(line.splitlines()), 1, line)
+            for part in held:
+                self.assertIn(part, line, value)
+        # a broken settings file does not change the line
+        valid = self.line("/tmp/cc-alt", True)
+        with open(self.settings, "w") as f:
+            f.write("{")
+        self.assertEqual(self.line("/tmp/cc-alt", True), valid)
+        # the exit code comes from the line: 1 with hooks connected, 0 without
+        from solo_sdd import doctor
+        state = os.path.join(self.tmp, "state.json")
+        for hooks_on, code in ((True, 1), (False, 0)):
+            with open(state, "w") as f:
+                json.dump({"_hooks": True} if hooks_on else {}, f)
+            with mock.patch.object(layout, "STATE", state), \
+                    mock.patch.dict(os.environ, {"HOME": self.home, "CLAUDE_CONFIG_DIR": "/tmp/cc-alt"}), \
+                    mock.patch.object(doctor, "rows", lambda network=False: list(doctor._claude_config_dir(layout.load_state()))), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(doctor.run(network=False), code)
+            self.assertRegex(out.getvalue(), r"^%s claude-config-dir: CLAUDE_CONFIG_DIR=/tmp/cc-alt: " % ("fail" if hooks_on else "warn"))
+
+    def snapshot(self):
+        out = {}
+        for root, dirs, names in os.walk(self.tmp):
+            for n in dirs + names:
+                info = os.lstat(os.path.join(root, n))
+                out[os.path.join(root, n)] = (info.st_mode, info.st_size, info.st_mtime_ns)
+        return out
+
+    @settings(max_examples=50, deadline=None)
+    @given(st.sampled_from(["unset", "empty", "tilde", "absolute", "relative", "slash", "link", "elink", "missing", "control", "relclaude"]),
+           st.text(st.characters(blacklist_characters="\x00"), max_size=8),
+           st.text(st.characters(whitelist_categories=("Cc", "Zl", "Zp"), blacklist_characters="\x00"), min_size=1, max_size=4),
+           st.booleans())
+    def test_doctor_claude_config_dir_property(self, kind, tail, control, hooks_on):
+        value = {"unset": None, "empty": "", "tilde": "~" + tail, "absolute": os.path.join(self.tmp, "other"),
+                 "relative": "rel" + tail.replace("/", ""), "slash": self.claude + "/", "link": os.path.join(self.tmp, "link"),
+                 "elink": os.path.join(self.tmp, "elink"), "missing": os.path.join(self.tmp, "missing"),
+                 "control": "/tmp/a" + control + "b", "relclaude": ".claude"}[kind]
+        old = os.getcwd()
+        os.chdir(self.home if kind == "relclaude" else self.tmp)
+        try:
+            before = self.snapshot()
+            line = self.line(value, hooks_on)
+        finally:
+            os.chdir(old)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(len(line.splitlines()), 1, repr(line))
+        same = not value or (os.path.isabs(value) and os.path.realpath(value) == os.path.realpath(self.claude))
+        self.assertEqual(line.split(" ", 1)[0], "ok" if same else "fail" if hooks_on else "warn", repr(value))
+
+
 class UninstallProperty(unittest.TestCase):
     @staticmethod
     def settings_strategy():
