@@ -335,6 +335,14 @@ class SkillCommandsTest(unittest.TestCase):
                       "in English in any reply language", "a path outside reach is not opened, listed or searched"):
             self.assertIn(words, step)
 
+    def test_owner_shell(self):
+        """Requirement: Owner commands run in zsh and bash: what the stand `tests/stands/owner-shell.py` does not walk,
+        inside section 1 of the global rules."""
+        rules = " ".join((REPO / "global/AGENTS.md").read_text(encoding="utf-8").split("## 1. ", 1)[1]
+                         .split("\n## 2. ", 1)[0].split())
+        for words in ("zsh and into bash", "no command is kept in a variable", "no `!` inside double quotes"):
+            self.assertIn(words, rules)
+
     def test_next_up(self):
         """Requirements: Work queue with sources, Queue order and cut, Unread sources, The Closed table, Readers of
         waiting lines, Design file rerun: only what the stands `tests/stands/next-up.py` and

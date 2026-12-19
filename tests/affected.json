@@ -223,6 +223,7 @@
    "tests/test_integration_rules.py",
    "tests/test_integration_run.py",
    "tests/test_npm_package.py",
+    "tests/test_owner_shell_stand.py",
    "tests/test_pre_push_guard.py",
    "tests/test_process_format.py",
    "tests/test_public_tree.py",
@@ -265,6 +266,12 @@
   "tests/stands/": [],
   "tests/stands/map-stand/": [
    "tests/test_map_check.py"
+  ],
+  "tests/stands/owner-shell.py": [
+    "tests/test_owner_shell_stand.py"
+  ],
+  "tests/stands/owner-shell/": [
+    "tests/test_owner_shell_stand.py"
   ],
   "tests/stands/provider-probe.py": [
    "tests/test_providers.py"
