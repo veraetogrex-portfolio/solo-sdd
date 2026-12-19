@@ -70,7 +70,9 @@ class Runner(unittest.TestCase):
             ("bare cd only inside a python fence", "```python\nos.chdir('/')\ncd {FOLDER}\n```\n", self.folder),
         ] + [("cd form " + form, "```bash\n%s\n```\n" % form, self.folder) for form in (
             "if cd /; then ls; fi", "while cd /; do break; done", "! cd /", "time cd /", "command cd /", "builtin cd /",
-            "X=1 cd /", "echo `cd /; pwd`", "echo $(cd /; pwd)", "pushd /", "cd -")]
+            "X=1 cd /", "echo `cd /; pwd`", "echo $(cd /; pwd)", "pushd /", "cd -", "cd $(echo /)",
+            "cd `echo /`", 'echo "$(cd /; pwd)"', 'echo "`cd /`"', "cd {FOLDER} /", "eval 'cd /'", "bash -c 'cd /; ls'",
+            "cd${IFS}/", "cd $(\necho /\n)")]
         for name, text, folder in rows:
             with self.subTest(name):
                 with self.assertRaises(stand.Refused):

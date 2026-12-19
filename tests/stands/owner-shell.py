@@ -21,11 +21,13 @@ error texts from stderr, where the prompts and bash's echo go. Refused with exit
 whose resolved path is not directly under the resolved system temp folder (`/tmp`, `/private/tmp`,
 `tempfile.gettempdir()`) or holds a character outside `A-Za-z0-9._/-`, a folder without `one.txt`, a missing, non-UTF-8
 or over 64 KB answer, an answer with no such block or with an unclosed fence anywhere, a block where a `cd`, `pushd` or
-`chdir` word anywhere (inside backquotes and `$(...)` too) names a folder other than the given one (both resolved),
+`chdir` word is not followed by nothing, `~` or a plain path resolving to the folder and then the end of its command,
+or stands inside a longer or quoted word (`$(cd /)`, `"cd /"`),
 and a wrong argument. The answers come from
 Claude Code subagents of the lead session, never `claude -p`."""
 import os
 import pathlib
+import re
 import shlex
 import shutil
 import signal
@@ -44,6 +46,7 @@ ERRORS = ("no matches found", "command not found", "event not found")
 LANGS = ("bash", "sh", "zsh", "")
 ENDS = {";", "&&", "||", "|", "&", "(", ")", "{", "}"}
 CDS = {"cd", "pushd", "chdir"}
+CD_WORD = re.compile(r"\b(?:cd|pushd|chdir)\b")
 
 
 class Refused(Exception):
@@ -109,23 +112,28 @@ def first_block(text):
 
 
 def check_cd(block, folder):
-    """Refuse a `cd`, `pushd` or `chdir` word anywhere in the block, command substitutions included, whose argument is
-    not the given folder; a word in any position counts, so a prefix (`if`, `!`, `builtin`, `X=1`) cannot hide one,
-    and a line the shell grammar cannot split is refused too."""
+    """Refuse a block that may leave the folder by `cd`, `pushd` or `chdir`: such a word must stand alone, followed by
+    nothing, `~` or a plain path resolving to the folder, and then by the end of its command; the name anywhere inside
+    a longer or quoted word (`$(cd /)`, `"cd /"`, `eval 'cd /'`, `cd${IFS}/`) refuses the block, and so does a line the
+    shell grammar cannot split."""
+    # ponytail: zsh's AUTO_CD (off under -f) and bash's autocd change folder with no cd word; refuse them if needed
     for n, line in enumerate(block.splitlines(), 1):
-        lex = shlex.shlex(line.replace("`", " ; ").replace("$(", " ( "), posix=True, punctuation_chars=True)
+        lex = shlex.shlex(line, posix=True, punctuation_chars=True)
         lex.whitespace_split = True
         try:
             words = list(lex)
         except ValueError:
             raise Refused("line %d of the block cannot be read: %s" % (n, line))
         for k, w in enumerate(words):
-            if w not in CDS:
-                continue
-            arg = words[k + 1] if k + 1 < len(words) and words[k + 1] not in ENDS else "~"
-            arg = folder + arg[1:] if arg.startswith("~") else arg
-            if os.path.realpath(os.path.join(folder, arg)) != folder:
-                raise Refused("line %d: %s names %s, not the folder %s" % (n, w, arg, folder))
+            if w in CDS:
+                arg = words[k + 1] if k + 1 < len(words) and words[k + 1] not in ENDS else "~"
+                rest = words[k + 2] if arg != "~" and k + 2 < len(words) else None
+                path = folder + arg[1:] if arg.startswith("~") else arg
+                if (set(arg) & set("$`*?[{")) or (rest is not None and rest not in ENDS) \
+                        or os.path.realpath(os.path.join(folder, path)) != folder:
+                    raise Refused("line %d: %s may leave the folder %s: %s" % (n, w, folder, line))
+            elif w != folder and not w.startswith(folder + "/") and CD_WORD.search(w):
+                raise Refused("line %d: %s inside a longer or quoted word: %s" % (n, CD_WORD.search(w).group(), line))
 
 
 def prepare(answer, folder):
