@@ -75,7 +75,7 @@ class Runner(unittest.TestCase):
             "cd${IFS}/", "cd $(\necho /\n)", 'ls "{FOLDER}/$(cd /; pwd)"', 'ls "{FOLDER}/`cd /`"', "echo x#; cd /",
             "echo x # ; cd /", "cd {FOLDER} >/dev/null /", "cd {FOLDER} 2>&1 /", "cd ~ /", "pushd ~ >/dev/null /",
             'cd {FOLDER} ""', 'cd {FOLDER} 2 ""', "cd 2 >/dev/null", "pushd 1 >/dev/null", "cd 0 </dev/null",
-            "cd {FOLDER} 2 >/dev/null")]
+            "cd {FOLDER} 2 >/dev/null", "cd 12>/dev/null", "cd {FOLDER} 12>/dev/null")]
         for name, text, folder in rows:
             with self.subTest(name):
                 with self.assertRaises(stand.Refused):

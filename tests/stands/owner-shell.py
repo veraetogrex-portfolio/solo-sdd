@@ -46,7 +46,7 @@ ERRORS = ("no matches found", "command not found", "event not found")
 LANGS = ("bash", "sh", "zsh", "")
 ENDS = {";", "&&", "||", "|", "&", "(", ")", "{", "}"}
 CDS = {"cd", "pushd", "chdir"}
-FD = re.compile(r"(?<![^\s;&|(])\d+(?=[<>])")
+FD = re.compile(r"(?<![^\s;&|(])\d(?=[<>])")  # zsh takes one digit as a file descriptor, bash more
 CD_WORD = re.compile(r"\b(?:cd|pushd|chdir)\b")
 
 
