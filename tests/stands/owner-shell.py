@@ -21,8 +21,8 @@ error texts from stderr, where the prompts and bash's echo go. Refused with exit
 whose resolved path is not directly under the resolved system temp folder (`/tmp`, `/private/tmp`,
 `tempfile.gettempdir()`) or holds a character outside `A-Za-z0-9._/-`, a folder without `one.txt`, a missing, non-UTF-8
 or over 64 KB answer, an answer with no such block or with an unclosed fence anywhere, a block where a `cd`, `pushd` or
-`chdir` word is not followed by nothing, `~` or a plain path resolving to the folder and then the end of its command,
-or stands inside a longer or quoted word (`$(cd /)`, `"cd /"`),
+`chdir` word has other arguments than none, `~` or one plain path resolving to the folder (redirections removed), or
+stands inside a longer or quoted word (`$(cd /)`, `"cd /"`),
 and a wrong argument. The answers come from
 Claude Code subagents of the lead session, never `claude -p`."""
 import os
@@ -111,17 +111,27 @@ def first_block(text):
     raise Refused("no bash, sh or zsh block and not one line starting with cd")
 
 
-def ends_command(rest):
-    """The words after a cd's argument end its command: nothing, an operator, or a redirection (`>`, `2>`)."""
-    return (not rest or rest[0] in ENDS or rest[0][0] in "<>"
-            or (rest[0].isdigit() and len(rest) > 1 and rest[1][0] in "<>"))
+def cd_args(words):
+    """The arguments of a cd: its words up to the end of its command, each redirection (an optional fd digit, the
+    operator and its target) removed."""
+    args, i = [], 0
+    while i < len(words) and words[i] not in ENDS:
+        w = words[i]
+        if w and set(w) <= set("<>&|") and set(w) & set("<>"):
+            i += 2
+        elif w.isdigit() and i + 1 < len(words) and words[i + 1][:1] in ("<", ">"):
+            i += 1
+        else:
+            args.append(w)
+            i += 1
+    return args
 
 
 def check_cd(block, folder):
-    """Refuse a block that may leave the folder by `cd`, `pushd` or `chdir`: such a word must stand alone, followed by
-    nothing, `~` or a plain path resolving to the folder, and then by the end of its command; the name anywhere inside
-    a longer or quoted word (`$(cd /)`, `"cd /"`, `eval 'cd /'`, `cd${IFS}/`) refuses the block, and so does a line the
-    shell grammar cannot split."""
+    """Refuse a block that may leave the folder by `cd`, `pushd` or `chdir`: such a word must stand alone, and its
+    arguments up to the end of its command, redirections removed, must be none, `~` or one plain path resolving to the
+    folder; the name anywhere inside a longer or quoted word (`$(cd /)`, `"cd /"`, `eval 'cd /'`, `cd${IFS}/`) refuses
+    the block, and so does a line the shell grammar cannot split."""
     # ponytail: zsh's AUTO_CD (off under -f) and bash's autocd change folder with no cd word; refuse them if needed
     for n, line in enumerate(block.splitlines(), 1):
         lex = shlex.shlex(line, posix=True, punctuation_chars=True)
@@ -133,10 +143,9 @@ def check_cd(block, folder):
             raise Refused("line %d of the block cannot be read: %s" % (n, line))
         for k, w in enumerate(words):
             if w in CDS:
-                arg = words[k + 1] if k + 1 < len(words) and words[k + 1] not in ENDS else "~"
-                rest = words[k + 2:k + 4] if arg != "~" else []
-                path = folder + arg[1:] if arg.startswith("~") else arg
-                if (set(arg) & set("$`*?[{")) or not ends_command(rest) \
+                args = cd_args(words[k + 1:]) or ["~"]
+                path = folder + args[0][1:] if args[0].startswith("~") else args[0]
+                if len(args) > 1 or (set(args[0]) & set("$`*?[{")) \
                         or os.path.realpath(os.path.join(folder, path)) != folder:
                     raise Refused("line %d: %s may leave the folder %s: %s" % (n, w, folder, line))
             elif CD_WORD.search(w.replace(folder, "")):
