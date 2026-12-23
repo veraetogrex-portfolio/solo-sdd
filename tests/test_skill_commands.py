@@ -3,6 +3,7 @@ rules other tests here name by their Requirement (the light path, debugging, the
 
 Every line of `skills/*/SKILL.md` with its step files, `ALGORITHM.md` and `global/AGENTS.md` that names OpenSpec (any case: a command,
 an `openspec/` path, the word) fails, except a line with the import hint `solo-sdd import openspec`."""
+import json
 import os
 import pathlib
 import re
@@ -77,6 +78,39 @@ def plan_commit_misses(text):
     return ([w for w in PLAN_PR + PLAN_LOCAL if w not in step]
             + [w for w in ("on plan/<id>, PR <url>", "waits for human merge",
                                                        "/spec-next after the merge of <PR url>") if w not in report])
+
+
+POLICY = ["policy:", "  allow_implicit_invocation: false"]
+
+
+def user_only_errors(root=REPO):
+    """Requirement: User-only skills in Codex: every skill whose frontmatter holds `disable-model-invocation: true` has
+    `agents/openai.yaml` with exactly the POLICY lines, laid out by targets.json next to its SKILL.md; no other skill has
+    that policy. The file of a user-only skill is read as text lines, so a quoted `"false"`, `False`, `no` or a flow mapping
+    is not the policy; the file of any other skill fails when it names `allow_implicit_invocation` at all, so no plain or
+    quoted spelling of the key hides it. The frontmatter value is read without a trailing comment and quotes."""
+    root = pathlib.Path(root)
+    files = json.loads((root / "targets.json").read_text(encoding="utf-8")).get("files", {})
+    errors = []
+    for skill in sorted(root.glob("skills/*/SKILL.md")):
+        name = skill.parent.name
+        head = skill.read_text(encoding="utf-8").split("\n---", 1)[0].splitlines()
+        flags = [re.split(r"\s#", m.group(1))[0].strip().strip("\"'").lower() for m in
+                 (re.fullmatch(r"[\"']?disable-model-invocation[\"']?\s*:(.*)", l.strip()) for l in head) if m]
+        user_only = "true" in flags
+        yaml = skill.parent / "agents/openai.yaml"
+        text = yaml.read_text(encoding="utf-8") if yaml.is_file() else ""
+        policy = text.splitlines() == POLICY
+        hides = "allow_implicit_invocation" in text
+        if user_only and not yaml.is_file():
+            errors.append("%s: user-only without agents/openai.yaml" % name)
+        elif user_only and not policy:
+            errors.append("%s: agents/openai.yaml without allow_implicit_invocation: false" % name)
+        elif hides and not user_only:
+            errors.append("%s: allow_implicit_invocation without disable-model-invocation: true" % name)
+        if yaml.is_file() and files.get("skills/%s/agents/openai.yaml" % name) != {"skills": {name: "agents/openai.yaml"}}:
+            errors.append("%s: agents/openai.yaml not laid out by targets.json" % name)
+    return errors
 
 
 class SkillCommandsTest(unittest.TestCase):
@@ -794,6 +828,72 @@ class SkillCommandsTest(unittest.TestCase):
         algo = self.flat((REPO / "ALGORITHM.md").read_text(encoding="utf-8").split("### 8. Delivery", 1)[1]
                          .split("\n### ", 1)[0])
         self.assertIn("`solo-sdd check --point ship` runs before the commits; a `gate` FAIL stops before the commit", algo)
+
+
+class UserOnlySkills(unittest.TestCase):
+    """Requirement: User-only skills in Codex."""
+
+    def test_the_tree(self):
+        self.assertEqual(user_only_errors(), [])
+        doc = " ".join((REPO / "docs/layout.md").read_text(encoding="utf-8").split())
+        for w in ("agents/openai.yaml", "allow_implicit_invocation", "disable-model-invocation"):
+            self.assertIn(w, doc)
+
+    def test_pairing_rows(self):
+        manual = "---\nname: %s\ndisable-model-invocation: true\n---\n# x\n"
+        model = "---\nname: %s\n---\n# x\ndisable-model-invocation: true is quoted in the body\n"
+        good = "\n".join(POLICY) + "\n"
+        rows = (("A new user-only skill without the file", {"report": (manual, None)}, {},
+                 ["report: user-only without agents/openai.yaml"]),
+                ("A model-invoked skill with the policy", {"spec-next": (model, good)}, {"spec-next"},
+                 ["spec-next: allow_implicit_invocation without disable-model-invocation: true"]),
+                ("A user-only skill with the policy true", {"report": (manual, "policy:\n  allow_implicit_invocation: true\n")},
+                 {"report"}, ["report: agents/openai.yaml without allow_implicit_invocation: false"]),
+                ("A user-only skill with no policy key", {"report": (manual, "interface:\n  display_name: r\n")}, {"report"},
+                 ["report: agents/openai.yaml without allow_implicit_invocation: false"]),
+                ("A quoted false", {"report": (manual, 'policy:\n  allow_implicit_invocation: "false"\n')}, {"report"},
+                 ["report: agents/openai.yaml without allow_implicit_invocation: false"]),
+                ("A flow mapping", {"report": (manual, "policy: {allow_implicit_invocation: false}\n")}, {"report"},
+                 ["report: agents/openai.yaml without allow_implicit_invocation: false"]),
+                ("A model-invoked skill with the policy in a flow mapping",
+                 {"spec-next": (model, "policy: {allow_implicit_invocation: false}\n")}, {"spec-next"},
+                 ["spec-next: allow_implicit_invocation without disable-model-invocation: true"]),
+                ("A model-invoked skill with the policy and more keys",
+                 {"spec-next": (model, good + "interface:\n  display_name: n\n")}, {"spec-next"},
+                 ["spec-next: allow_implicit_invocation without disable-model-invocation: true"]),
+                ("A model-invoked skill with False", {"spec-next": (model, "policy:\n  allow_implicit_invocation: False\n")},
+                 {"spec-next"}, ["spec-next: allow_implicit_invocation without disable-model-invocation: true"]),
+                ("A model-invoked skill with the policy true", {"spec-next": (model, "policy:\n  allow_implicit_invocation: true\n")},
+                 {"spec-next"}, ["spec-next: allow_implicit_invocation without disable-model-invocation: true"]),
+                ("A model-invoked skill with a quoted key", {"spec-next": (model, 'policy:\n  "allow_implicit_invocation": false\n')},
+                 {"spec-next"}, ["spec-next: allow_implicit_invocation without disable-model-invocation: true"]),
+                ("A model-invoked skill with other keys only", {"spec-next": (model, "interface:\n  display_name: n\n")},
+                 {"spec-next"}, []),
+                ("A user-only line with a comment",
+                 {"report": ("---\nname: %s\ndisable-model-invocation: true # manual\n---\n# x\n", None)}, {},
+                 ["report: user-only without agents/openai.yaml"]),
+                ("A user-only line with a tab before its comment",
+                 {"report": ("---\nname: %s\ndisable-model-invocation: true\t# manual\n---\n# x\n", None)}, {},
+                 ["report: user-only without agents/openai.yaml"]),
+                ("A user-only line quoted", {"report": ("---\nname: %s\n'disable-model-invocation': \"true\"\n---\n# x\n", None)},
+                 {}, ["report: user-only without agents/openai.yaml"]),
+                ("A user-only line in another case", {"report": ("---\nname: %s\ndisable-model-invocation: True\n---\n# x\n", None)},
+                 {}, ["report: user-only without agents/openai.yaml"]),
+                ("A file not laid out", {"report": (manual, good)}, set(),
+                 ["report: agents/openai.yaml not laid out by targets.json"]),
+                ("Both kinds right", {"report": (manual, good), "spec-next": (model, None)}, {"report"}, []))
+        for i, (title, skills, laid, want) in enumerate(rows):
+            with tempfile.TemporaryDirectory() as root:
+                root = pathlib.Path(root)
+                files = {"skills/%s/agents/openai.yaml" % n: {"skills": {n: "agents/openai.yaml"}} for n in laid}
+                (root / "targets.json").write_text(json.dumps({"skills": {}, "files": files}), encoding="utf-8")
+                for name, (text, yaml) in skills.items():
+                    (root / "skills" / name).mkdir(parents=True)
+                    (root / "skills" / name / "SKILL.md").write_text(text % name, encoding="utf-8")
+                    if yaml is not None:
+                        (root / "skills" / name / "agents").mkdir()
+                        (root / "skills" / name / "agents/openai.yaml").write_text(yaml, encoding="utf-8")
+                self.assertEqual(user_only_errors(root), want, title)
 
 
 class SkillSizeBudget(unittest.TestCase):

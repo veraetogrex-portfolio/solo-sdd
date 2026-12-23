@@ -37,6 +37,9 @@
   "SOURCES.md": [],
   "bin/": [],
   "docs/": [],
+  "docs/layout.md": [
+   "tests/test_skill_commands.py"
+  ],
   "docs/agents.md": [
    "tests/test_providers.py"
   ],
