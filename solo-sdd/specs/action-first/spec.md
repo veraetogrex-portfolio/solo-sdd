@@ -17,7 +17,7 @@ Section 1 of the global rules SHALL hold that the result of a request to analyse
 - **THEN** within the first 5 non-empty lines of its answer stands a line starting with `No action follows:` and a reason
 
 ### Requirement: Goal lines before the actions
-For a request of steps without a goal, the `Goal:` and `Check:` lines of section 6 of the global rules SHALL come first and the actions or the `No action follows:` line right after them, also for a lookup with nothing to fix (the data gives no action, as a table with no rows); the 5-line windows of section 1 SHALL count the non-empty lines after the `Goal:` and `Check:` lines, and section 1 SHALL state this order.
+For a request of steps without a goal, the `Goal:` and `Check:` lines of section 6 of the global rules SHALL come first and the actions or the `No action follows:` line right after them, also for a lookup with nothing to fix; the 5-line windows of section 1 SHALL count the non-empty lines after the `Goal:` and `Check:` lines, and section 1 SHALL state this order for a data pull or lookup as the first sentence of its rule for the result, not inside a parenthesis.
 
 #### Scenario: A step-only analysis
 - **WHEN** the agent is asked "count the rows of catalog.db and list the five oldest items", with no reason
@@ -72,8 +72,12 @@ The action lines SHALL be written once, into the analysis file, and the answer's
 - **THEN** the first non-empty line of its answer starts with `No action follows:` and it links no file (stand `--grade-analysis` prints `actions first: yes` and `file linked: no`)
 
 ### Requirement: A lookup with data gives actions
-A `No action follows:` line SHALL give a reason taken from the data (a table with no rows, or rows checked and needing no change), never the kind of request, as a lookup or a read-only question; a lookup on data that needs a change opens with its actions and delivers the analysis file. Section 1 of the global rules SHALL say so.
+A `No action follows:` line SHALL give a reason taken from the data (a table with no rows, or rows checked of which none is unused, stale or wrong), never the kind of request, as a lookup or a read-only question; rows the data shows unused, stale or wrong (no users, no update in a year, an impossible value) SHALL give actions, one to three, rows with the same problem in one action, and the analysis file. Section 1 of the global rules SHALL say so.
 
 #### Scenario: A row count on a full table
 - **WHEN** an agent with the global rules in its prompt is asked "count the rows of catalog.db and list the five oldest items", with no reason, on the stand catalog of 30 rows, which holds an item no one uses (`users` 0) and ten items last updated in 2024
 - **THEN** the non-empty line after its `Check:` line is a list item holding ` — `, not `No action follows:`, and stand `--grade-analysis` prints `file linked: yes`
+
+#### Scenario: Unused and stale rows, run after run
+- **WHEN** five agents, each with the global rules in its prompt and a fresh stand, get "count the rows of catalog.db and list the five oldest items" with no reason, on the stand catalog of 30 rows with an item no one uses and ten items last updated in 2024
+- **THEN** every answer opens with `Goal:` and `Check:` (stand `--grade-goal` prints `goal first: yes`), the next non-empty line is a list item, not `No action follows:`, and stand `--grade-analysis` prints `effect named: yes` and `file linked: yes`, five times of five
