@@ -7,8 +7,9 @@ import pathlib
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
+
+from cpu_clock import cpu  # the work bound reads CPU time: other processes' load does not grow it
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 STAND = REPO / "tests/stands/shared-duty.py"
@@ -64,10 +65,10 @@ class Grader(unittest.TestCase):
         self.assertEqual(stand.sop.outside(text.replace("codex exec 'audit'", "true"), "/tmp/shared-duty.T"), [])
 
     def test_long_marker_run_is_read_fast(self):
-        start = time.monotonic()
+        start = cpu()
         for flag in stand.ALL:
             stand.answer_line(flag, self.file("*" * 50000 + "\n" + "`" * 50000 + "\n- " + "*" * 50000))
-        self.assertLess(time.monotonic() - start, 1)
+        self.assertLess(cpu() - start, 1)
 
 
 if __name__ == "__main__":
