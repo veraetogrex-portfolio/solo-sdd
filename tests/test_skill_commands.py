@@ -12,6 +12,7 @@ import tempfile
 import unittest
 
 import skill_text
+import marks
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 HINT = "solo-sdd import openspec"
@@ -550,6 +551,7 @@ class SkillCommandsTest(unittest.TestCase):
         for rel in ("global/AGENTS.md", "ALGORITHM.md"):
             self.assertIn("commit.light-prefix", skill_text.read(REPO / rel), rel)
 
+    @marks.slow
     def test_a_light_prefix_with_pattern_characters(self):
         """Requirement: Branch and commit prefixes, scenario A light prefix with pattern characters: the count command
         of work-status, report and spec-plan, run on a project with `commit.light-prefix: [quick]`, finds one commit."""

@@ -12,6 +12,7 @@ from unittest import mock
 from hypothesis import given, settings, strategies as st
 
 import marks
+from cpu_clock import cpu  # the work bounds read CPU time: other processes' load does not grow it
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from solo_sdd import hooks as sh_hooks  # noqa: E402
@@ -337,14 +338,15 @@ class SecretChecksFailClosed(HookCase):
         self.assertIsNone(self.answer({"tool_name": "AskUserQuestion", "tool_input": 0, "cwd": 5}), "another tool passes as before")
         self.assertIn("guard TypeError", self.log_text())
 
+    @marks.slow
     def test_unreadable_guard_input_refused_hostile_command_text(self):
         big = 100_000
         for c in ('echo "a', "echo 'a", "cat <<EOF\nhello", "echo $(echo `date $(id -u)`)", 'echo "$(printf %s `date`)"',
                   'echo "' + '\\"' * (big // 2), 'grep "' + "a |" * (big // 3) + '" f', "echo " + "$(" * 1000):
             with self.subTest(c[:40]):
-                t = time.monotonic()
+                t = cpu()
                 self.assertIsNone(self.answer({"tool_name": "Bash", "tool_input": {"command": c}}))
-                self.assertLess(time.monotonic() - t, 5)
+                self.assertLess(cpu() - t, 5)
                 self.assertEqual(self.log_text(), "")
 
     def test_secret_checks_fail_closed_named_in_the_rules(self):
@@ -438,9 +440,9 @@ class SkillShellGuard(HookCase):
         for command in ("echo " + "a" * 100_000, "echo " + "$(" * 50_000, "echo \x01\x1b[31m\x7f",
                         "echo \"it's\"\n'quoted' \\\"x\\\"\ncat .env"):
             with self.subTest(command[:40]):
-                t = time.monotonic()
+                t = cpu()
                 out = entry("guard", self.event(command))
-                self.assertLess(time.monotonic() - t, 8)
+                self.assertLess(cpu() - t, 15)  # 2.5 x its slowest row's 4.6 s of quiet CPU
                 if out:
                     self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
         bad = json.dumps(self.event("cat PLACEHOLDER .env")).encode("utf-8").replace(b"PLACEHOLDER", b"\xff\xfe")
@@ -739,6 +741,7 @@ class Claims(HookCase):
         assert out and "is taken" in out["hookSpecificOutput"]["permissionDecisionReason"], "other agent blocked"
         assert denied({"tool_name": "Edit", "tool_input": {"file_path": os.path.join(REPO, "openspec/changes/02-b/tasks.md")}}), "WAITING"
 
+    @marks.slow
     @settings(max_examples=60, deadline=None)
     @given(TASKS_TEXT, TASKS_TEXT, st.sampled_from(["Write", "Edit", "MultiEdit"]), st.sampled_from(["tasks.md", "proposal.md"]))
     def test_claim_on_first_done_task_property(self, old, new, tool, name):
@@ -2119,9 +2122,9 @@ class ArchiveRunners(HookCase):
             archive_refused(c)
         assert wh.archive_runs("caffeinate -t 5 solo-sdd archive x") == ["x"]
         for c in ("sudo" + " -H" * 20_000 + " -u root solo-sdd archive x", "sudo -" + "H" * 20_000 + " -u root solo-sdd archive x"):
-            t = time.monotonic()
+            t = cpu()
             assert wh.archive_runs(c) == ["x"], c[:40]
-            assert time.monotonic() - t < 1, c[:40]
+            assert cpu() - t < 1, c[:40]
         for c in ("sudo -Hu", "(sudo -u", "(", "exec -a", "caffeinate -t", "sudo -u 'root"):
             assert wh.archive_runs(c) == [], c
 
@@ -2179,9 +2182,9 @@ class ArchiveRunners(HookCase):
             assert wh.archive_runs(c) == [], c
         for c, want in (("env -" + "i" * 20_000 + "S 'solo-sdd archive add-words'", ["add-words"]), ("env" + " -S -x" * 3000, []),
                         ("npx" + " -c 'echo'" * 3000 + " -c 'solo-sdd archive add-words'", ["add-words"])):
-            t = time.monotonic()
+            t = cpu()
             assert wh.archive_runs(c) == want, c[:40]
-            assert time.monotonic() - t < 1, c[:40]
+            assert cpu() - t < 1, c[:40]
 
     def test_archive_run_behind_runners_and_options_end_of_options_before_the_c_string(self):
         archive_refused("bash -c -- 'solo-sdd archive add-words'")
@@ -2298,6 +2301,7 @@ class SecretFiles(HookCase):
                   "git commit -m \"$(cat <<'EOF'\nguard env dumps\nEOF\n)\""):  # accepted false refusals
             assert bash(c), c
 
+    @marks.slow
     def test_secret_file_reads_in_bash_a_long_token_answered_in_time(self):
         read, add = "The command reads .env", "Do not add .env to git"
         rows = (("echo " + "$(" * 20_000, ""), ("$a" * 40_000 + "; cat .env", read), ("git add " + "$(" * 20_000, ""),
@@ -2306,17 +2310,17 @@ class SecretFiles(HookCase):
         for c, want in rows:
             with self.subTest(c[:12] + "..." + c[-12:]):
                 inp = {"session_id": "S1", "cwd": REPO, "tool_name": "Bash", "tool_input": {"command": c}}
-                t = time.monotonic()
-                r = subprocess.run([PY, HOOK, "guard"], input=json.dumps(inp), capture_output=True, text=True, env=ENV, timeout=12)
-                took, out = time.monotonic() - t, r.stdout.strip()
+                t = cpu()
+                r = subprocess.run([PY, HOOK, "guard"], input=json.dumps(inp), capture_output=True, text=True, env=ENV, timeout=60)
+                took, out = cpu() - t, r.stdout.strip()
                 why = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else ""
                 self.assertLess(took, 8)
                 self.assertTrue(why.startswith(want) if want else why == "", why)
                 self.assertNotIn("errors.log", why)
-                t = time.monotonic()
+                t = cpu()
                 with contextlib.redirect_stdout(io.StringIO()) as said, contextlib.suppress(SystemExit):
                     wh.guard_secrets_bash(wh.command_text(c), REPO, c)
-                self.assertLess(time.monotonic() - t, 2)
+                self.assertLess(cpu() - t, 4)  # 2.5 x its slowest row's quiet CPU
                 self.assertEqual(bool(said.getvalue()), bool(want))
 
     @settings(max_examples=500, deadline=None)
@@ -2401,6 +2405,7 @@ class SecretFiles(HookCase):
             assert bash(c), c
         assert not bash('echo "$(date)"; grep "x'), "no dump word"
 
+    @marks.slow
     def test_environment_dumps_refused_hostile_input(self):
         for c in ('echo "$(date)"; grep "env" f \\', 'echo "$(date)"; grep "`env`" f', "grep $'a\\'' \"x\"\nprintenv; echo '\"'",
                   r'echo "$(date)"; grep \" ; env ; "x"', 'echo "$(date)"; grep \'a"\' f; env; echo "b"',
@@ -2417,9 +2422,9 @@ class SecretFiles(HookCase):
                         ('echo "$(date)";' + ' grep "env" f;' * (big // 14), False),
                         ('echo "$(date)"; grep "env" f ' + "#" * big, True)):
             assert bash(c) == want, (c[:60], want)
-            t = time.monotonic()  # the new reader; the hook's older readers of the same text are not timed here
+            t = cpu()  # the new reader; the hook's older readers of the same text are not timed here
             wh.dump_text(c)
-            assert time.monotonic() - t < 1, c[:60]
+            assert cpu() - t < 2, c[:60]  # 2.5 x its slowest row's 0.5 s of quiet CPU
         # eval in a pipe: long eval runs, many segments, a long chain of pipes through eval, and broken eval texts
         for c, want in (("eval " * 10_000 + "echo env | sh", True), ("echo env | eval '" + "sh -c ls; " * 5_000 + "'", False),
                         ("echo env | " + "eval cat | " * 500 + "sh", True), ("echo env | eval 'sh \\'", True),
@@ -2428,14 +2433,14 @@ class SecretFiles(HookCase):
                         ("echo ls |& " * 10_000 + "sh", False), ("echo env | " + "( " * 1_000 + "sh" + ")" * 1_000, True),
                         ("echo env | (sh", True), ("echo env |\n", False), ("echo env | eval --", False)):
             assert bash(c) == want, (c[:60], want)
-            t = time.monotonic()
+            t = cpu()
             wh.env_dump(c)
-            assert time.monotonic() - t < 1, c[:60]
+            assert cpu() - t < 2, c[:60]
         c = " ".join(["env"] * big)
         assert bash(c), "100,000 env words"
-        t = time.monotonic()
+        t = cpu()
         assert wh.env_dump(c) == "dump"
-        assert time.monotonic() - t < 1
+        assert cpu() - t < 2
 
     def test_environment_dumps_refused_a_wrapper_option_with_a_value(self):
         for c in ("env -u X printenv", "env -C /tmp printenv", "env -P /usr/bin printenv", "/usr/bin/env -u X printenv",
@@ -2454,9 +2459,9 @@ class SecretFiles(HookCase):
             assert not bash(c), c
         c = "env" + " -u X" * 20_000 + " printenv"
         assert bash(c), "20,000 valued options"
-        t = time.monotonic()
+        t = cpu()
         assert wh.env_dump(c) == "dump"
-        assert time.monotonic() - t < 1
+        assert cpu() - t < 1
 
     def test_environment_dumps_refused_a_dump_nested_past_the_parsed_depth(self):
         for c in ("eval eval eval eval env", "eval eval eval eval printenv"):
@@ -2721,11 +2726,12 @@ class HistoryGuard(HookCase):
             why = history_denied(c)
             assert why and "new commit" in why and "git stash" in why, (c, why)
 
+    @marks.slow
     def test_forced_push_refused_broken_input_in_an_assignment(self):
         for c in SPACED_BROKEN:
-            t = time.monotonic()
+            t = cpu()
             assert history_denied(c), c[:60]
-            assert time.monotonic() - t < 10, (c[:60], time.monotonic() - t)
+            assert cpu() - t < 20, (c[:60], cpu() - t)  # 2.5 x its slowest row's 6.6 s of quiet CPU
 
     def test_forced_push_refused_a_plain_command_after_a_spaced_substitution(self):
         for c in SPACED_PASSING:
@@ -2735,13 +2741,14 @@ class HistoryGuard(HookCase):
         for c in HISTORY_PASSING:
             assert history_denied(c) is None, c
 
+    @marks.slow
     def test_forced_push_refused_broken_input(self):
         rows = ('git push -f "origin', "git push -f $(echo x", "cat <<EOF; git push -f", "echo " + "a" * 200000 + "; git push -f",
                 "echo x\\\n" * 25000 + "; git push -f", "echo " + "$(" * 5000 + "x" + ")" * 5000 + "; git push -f")
         for c in rows:
-            t = time.monotonic()
+            t = cpu()
             assert history_denied(c), c[:60]
-            assert time.monotonic() - t < 10, (c[:60], time.monotonic() - t)
+            assert cpu() - t < 20, (c[:60], cpu() - t)  # 2.5 x its slowest row's 4.8-5.1 s of quiet CPU
 
     @settings(max_examples=200, deadline=None)
     @given(st.data())

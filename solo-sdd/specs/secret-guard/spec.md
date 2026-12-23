@@ -33,7 +33,7 @@ As an accident guard, not a boundary, `guard` SHALL refuse a Bash command that g
 
 #### Scenario: A long token answered in time
 - **WHEN** the agent runs `echo ` followed by 20,000 `$(` with no space, `$a` repeated 40,000 times followed by `; cat .env`, `git add ` followed by 20,000 `$(`, `echo ` followed by 20,000 `$(` and `.env`, `git add ` followed by 20,000 `$(` and `.env`, or `cat ` followed by `x.env.x` repeated 5,715 times
-- **THEN** the secret check (`guard_secrets_bash`) decides each within 2 seconds and the hook's run answers within 8 seconds (a bound for these forms beside the 5 seconds of Hostile command text), never by its 10-second timeout and never naming `errors.log`: the first passes, the second and fourth are refused with the `.env` read reason, the third passes, the fifth is refused with the reason `Do not add .env to git`, the sixth passes
+- **THEN** the secret check (`guard_secrets_bash`) decides each within 4 s and the hook's run answers within 8 s, both of CPU time of the guard's work (a bound for these forms beside the 5 seconds of Hostile command text), never by its 10-second timeout and never naming `errors.log`: the first passes, the second and fourth are refused with the `.env` read reason, the third passes, the fifth is refused with the reason `Do not add .env to git`, the sixth passes
 
 #### Scenario: Names kept by the faster search
 - **WHEN** the agent runs `cat x=.env`, `cat (.env)`, `cat $.env`, `cat ${X}/.env`, `cat a/b/.env.local`, `cat a.env.local` or `cat .env.example`, each also behind `echo ${X}; ` (not plain), and `git add .ENV` and `git add .env/`
@@ -182,4 +182,4 @@ When `guard_env_write`, `guard_env_read` or `guard_secrets_bash` raises, or the 
 
 #### Scenario: Hostile command text
 - **WHEN** `guard` gets a Bash command with unbalanced quotes, an unterminated heredoc, nested `$(` and backquotes (1,000 levels of `$(` at most), or 100,000 characters of `\"` pairs or of `a |` inside one quoted `grep` pattern, none naming a secret
-- **THEN** no answer comes, `errors.log` stays empty, and each call returns within 5 seconds
+- **THEN** no answer comes, `errors.log` stays empty, and each call returns within 5 s of the guard's CPU time

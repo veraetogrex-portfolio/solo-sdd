@@ -350,6 +350,7 @@ class SyncTest(unittest.TestCase):
         self.assertIn("fail state: ~/.local/share/solo-sdd/state.json: not a JSON object", out)
         self.assertEqual(code, 1)
 
+    @marks.slow
     def test_broken_state_unreadable_and_missing(self):
         os.makedirs(self.home_path(".local/share/solo-sdd/state.json"))  # a folder: cannot be read
         code, out = self.run_sync("status")
@@ -387,6 +388,7 @@ class SyncTest(unittest.TestCase):
         self.assertIn(["another tool's ship\n"], self.backups().values())
         self.assertEqual(self.run_cli("install")[0], 0)
 
+    @marks.slow
     def test_foreign_copy_kept_by_push_and_update(self):
         target = self.home_path(".agents/skills/alpha/SKILL.md")
         os.makedirs(os.path.dirname(target))
@@ -610,6 +612,7 @@ class SyncTest(unittest.TestCase):
         with open(os.path.join(self.repo, "skills/alpha/SKILL.md"), "rb") as f:
             return f.read()
 
+    @marks.slow
     def test_unknown_arguments_refused(self):
         usage = "python3 sync.py status          what diverged"
         rows = [(("push", "--help"), None, 0, None), (("push", "-h"), None, 0, None),

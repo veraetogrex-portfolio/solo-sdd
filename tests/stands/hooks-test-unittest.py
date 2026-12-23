@@ -69,14 +69,14 @@ def assertions(text):
 
 
 def tree(name, hook_text, base_text):
-    """A folder with global/ (the hook text given), solo_sdd/, tests/ with the module, marks.py and the base script."""
+    """A folder with global/ (the hook text given), solo_sdd/, tests/ with the module, marks.py, cpu_clock.py and the base script."""
     d = os.path.join(TMP, re.sub(r"\W+", "-", name))
     shutil.copytree(os.path.join(ROOT, "global"), os.path.join(d, "global"), ignore=shutil.ignore_patterns("__pycache__"))
     open(os.path.join(d, HOOK_REL), "w").write(hook_text)
     # work_hooks_settings.py imports the solo_sdd package from the folder above global/
     shutil.copytree(os.path.join(ROOT, "solo_sdd"), os.path.join(d, "solo_sdd"), ignore=shutil.ignore_patterns("__pycache__"))
     os.makedirs(os.path.join(d, "tests"))
-    for f in ("test_work_hooks.py", "marks.py"):
+    for f in ("test_work_hooks.py", "marks.py", "cpu_clock.py"):
         shutil.copy(os.path.join(ROOT, "tests", f), os.path.join(d, "tests", f))
     open(os.path.join(d, "tests/base_work_hooks.py"), "w").write(base_text)
     os.makedirs(os.path.join(d, "tmp"))
@@ -125,7 +125,7 @@ try:
     wt = os.path.join(TMP, "wt")
     git("worktree", "add", "--detach", wt, "HEAD")
     shutil.copytree(os.path.join(ROOT, "global"), os.path.join(wt, "global"), dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
-    for f in ("test_work_hooks.py", "marks.py"):
+    for f in ("test_work_hooks.py", "marks.py", "cpu_clock.py"):
         shutil.copy(os.path.join(ROOT, "tests", f), os.path.join(wt, "tests", f))
     own_tmp = os.path.join(TMP, "main-tmp")
     os.makedirs(own_tmp)

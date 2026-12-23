@@ -455,6 +455,7 @@ class RepeatAndReconfigure(unittest.TestCase):
     LINE = st.one_of(st.sampled_from(["mode: solo", "mode: team", "delivery.mode: pr", "dispatch.limit: 7",
                                       "agents: codex", "# note", "", "broken line", "colour: red"]), st.text(max_size=20))
 
+    @marks.slow
     @settings(max_examples=60, deadline=None)
     @given(st.lists(LINE, max_size=6), st.sampled_from(["\n", "\r\n", ""]),
            st.lists(st.sampled_from(range(8)), max_size=5), st.lists(st.sampled_from(["", "team", "pr", "x"]), max_size=4))

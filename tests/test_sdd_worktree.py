@@ -679,6 +679,7 @@ class RemoveTests(unittest.TestCase):
             self.assertTrue(os.path.exists(str(r.wt) + suffix), suffix)
         self.assertEqual((r.wt / "node_modules/p").is_symlink(), links)
 
+    @marks.slow
     def test_untransported_copies_kept(self):
         """Requirements Untransported copies kept, Kept copy failure and Kept list without settings: one row each."""
         def changed(r, kept):

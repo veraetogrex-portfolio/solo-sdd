@@ -165,6 +165,7 @@ class Doctor(Temp):
         self.assertEqual(cli(["install", "--agents", "codex"], self.home, REPO, self.bin)[0], 0)
         self.assertEqual(re.findall(r"(?m)^\w+ agent (\w+)", self.doctor()), ["codex", "other"])
 
+    @marks.slow
     def test_project_agents_not_installed(self):
         self.assertEqual(cli(["install", "--agents", "claude"], self.home, REPO, self.bin)[0], 0)
         project = os.path.join(self.tmp, "project")
@@ -302,6 +303,7 @@ class VendorFilesPerSkill(Temp):
         for name in ("core.md", "contrast-check.py", "references/WCAG.md"):
             self.assertTrue(os.path.isfile(os.path.join(folder, name)), name)
 
+    @marks.slow
     def test_an_unknown_skill(self):
         with open(os.path.join(REPO, "targets.json")) as f:
             targets = json.load(f)
@@ -410,6 +412,7 @@ class CodexHookLayout(Temp):
         with open(self.json) as f:
             return json.load(f)["hooks"]
 
+    @marks.slow
     def test_a_clean_codex_home(self):
         code, out = self.install("--agents", "claude,codex", "--hooks")
         self.assertEqual(code, 0, out)

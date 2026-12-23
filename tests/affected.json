@@ -212,16 +212,26 @@
   "tests/affected.json": [
    "tests/test_runner.py"
   ],
+  "tests/cpu_clock.py": [
+   "tests/test_runner.py",
+   "tests/test_work_hooks.py"
+  ],
   "tests/eval/": [
    "tests/test_sdd_eval.py"
+  ],
+  "tests/fixtures/codex-rollout.jsonl": [
+   "tests/test_work_hooks.py"
   ],
   "tests/marks.py": [
    "tests/test_cli.py",
    "tests/test_demo.py",
    "tests/test_import_openspec.py",
    "tests/test_init.py",
+   "tests/test_integration_points.py",
    "tests/test_integration_rules.py",
    "tests/test_integration_run.py",
+   "tests/test_integration_skills.py",
+   "tests/test_integrations.py",
    "tests/test_npm_package.py",
    "tests/test_owner_shell_stand.py",
    "tests/test_pre_push_guard.py",
@@ -235,8 +245,12 @@
    "tests/test_sdd_eval.py",
    "tests/test_sdd_pr.py",
    "tests/test_sdd_worktree.py",
+   "tests/test_settings.py",
+   "tests/test_settings_ui.py",
    "tests/test_setup_detect.py",
    "tests/test_shared_repo.py",
+   "tests/test_skill_ablation.py",
+   "tests/test_skill_commands.py",
    "tests/test_sync.py",
    "tests/test_work_hooks.py"
   ],
@@ -252,9 +266,6 @@
    "tests/test_sdd_pr.py",
    "tests/test_sdd_worktree.py",
    "tests/test_shared_repo.py"
-  ],
-  "tests/fixtures/codex-rollout.jsonl": [
-   "tests/test_work_hooks.py"
   ],
   "tests/skill_text.py": [
    "tests/test_integrations.py",

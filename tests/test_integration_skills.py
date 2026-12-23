@@ -16,6 +16,7 @@ from hypothesis import given, settings as hsettings, strategies as st
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
 from solo_sdd import layout  # noqa: E402
+import marks
 
 AGENTS = ["claude", "codex", "other"]
 ROOTS = (".claude/skills", ".codex/skills", ".agents/skills")
@@ -311,6 +312,7 @@ class IntegrationSkillsRemovedWithTheirSource(Base):
                              st.sampled_from(["i1", "i2", "i3"]), st.sampled_from(["s1", "s2", "ship"]),
                              st.sampled_from(ROOTS)), max_size=14)
 
+    @marks.slow
     @hsettings(max_examples=150, deadline=None)
     @given(OPS)
     def test_integration_skills_removed_with_their_source_property(self, ops):

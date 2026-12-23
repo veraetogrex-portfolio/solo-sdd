@@ -211,6 +211,7 @@ class ExampleBudgets(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return int(r.stdout.split()[-1])
 
+    @marks.slow
     def test_a_round_and_a_direct_run(self):
         self.assertEqual(self.counts("slow"), 20)
         self.assertEqual(self.counts("release"), 120)

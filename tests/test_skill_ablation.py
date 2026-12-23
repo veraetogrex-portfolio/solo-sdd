@@ -13,6 +13,7 @@ import unicodedata
 import unittest
 
 from hypothesis import given, settings, strategies as st
+import marks
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 STAND = REPO / "tests/stands/skill-ablation.py"
@@ -144,6 +145,7 @@ class Prepare(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in run.glob("*.prompt.md")),
                          ["t1-full.prompt.md", "t1-none.prompt.md", "t2-full.prompt.md", "t2-none.prompt.md"])
 
+    @marks.slow
     @settings(max_examples=40, deadline=None)
     @given(st.integers(1, 4), st.integers(0, 15), st.booleans())
     def test_ablation_runner_budget_property(self, n, budget, method):
@@ -448,6 +450,7 @@ class TaskSets(unittest.TestCase):
                 marks[p.rsplit("fixture/", 1)[1]] = r.returncode == 0
             self.assertEqual(marks, {".env": True, "logs/.env.prod.log": True, ".DS_Store": True, "logs/a.log": False})
 
+    @marks.slow
     @settings(max_examples=20, deadline=None)
     @given(st.lists(st.tuples(st.lists(st.sampled_from(["a", "b c", "ä", "ä", "d"]), min_size=1, max_size=3),
                               st.booleans()), min_size=1, max_size=6, unique_by=lambda f: "/".join(f[0])))

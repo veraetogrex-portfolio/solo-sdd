@@ -54,6 +54,7 @@ class EntryPoint(unittest.TestCase):
         code, out, _ = run([sys.executable, "-m", "solo_sdd", "--version"], self.home)
         self.assertEqual((code, out.strip()), (0, __version__))
 
+    @marks.slow
     def test_no_command_and_unknown(self):
         for args in ([], ["bogus"], ["--bogus"], ["status", "--bogus"], ["sync"], ["sync", "push"]):
             code, out, err = run([sys.executable, "-m", "solo_sdd", *args], self.home)
@@ -61,6 +62,7 @@ class EntryPoint(unittest.TestCase):
             self.assertIn("solo-sdd commands", out)
             self.assertEqual(bool(args), "wrong command or arguments: " + " ".join(args) in err, (args, err))
 
+    @marks.slow
     def test_help(self):
         for args in (["--help"], ["-h"], ["help"], ["validate", "--help"], ["install", "-h"]):
             code, out, err = run([sys.executable, "-m", "solo_sdd", *args], self.home)
@@ -217,6 +219,7 @@ class Install(unittest.TestCase):
             json.dump(state, f)
         return path
 
+    @marks.slow
     def test_old_schema_copies(self):
         self.assertEqual(self.install()[0], 0)
         script = "~/.local/bin/openspec-after-update.py"
@@ -312,6 +315,7 @@ class Agents(unittest.TestCase):
         self.assertNotIn("~/.claude", out)
         self.assertIn("~/.codex/skills/spec-next/SKILL.md", out)
 
+    @marks.slow
     def test_state_from_an_earlier_version(self):
         self.assertEqual(self.cli("install", "--agents", "claude,codex")[0], 0)
         state = self.state()
@@ -363,6 +367,7 @@ class Agents(unittest.TestCase):
         self.assertIn("~/.claude/skills/ship/SKILL.md", self.state())
         self.assertNotIn("~/.claude/skills/spec-next/SKILL.md", self.state())
 
+    @marks.slow
     def test_narrowing_with_connected_hooks(self):
         self.assertEqual(self.cli("install", "--agents", "claude,codex", "--hooks")[0], 0)
         before = self.tree()
@@ -373,6 +378,7 @@ class Agents(unittest.TestCase):
         self.assertEqual(self.cli("uninstall")[0], 0)
         self.assertEqual(self.cli("install", "--agents", "codex")[0], 0)
 
+    @marks.slow
     def test_kept_copy_can_be_pulled(self):
         repo = os.path.join(self.tmp, "repo")
         copy_repo(repo)
@@ -479,6 +485,7 @@ class ManagedBlock(unittest.TestCase):
         self.assertEqual(self.get(), rules_block.block(self.body).encode())
         self.assertEqual(self.backups(), [old.encode()])
 
+    @marks.slow
     def test_edit_inside_block_is_drift_and_pull_takes_body(self):
         self.assertEqual(self.sync("push")[0], 0)
         edited = self.get().decode().replace(self.body.splitlines()[0], "EDIT IN PLACE", 1)
@@ -526,6 +533,7 @@ class ManagedBlock(unittest.TestCase):
         self.put(text.encode())
         return text.encode()
 
+    @marks.slow
     def test_erased_marks_are_never_written_or_pulled(self):
         mine = self.erased()
         self.assertEqual(self.kind(), "drift")
@@ -1660,6 +1668,7 @@ class Doctor(unittest.TestCase):
     def test_python_hooks_ok(self):
         self.assertRegex(self.go("doctor")[1], r"(?m)^ok python-hooks: ")
 
+    @marks.slow
     def test_drift(self):
         self.installed()
         self.go("install")
@@ -1670,6 +1679,7 @@ class Doctor(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertRegex(out, r"(?m)^fail layout: .*drift 1")
 
+    @marks.slow
     def test_hooks_removed(self):
         self.installed()
         self.assertEqual(self.go("install", "--hooks")[0], 0)
@@ -1725,6 +1735,7 @@ class Doctor(unittest.TestCase):
         import datetime
         return (datetime.datetime.now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
 
+    @marks.slow
     def test_doctor_hook_errors_a_broken_policy(self):
         self.installed()
         self.assertEqual(self.go("install", "--hooks")[0], 0)
@@ -1758,6 +1769,7 @@ class Doctor(unittest.TestCase):
         self.assertIn("ok hook errors: none", self.go("doctor")[1].splitlines())
 
 
+    @marks.slow
     def test_project_rules(self):
         # Requirement: Stale project rules named (rules-scope)
         from solo_sdd import init
