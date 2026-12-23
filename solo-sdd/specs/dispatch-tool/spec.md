@@ -25,7 +25,7 @@ The script `sdd-dispatch.py` does the mechanical steps for the dispatcher: accep
 - **THEN** the block is not parsed: code 2, the summary line names the reason, no commands run
 
 ### Requirement: Status comparison
-In `accept` the `VALIDATE` field SHALL match on exit code 0, and the `LIVE` field on code 0 if the text after ` -> `, trimmed, is contained in the command output (stdout and stderr together), both with every run of whitespace collapsed to one space. For every mismatch the script prints a line: the field, the command, stated, got, with the last three output lines as printed.
+In `accept` the `VALIDATE` field SHALL match on exit code 0, and the `LIVE` field on code 0 if the text after ` -> `, trimmed, is contained in the command output (stdout and stderr together), both with every run of whitespace collapsed to one space. For every mismatch the script prints a line: the field, the command, stated, got, with the last three output lines as printed, after one line `… earlier lines cut` when the output had more lines.
 
 #### Scenario: An exit code under a pipe
 - **WHEN** the `LIVE` command ends with code 1 and prints the expected text
@@ -38,6 +38,18 @@ In `accept` the `VALIDATE` field SHALL match on exit code 0, and the `LIVE` fiel
 #### Scenario: Extra spaces in the output
 - **WHEN** the `LIVE` command ends with code 0 and prints `Tests  19 passed` with two spaces, and the stated text is `Tests 19 passed`
 - **THEN** the field matches
+
+#### Scenario: A long failure output
+- **WHEN** the `VALIDATE` command prints the numbers 1 to 500 and ends with code 1
+- **THEN** after the mismatch line come `… earlier lines cut`, `498`, `499` and `500`, and no `497`
+
+#### Scenario: One line over the limit
+- **WHEN** the `VALIDATE` command prints four lines `a` to `d` and ends with code 1
+- **THEN** after the mismatch line come `… earlier lines cut`, `b`, `c` and `d`
+
+#### Scenario: A short failure output
+- **WHEN** the `VALIDATE` command prints three lines and ends with code 1
+- **THEN** the three lines follow the mismatch line and no `… earlier lines cut` line is printed
 
 ### Requirement: Local land command
 `sdd-dispatch.py land-local <MAIN> <WORKTREE> <id> [--check <command>]...` SHALL stop at the first failure: before the merge, edited tracked files of `MAIN` give code 2, a branch writing a file `MAIN` has untracked code 6; the merge by `delivery.local-merge`, a conflict: abort, code 6; `sdd-worktree.py transport`, code 3: `reset --keep` to the pre-merge commit, code 6. Codes 2 and 6 name the files; `sdd-worktree.py` output is printed as is.
