@@ -454,9 +454,19 @@ class SkillCommandsTest(unittest.TestCase):
                       "those under `applies to: all` to every diff file",
                       "The report names every `skipped:` line of the output",
                       "2 with the usage text of an older `solo-sdd`",
+                      "the reviewer's task holds the text of `REVIEW.md` from the project root, if there is one",
+                      "without its `## Unconfirmed` section, which ends at the next heading of level one or two",
                       "read as committed at the base the diff is taken from (`git show <base>:REVIEW.md`), never from "
-                      "the working copy, and the report holds `review rules: failed (exit <code>)`"):
+                      "the working copy. The task holds that text with the section cut out, never the `git show` command.",
+                      "The report holds the line `review rules: failed (exit <code>)` as written"):
             self.assertIn(words, text)
+        skill = " ".join(skill_text.read(REPO / "skills/spec-next/SKILL.md").split())
+        report = skill.split("## Report", 1)[1]
+        self.assertIn("review rules: failed (exit <code>)", report)
+        self.assertIn("copied as written", report)
+        dispatcher = skill.split("## Under the dispatcher", 1)[1].split("## Decisions", 1)[0]
+        self.assertIn("and a `review rules: failed (exit <code>)` line go into the findings line of the `REVIEW` field",
+                      dispatcher)
 
     def test_project_rules_through_config(self):
         """Requirements: Project rules in config, Project lines as the old source, Lesson from a correction or a fix:

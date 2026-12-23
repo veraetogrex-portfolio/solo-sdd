@@ -42,7 +42,7 @@ try:
     except OSError as e:
         laid = str(e)
     check("the laid-out step 7a calls solo-sdd review-rules and falls back to the root file at the base",
-          "the output of `solo-sdd review-rules`" in laid and "`git show <base>:REVIEW.md`" in laid
+          "the output of `solo-sdd review-rules`" in laid and "`git show <base>:REVIEW.md`" in laid and "never the `git show` command" in laid
           and "`review rules: failed (exit <code>)`" in laid, laid[:300])
 
     write(bin_dir, "solo-sdd", '#!/bin/sh\nPYTHONPATH="%s" exec "%s" -m solo_sdd "$@"\n' % (REPO, sys.executable))
