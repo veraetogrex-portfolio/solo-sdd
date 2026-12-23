@@ -23,7 +23,12 @@ None: the runs are the proof of this fix. Without the main session after the mer
 
 ## Result
 
-<!-- Filled during apply: date, what was run, what was observed. -->
+2026-12-23, branch `change/fix-steps-request-with-data` from main f72b18cb, `/usr/bin/python3`.
+
+- Task 1.1: with the three phrases in `PHRASES` (the parenthesis phrase replaced by its new wording) and the old rules, `python3 tests/stands/action-first.py selftest` → `63 of 66 checks passed`, the three new checks `FAIL`; `grep -cF 'unused, stale or wrong' global/AGENTS.md` → `0`.
+- Task 1.2: after the edit of `global/AGENTS.md:19` → `66 of 66 checks passed`; `grep -cF 'a lookup or data pull included' global/AGENTS.md` → `2`; `tests/test_repo_language.py` → `OK`.
+- Task 1.3: `tests/run.py --jobs 5 --affected global/AGENTS.md tests/stands/action-first.py` → `files: 14, failed: 0`; `tests/run.py --jobs 5 --tier slow` after the last edit → `files: 44, failed: 0, seconds: 308.9`; lint prints nothing.
+- Independent acceptance: 1 `Review:` round, `Important: 0`; Nit 1 (the rows rule sat inside the clause of the actions, the pattern of the cause) and Nit 2 ("rows of one kind" read as the kind of item) fixed: the rows rule is a sentence of its own, "rows with the same problem in one action".
 
 ## Not Verified
 

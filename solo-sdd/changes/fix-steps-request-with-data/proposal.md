@@ -20,7 +20,7 @@ The owner decided the expected answer on 2026-12-23 (Source): such rows always g
 ## What Changes
 
 - `global/AGENTS.md:19`: the step-request order becomes the rule's first sentence of its own: for a data pull or lookup that is a request of steps without a goal, the answer opens with the `Goal:` and `Check:` lines and the actions or the `No action follows:` line right after them, also for a lookup with nothing to fix, and the 5-line windows count the lines after them; the parenthesis goes.
-- The same rule: rows the data shows unused, stale or wrong (no users, no update in a year, an impossible value) give one to three actions, rows of one kind in one action; `No action follows:` for checked rows holds only when no row is such.
+- The same rule: rows the data shows unused, stale or wrong (no users, no update in a year, an impossible value) give one to three actions, rows with the same problem in one action; `No action follows:` for checked rows holds only when no row is such.
 - `tests/stands/action-first.py`: one selftest phrase per edit, each absent from today's rules, and the phrase of the removed parenthesis replaced by its new wording.
 
 ## Capabilities
