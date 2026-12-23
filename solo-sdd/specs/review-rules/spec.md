@@ -1,8 +1,9 @@
-## Purpose
+# review-rules Specification
 
+## Purpose
 The `solo-sdd review-rules` command: which `REVIEW.md` files apply to the diff of a change and from which ref they are read, so that a project keeps review rules per folder and a change cannot write the rules of its own review.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Review rules by folder
 `solo-sdd review-rules` SHALL print the root `REVIEW.md` (the git top level) and that of every folder above each file the diff from `base_ref` changes (no rename detection, untracked included), each at `base_ref`, without its `## Unconfirmed` section, under `=== <path> (applies to: <folder>/)` (`all` for the root): the root first, then by path. Unless refused below, it SHALL exit 0, and with none of these files print `review rules: none`.
