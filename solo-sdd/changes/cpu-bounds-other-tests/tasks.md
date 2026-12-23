@@ -1,0 +1,10 @@
+## 1. Implementation
+
+- [ ] 1.1 Move the two long-line bounds of `tests/test_process_guard.py`, the `stand.prepare` bound of `test_accepted_folders_and_fences` in `tests/test_owner_shell_stand.py` and the bounds of `test_hostile_bodies` and `test_hostile_reviews` in `tests/test_sdd_pr.py` to `cpu()`, keeping every assertion and number; proof: `grep -n "cpu() - start" tests/test_process_guard.py tests/test_owner_shell_stand.py tests/test_sdd_pr.py` prints exactly those five `assertLess` lines (2, 1, 2), `grep -c monotonic tests/test_process_guard.py` prints 0, and `/usr/bin/python3 tests/run.py --jobs 5` on the three files passes; `tests/affected.json` lists the three files under `tests/cpu_clock.py`, and `/usr/bin/python3 tests/run.py --jobs 5 --affected tests/cpu_clock.py` runs them while `tests/test_runner.py` passes
+- [ ] 1.2 Leave the timeout and kill bounds on `time.monotonic()` and say why in the import comment of the two files that read both clocks; proof: `grep -c "time.monotonic()"` prints 2 for `tests/test_owner_shell_stand.py` (`test_background_job_killed_when_the_shell_ends`), 2 for `tests/test_sdd_pr.py` (`test_no_checks_waits_stuck_limit`) and 8 for `tests/test_integration_run.py`, unchanged
+- [ ] 1.3 Prove the bound still catches super-linear work: in a temporary worktree (`git worktree add --detach "${TMPDIR:-/tmp}/wt-cpu-mutant" HEAD`, its base hash in `Result`) into which the edited `tests/test_process_guard.py` is copied, `forbidden` of `global/process-guard.py` rescans the rest of the line three times per character (`normalized.count(c, i)` for three absent characters, a few CPU seconds on the 100 KB line), and `test_shell_forms_the_text_cut_cannot_read_a_long_line` fails on its 1 s `cpu()` bound; the worktree is removed after; proof: the failing assert line and its CPU seconds in `Result`
+
+## 2. Acceptance
+
+- [ ] 2.1 Run the Live Scenario (or its Fallback) from verification.md and record the Result, Not Verified and Decisions Without Owner sections
+- [ ] 2.2 Run `solo-sdd validate cpu-bounds-other-tests` and archive the change with `solo-sdd archive cpu-bounds-other-tests --yes`
