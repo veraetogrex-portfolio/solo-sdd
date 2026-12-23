@@ -1066,18 +1066,23 @@ class Hooks(unittest.TestCase):
             self.assertNotIn("_hooks", self.state())
 
     def test_script_matches_install_hooks(self):
-        other = os.path.join(self.tmp, "other")
-        os.makedirs(os.path.join(other, ".claude"))
         raw = json.dumps(MINE, indent=4)
-        self.put(raw)
-        self.put(raw, os.path.join(other, ".claude", "settings.json"))
-        inproc(self.home, "install", "--hooks")
-        code, out, err = run(["/usr/bin/python3", os.path.join(REPO, "global", "work_hooks_settings.py")], other)
-        self.assertEqual(code, 0, err)
-        self.assertIn("ok: hooks connected", out)
-        self.assertEqual(self.get(), self.get(os.path.join(other, ".claude", "settings.json")))
-        with open(os.path.join(other, ".local/share/solo-sdd/state.json")) as f:
-            self.assertEqual(len(json.load(f)["_hooks"]), 1)
+        # both sides read the same claude: an unknown version, and one that takes the skill shell entry
+        for path, skill in ((AGENTS_BIN, False), (claude_bin(self.tmp, 'echo "2.1.332 (Claude Code)"'), True)):
+            with self.subTest(skill=skill):
+                home, other = (tempfile.mkdtemp(dir=self.tmp) for _ in range(2))
+                mine, theirs = (os.path.join(h, ".claude", "settings.json") for h in (home, other))
+                for p in (mine, theirs):
+                    os.makedirs(os.path.dirname(p))
+                    self.put(raw, p)
+                inproc(home, "install", "--hooks", path=path)
+                code, out, err = run(["/usr/bin/python3", os.path.join(REPO, "global", "work_hooks_settings.py")], other, path=path)
+                self.assertEqual(code, 0, err)
+                self.assertIn("ok: hooks connected", out)
+                self.assertEqual(self.get(mine), self.get(theirs))
+                self.assertEqual("PreSkillShellCommand" in json.loads(self.get(theirs))["hooks"], skill)
+                with open(os.path.join(other, ".local/share/solo-sdd/state.json")) as f:
+                    self.assertEqual(len(json.load(f)["_hooks"]), 1)
 
     def test_uninstall_returns_as_it_was(self):
         rules = os.path.join(self.home, ".claude", "CLAUDE.md")
