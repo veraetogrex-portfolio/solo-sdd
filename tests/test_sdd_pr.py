@@ -13,6 +13,7 @@ import time
 import unittest
 import marks
 import shared_repo
+from cpu_clock import cpu  # the work bounds read CPU time, which load does not grow; the waits read wall time
 from unittest import mock
 
 from hypothesis import example, given, settings, strategies as st
@@ -1691,10 +1692,10 @@ class PathChecklists(Base):
         self.assertEqual(sp.sections("## Checklist: a\n- [ ] x\n## Checklist: a\n- [ ] y\n"), {"a": 2})
         self.assertEqual(sp.sections("## Checklist: a\n- [ ] x\n### Notes\n- [ ] not an item of a\n"), {"a": 1})
         self.assertEqual(sp.sections("- [ ] before\n#hashtag line\n## Checklist: a\n#not-a-heading\n- [ ] x\n"), {"a": 1})
-        start = time.monotonic()
+        start = cpu()
         self.assertEqual(sp.sections("## Checklist: big\n" + "- [ ] " + "a " * 20000 + "\n" + "- [ ] x\n" * 10000),
                          {"big": 10001})
-        self.assertLess(time.monotonic() - start, 2)
+        self.assertLess(cpu() - start, 2)
 
 
 def first_section_only(body):
@@ -1793,13 +1794,13 @@ class ChecklistApproval(Base):
             self.assertTrue(r.stdout.startswith("PR #7 checklist money-safety: no approval on abc123 (reviews not read: "),
                             (raw, r.stdout))
             self.no_merge(e)
-        start = time.monotonic()
+        start = cpu()
         many = "".join(json.dumps(review(login="p%d" % i, state="COMMENTED")) + "\n" for i in range(10000))
         e, r = self.merge(raw=many)
         self.assertEqual((r.returncode, r.stdout.strip()), (8, "PR #7 checklist money-safety: no approval on abc123"))
         e, r = self.merge(raw=many + rows + "\n")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertLess(time.monotonic() - start, 20)
+        self.assertLess(cpu() - start, 20)
 
     @marks.slow
     def test_null_login_or_commit(self):  # GitHub data: a deleted account (user null), a commit gone after a force-push

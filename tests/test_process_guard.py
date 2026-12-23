@@ -5,9 +5,9 @@ import pathlib
 import re
 import subprocess
 import sys
-import time
 import unittest
 
+from cpu_clock import cpu  # the work bounds read CPU time: other processes' load does not grow it
 from hypothesis import given, settings, strategies as st
 
 GUARD = pathlib.Path(__file__).resolve().parents[1] / "global/process-guard.py"
@@ -283,9 +283,9 @@ class ProcessGuardTests(unittest.TestCase):
 
     def test_shell_forms_the_text_cut_cannot_read_a_long_line(self):
         line = "${X" * 33334 + '; git commit -m "graceful shutdown"'
-        start = time.monotonic()
+        start = cpu()
         self.assertTrue(pg.forbidden(line))
-        self.assertLess(time.monotonic() - start, 1)
+        self.assertLess(cpu() - start, 1)
 
     @settings(max_examples=300, deadline=None)
     @given(st.text(PLAIN_EXPANSION, max_size=12), st.sampled_from(["", ":-", "-", "#", "##", "%", "%%", "/", "//", ":="]),
@@ -307,9 +307,9 @@ class ProcessGuardTests(unittest.TestCase):
 
     def test_shell_forms_the_text_cut_cannot_read_a_long_line_of_zsh_substitutions(self):
         line = "=(" * 50000 + '; git commit -m "graceful shutdown"'
-        start = time.monotonic()
+        start = cpu()
         self.assertTrue(pg.forbidden(line))
-        self.assertLess(time.monotonic() - start, 1)
+        self.assertLess(cpu() - start, 1)
 
     @settings(max_examples=300, deadline=None)
     @given(st.sampled_from(NAMES), st.sampled_from(ZSH_FORMS), st.one_of(st.just(0), st.just(-1), st.integers(0, 80)))
