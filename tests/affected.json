@@ -240,6 +240,7 @@
    "tests/test_owner_shell_stand.py",
    "tests/test_pre_push_guard.py",
    "tests/test_process_format.py",
+   "tests/test_providers.py",
    "tests/test_public_tree.py",
    "tests/test_publish_first.py",
    "tests/test_release.py",

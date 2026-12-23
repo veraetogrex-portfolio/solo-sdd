@@ -57,6 +57,10 @@ The runner SHALL keep the failed files in the git-ignored state file `tests/.las
 - **WHEN** a key of `tests/affected.json` is no existing path, or a value is no existing test file
 - **THEN** `tests/test_runner.py` fails naming the key or the value
 
+#### Scenario: A helper importer missing from the map
+- **WHEN** a `tests/test_*.py` file imports another module that is a file directly in `tests/` (a `tests/<name>.py`, a helper or another test file) by an `import` or `from … import` statement in its module body, in any form (`import marks  # noqa`, `import a, marks`, `from cpu_clock import cpu`), and the module's file key in `tests/affected.json` does not name that file or is missing
+- **THEN** `tests/test_runner.py` fails naming the module's file key and the file, for every such module the test files import and not only `tests/marks.py`
+
 ### Requirement: Test imports found before the run
 `python3 tests/run.py` SHALL read the `import` and `from … import` statements directly in the module body of every selected test file and look up the first part of each module name with its own interpreter, with `tests/` and the repository root on the path. A missing one SHALL end the run with code 2, before any file runs, and one line per module: the module, the files that import it, `sys.executable` and the install command.
 

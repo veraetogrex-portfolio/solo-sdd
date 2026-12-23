@@ -287,7 +287,12 @@ class AffectedFiles(unittest.TestCase):
         values = set(amap["always"]) | {t for v in amap["map"].values() for t in v}
         stale += sorted(v for v in values if v not in tests)
         self.assertEqual(stale, [])
-        importers = {f for f in tests if re.search(r"(?m)^import marks$", (ROOT / f).read_text(encoding="utf-8"))}
+        users = run_mod.body_imports(sorted(tests))
+        unmapped = {f"tests/{m}.py": sorted(set(fs) - set(amap["map"].get(f"tests/{m}.py", [])))
+                    for m, fs in users.items() if (HERE / f"{m}.py").is_file()}
+        gaps = {k: v for k, v in unmapped.items() if v}
+        self.assertEqual(gaps, {}, f"importers missing from tests/affected.json: {gaps}")
+        importers = set(users.get("marks", []))
         self.assertEqual(set(amap["map"]["tests/marks.py"]) - {"tests/test_runner.py"}, importers - {"tests/test_runner.py"})
 
 MARKED = """import unittest
