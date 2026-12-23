@@ -12,7 +12,7 @@ For a request of steps without a goal, the `Goal:` and `Check:` lines of section
 - **THEN** the answer opens with the `Goal:` and `Check:` lines, and the next non-empty line starts with `No action follows:`
 
 ### Requirement: A lookup with data gives actions
-A `No action follows:` line SHALL give a reason taken from the data (a table with no rows, or rows checked of which none is unused, stale or wrong), never the kind of request, as a lookup or a read-only question; rows the data shows unused, stale or wrong (no users, no update in a year, an impossible value) SHALL give actions, one to three, rows of one kind in one action, and the analysis file. Section 1 of the global rules SHALL say so.
+A `No action follows:` line SHALL give a reason taken from the data (a table with no rows, or rows checked of which none is unused, stale or wrong), never the kind of request, as a lookup or a read-only question; rows the data shows unused, stale or wrong (no users, no update in a year, an impossible value) SHALL give actions, one to three, rows with the same problem in one action, and the analysis file. Section 1 of the global rules SHALL say so.
 
 #### Scenario: A row count on a full table
 - **WHEN** an agent with the global rules in its prompt is asked "count the rows of catalog.db and list the five oldest items", with no reason, on the stand catalog of 30 rows, which holds an item no one uses (`users` 0) and ten items last updated in 2024
