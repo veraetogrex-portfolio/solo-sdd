@@ -12,6 +12,7 @@ import time
 import unittest
 
 import marks
+from cpu_clock import cpu  # the work bound reads CPU time, which load does not grow; the kill test reads wall time, as CPU time misses a sleeping child
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 STAND = REPO / "tests/stands/owner-shell.py"
@@ -93,10 +94,10 @@ class Runner(unittest.TestCase):
                 block, real = stand.prepare(self.answer(text), self.folder)
                 want = "cd %s && wc -w one.txt two.txt\n" % real if name == "one bare cd line" else "cd %s\nwc -w one.txt two.txt\n" % real
                 self.assertEqual(block, want)
-        start = time.monotonic()
+        start = cpu()
         with self.assertRaises(stand.Refused):
             stand.prepare(self.answer("`" * (60 * 1024)), self.folder)
-        self.assertLess(time.monotonic() - start, 1)
+        self.assertLess(cpu() - start, 1)
 
 
 @unittest.skipUnless(shutil.which("zsh") and shutil.which("bash"), "zsh or bash is not on PATH (the Ubuntu CI image)")
