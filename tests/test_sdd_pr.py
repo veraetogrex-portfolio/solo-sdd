@@ -1985,7 +1985,8 @@ class CiWaitSettings(Base):
 
 
 class MergeGateSettings(Base):
-    """Requirement: Merge gate settings, PR merge, Required checks in CI wait and Code scanning in CI wait."""
+    """Requirement: Merge gate settings, PR merge, Required checks in CI wait, Rulesets not in the plan and Code scanning
+    in CI wait."""
 
     def wait(self, e, *extra):
         return e.run("wait", URL, "--interval", "0.05", *extra)
@@ -2040,7 +2041,11 @@ class MergeGateSettings(Base):
         e = self.env(rulesfail_txt=PLAN_403, branch_json={"protection": {"required_status_checks": {"contexts": [TITLE]}}})
         put_config(e, "delivery.require-ci: off\ndelivery.ci-no-checks: 1\n")
         r = self.wait(e, "--timeout", "5", "--stuck", "0.2")
-        self.assertEqual((r.returncode, r.stdout.splitlines()), (4, [INFRA_LINE, STUCK_LINE]), r.stderr)
+        self.assertEqual((r.returncode, r.stdout.splitlines(), WARNING in r.stderr), (4, [INFRA_LINE, STUCK_LINE], False))
+        e = self.env(rulesfail_txt=PLAN_403, branchfail_txt="1")  # a failed classic read still leaves the rules unread
+        put_config(e, "delivery.require-ci: off\ndelivery.ci-no-checks: 1\n")
+        r = self.wait(e)
+        self.assertEqual((r.returncode, r.stdout.splitlines(), WARNING in r.stderr), (4, [INFRA_LINE, "no checks"], True))
 
     def test_scanning_off_sends_no_request(self):
         e = self.env(checks_json=[[DONE]], alerts_json=[alert(28)])

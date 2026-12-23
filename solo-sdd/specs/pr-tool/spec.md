@@ -80,7 +80,7 @@ The script `sdd-pr.py` runs a change's PR for the dispatcher: opens it, waits fo
 - **THEN** the result is `green` without a warning
 
 #### Scenario: The rules cannot be read
-- **WHEN** the branch rules request returned an error, and all PR checks passed
+- **WHEN** the branch rules request returned an error other than the plan 403 of Rulesets not in the plan, and all PR checks passed
 - **THEN** the result is `green` and a warning line that the required checks were not checked
 
 #### Scenario: The threshold of a check that did not start
@@ -392,3 +392,14 @@ Before `sdd-pr.py ship` merges `origin/<main>` into WORKTREE, it SHALL compare t
 #### Scenario: Kept, then remove failed
 - **WHEN** the worktree is locked (`git worktree lock --reason locked`), so `remove` prints `kept: /r/.git/sdd-kept/wt-a-0123456789ab: notes.md` and ends with code 1
 - **THEN** the `land` stdout has the `kept:` line as is, stderr has `merged, not finished: remove: error: git worktree remove: fatal: cannot remove a locked working tree, lock reason: locked`, code 7
+
+### Requirement: Rulesets not in the plan
+`sdd-pr.py` SHALL count a branch rules request (`rules/branches/<branch>`) refused with HTTP 403 and the message "Upgrade to GitHub Pro or make this repository public" as a branch without rulesets, and SHALL still read the classic protection of `branches/<branch>`; any other failure of either request SHALL leave the rules unread, as in Required checks in CI wait.
+
+#### Scenario: Rulesets not in the plan
+- **WHEN** the repository is private on GitHub Free, the rules request answers HTTP 403 "Upgrade to GitHub Pro or make this repository public to enable this feature.", the branch description shows no required check, `delivery.require-ci` is `off`, and the PR has no checks
+- **THEN** `wait` prints `CI: none` without a warning, code 0, and `merge` sends the merge request
+
+#### Scenario: Another 403 of the rules request
+- **WHEN** the rules request answers HTTP 403 with another message (`Forbidden`, `Resource not accessible by integration`), `delivery.require-ci` is `off`, and the PR has no checks
+- **THEN** the rules stay unread: `wait` prints the warning and `CI: infra` with "no checks", code 4, and `merge` sends no merge request
