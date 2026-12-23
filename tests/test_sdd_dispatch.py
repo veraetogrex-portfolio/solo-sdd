@@ -12,9 +12,10 @@ import marks
 import shared_repo
 import skill_text
 
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "global/sdd_dispatch.py"
+CUT = "… earlier lines cut"
 WORKTREE = SCRIPT.parent / "sdd_worktree.py"
 
 
@@ -90,13 +91,27 @@ class AcceptTest(Base):
         for l in ("line3", "line4", "line5"):
             self.assertIn(l, r.stdout)
         self.assertNotIn("line2", r.stdout)
+        out = r.stdout.splitlines()
+        self.assertEqual(out[out.index("    line3") - 1], "    " + CUT)
 
-    def test_long_output_only_three_lines(self):
+    def test_status_comparison_long_output_cut_marker(self):
+        """Requirement Status comparison: a cut mismatch output starts with the marker, a whole one has none."""
         r = dispatch(SCRIPT, "accept", self.block(validate="seq 1 500; exit 1"))
         self.assertEqual(r.returncode, 1)
         self.assertIn("500", r.stdout)
         self.assertIn("498", r.stdout)
         self.assertNotIn("497", r.stdout)
+        out = r.stdout.splitlines()
+        self.assertEqual(out[out.index("    498") - 1], "    " + CUT)
+        for text, want in (("a\\nb\\nc\\nd", ["    " + CUT, "    b", "    c", "    d"]),
+                           ("a\\nb\\nc", ["    a", "    b", "    c"])):
+            with self.subTest(text=text):
+                r = dispatch(SCRIPT, "accept", self.block(validate="printf '%s\\n'; exit 1" % text))
+                self.assertEqual(r.returncode, 1)
+                lines = r.stdout.splitlines()
+                at = next(i for i, l in enumerate(lines) if l.startswith("VALIDATE:"))
+                self.assertEqual(lines[at + 1:at + 1 + len(want)], want)
+                self.assertEqual(r.stdout.count(CUT), want.count("    " + CUT))
 
     def test_not_ready_commands_not_run(self):
         marker = os.path.join(self.tmp, "ran")
@@ -1118,6 +1133,38 @@ class OwnTreeTest(Base):
         r = dispatch(SCRIPT, "land-local", main, wt, "c", "--check", "echo check >> " + self.log, env=env)
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(self.calls(), ["check", "solo-sdd validate --all"])
+
+
+@marks.slow
+class StatusComparisonCutMarkerPropertyTest(Base):
+    """Requirement Status comparison: the marker stands exactly when the output, without its trailing newlines, has
+    more than three lines, and the kept lines are its last three."""
+    put_verification, status, block = AcceptTest.put_verification, AcceptTest.status, AcceptTest.block
+
+    @settings(max_examples=20, deadline=None)
+    @example(field="VALIDATE", lines=list("abc"))
+    @example(field="VALIDATE", lines=list("abcd"))
+    @example(field="LIVE", lines=list("abc"))
+    @example(field="LIVE", lines=list("abcd"))
+    @given(field=st.sampled_from(["VALIDATE", "LIVE"]),
+           lines=st.lists(st.text(alphabet="abcdefgh", min_size=1, max_size=4), max_size=8))
+    def test_status_comparison_cut_marker(self, field, lines):
+        printed = "printf '%s'" % "".join(l + "\\n" for l in lines)
+        if field == "VALIDATE":
+            block = self.block(validate=printed + "; exit 1")
+        else:
+            block = self.block(live=printed + " -> zzz-not-there")
+        r = dispatch(SCRIPT, "accept", block)
+        out = r.stdout.splitlines()
+        at = next(i for i, l in enumerate(out) if l.startswith(field + ":"))
+        shown = []
+        for l in out[at + 1:]:
+            if not l.startswith("    "):
+                break
+            shown.append(l[4:])
+        marked = bool(shown) and shown[0] == CUT
+        self.assertEqual(marked, len(lines) > 3, (lines, shown))
+        self.assertEqual(shown[1:] if marked else shown, lines[-3:], (lines, shown))
 
 
 if __name__ == "__main__":

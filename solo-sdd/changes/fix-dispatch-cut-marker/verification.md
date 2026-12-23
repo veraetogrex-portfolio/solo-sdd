@@ -15,11 +15,17 @@ None needed: the stand runs the laid-out script on this computer.
 
 ## Result
 
-<!-- Filled by /spec-next. -->
+2026-12-23, branch `change/fix-dispatch-cut-marker` from main c82b58a7, `/usr/bin/python3`.
+
+- Task 1.1: on the old code `test_status_comparison_long_output_cut_marker` (the long and four-line rows), `test_live_text_missing_and_tail3` (the `LIVE` marker) and `StatusComparisonCutMarkerPropertyTest.test_status_comparison_cut_marker` fail; the three-line row passes. The reviewer repeated this on a copy of HEAD.
+- Task 1.2: `cut_tail` and `CUT` in `global/sdd_dispatch.py` serve the two mismatch lines of `accept`; `tail` and the three `land-local` calls are unchanged; `python3 tests/test_sdd_dispatch.py` → `OK`.
+- Task 1.3: `python3 tests/stands/dispatch-cut-marker.py global/sdd_dispatch.py` → `long: marker yes, 498-500 yes, 497 no`, `four: marker yes, b-d yes, a no`, `short: marker no, a-c yes`, `folder removed: yes`, `3 of 3 checks passed`, exit 0; on the not yet laid-out `~/.local/bin/sdd-dispatch.py` it gives `1 of 3 checks passed`.
+- `tests/run.py --jobs 5 --affected global/sdd_dispatch.py` → `files: 15, failed: 0`; `tests/run.py --jobs 5 --tier slow` after the last edit → `files: 44, failed: 0, seconds: 321.0`; lint prints nothing.
+- Independent acceptance: 1 `Review:` round, `Important: 0`; both Nits fixed (`@example` rows for 3 and 4 lines of each field in the property, PEP 8 blank lines).
 
 ## Not Verified
 
-<!-- Filled by /spec-next. -->
+nothing
 
 ## Decisions Without Owner
 

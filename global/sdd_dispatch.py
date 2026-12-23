@@ -211,6 +211,15 @@ def tail(text, n):
     return text.rstrip("\n").splitlines()[-n:]
 
 
+CUT = "… earlier lines cut"
+
+
+def cut_tail(text, n):
+    """The last n lines, after a CUT line when the text had more (the mismatch lines of accept)."""
+    lines = text.rstrip("\n").splitlines()
+    return ([CUT] if len(lines) > n else []) + lines[-n:]
+
+
 def field(text, name):
     m = re.search(r"^[ \t]*%s:[ \t]*(.*?)[ \t\r]*$" % name, text, re.M)
     return m.group(1) if m else ""
@@ -264,7 +273,7 @@ def accept(path):
     elif code:
         bad = 1
         print("VALIDATE: %s — stated exit 0, got exit %d" % (vcmd, code))
-        for l in tail(out, 3):
+        for l in cut_tail(out, 3):
             print("    " + l)
     expect = expect.strip()
     vpath = os.path.join(wt, arch, "verification.md")
@@ -287,7 +296,7 @@ def accept(path):
         if not found:
             got.append("text missing")
         print("LIVE: %s — stated «%s», got %s" % (live_cmd, expect, ", ".join(got)))
-        for l in tail(out, 3):
+        for l in cut_tail(out, 3):
             print("    " + l)
     if not bad:
         print("status matches")
