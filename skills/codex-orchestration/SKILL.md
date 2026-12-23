@@ -158,4 +158,4 @@ Findings are hypotheses, not verdicts. Check each against an authoritative sourc
 - Never commit local permission or settings files that are git-excluded.
 - Accept by the tree, not by the report: after each unit run `git status` in your own repository and check full paths. An executor can report a flawless success from a stale copy of the repo elsewhere.
 - The orchestrator does not re-read what an executor already read. If you find yourself opening the same twenty files, the spec was too thin — fix the spec, not the context.
-- Codex tokens bill separately from Claude quota. That is an accounting fact, not a licence to run sloppy loops.
+- Codex tokens bill separately from Claude quota.

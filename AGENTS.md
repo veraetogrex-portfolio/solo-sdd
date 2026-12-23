@@ -66,7 +66,7 @@ Mode: prod. Prod here is the agent folders on this computer (`~/.claude`, `~/.co
 
 ## Working copy
 
-- Paths: `docs/waiting.md`, `docs/debug-profile.md`, `docs/rules-audit.md`, `docs/process-safety-verification.md`, `global/claude-gui.py`, `global/claude-process-safety-settings.json`, `global/claude-safe.py`, `tests/eval/sets/`, `tests/probe_claude_development.py`, `tests/probe_claude_process_safety.py`, `tests/test_claude_gui.py`, `tests/test_claude_safe.py`
+- Paths: `docs/waiting.md`, `docs/debug-profile.md`, `docs/rules-audit.md`, `docs/rules-audit-runs/`, `docs/process-safety-verification.md`, `global/claude-gui.py`, `global/claude-process-safety-settings.json`, `global/claude-safe.py`, `tests/eval/sets/`, `tests/probe_claude_development.py`, `tests/probe_claude_process_safety.py`, `tests/test_claude_gui.py`, `tests/test_claude_safe.py`
 
 ## Boundaries and invariants
 
@@ -105,7 +105,7 @@ Before "done": the `Tests` row, the lint from the table without output, `python3
 - A deployment gate is worded for the whole repository, a publication target handed to a new name is guarded in every clone, and a deploying command is never run to learn its options. ([full text](LESSONS.md#deployment-gates))
 - A cleanup removes only what the current map, its own sources or its setup's record name, in the recorded text (never what settings name now or what this version would write), keeps and names everything else, and takes a source as gone only when it is missing. ([full text](LESSONS.md#cleanup-scope))
 - Every reader and gate takes a setting and the copy it reads from one shared definition, reports a default with its source, and falls back to it only when the command or the tree is missing, never on an error or an empty answer. ([full text](LESSONS.md#setting-sources))
-- A bulk wording replacement or a rewrite of a rule keeps quoted program output verbatim and every requirement word of the old text (an order, an adjacency, a condition), and is reread line by line. ([full text](LESSONS.md#bulk-wording))
+- A bulk wording replacement or a rewrite of a rule keeps quoted program output verbatim and every requirement word of the old text (an order, an adjacency, a condition), states the action now, with no incident story, booster or value the code or a setting holds, and is reread line by line. ([full text](LESSONS.md#bulk-wording))
 - A script that moves or rewrites a branch decides from the commits themselves, never from a setting. ([full text](LESSONS.md#branch-scripts-from-commits))
 - Every edge form of an input (digits, a closed stdin, line endings, links, escaping, an over-long text, a long run or token a pattern backtracks on, a wrapper option's value, a falsy wrong type) is checked at one point every reader passes, never on one path only or behind one caller's switch. ([full text](LESSONS.md#input-edge-forms))
 - Before a test of a removed requirement is deleted, its checks for kept requirements move into a kept test. ([full text](LESSONS.md#removed-requirement-tests))

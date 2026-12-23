@@ -133,6 +133,8 @@ A bulk wording replacement in instructions keeps quoted program output verbatim 
 
 Refined 2026-12-18 (`fix-action-first-text-gaps`): a rewrite of the analysis rule of section 1 of `global/AGENTS.md` kept the new phrase "before the actions" and dropped the old "the actions right after them"; precedence alone let a heading stand between `Check:` and the actions, which the spec and the stand's grader refuse. The independent review caught it; the rule now says "right before".
 
+Refined on 2026-12-23 (rules-audit-rerun): the prompt and harness audits by the `claude-api` guides found rule text that pinned a value the code or a setting holds ("Opus orchestrators" while `agents.orchestrator-model` picks the model, `model: haiku` beside `agents.lookup-model`, the agent and skill coverage `targets.json` sets, a usage line with fewer exit codes than the code returns), an incident story in place of a rule ("171 and 184" of another project, a dated mistake), and a booster sentence that names no action. Each was rewritten to the current fact or the rule itself (B-04, B-05, B-10-B-13, B-29-B-31, H-11 of `docs/rules-audit.md`). The line until then: "A bulk wording replacement or a rewrite of a rule keeps quoted program output verbatim and every requirement word of the old text (an order, an adjacency, a condition), and is reread line by line. ([full text](LESSONS.md#bulk-wording))"
+
 ### branch-scripts-from-commits
 
 A script that moves or rewrites a branch decides from the commits themselves, never from a setting that other readers resolve from more sources than it does.

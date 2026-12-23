@@ -37,6 +37,7 @@ solo-sdd/changes/archive/
 docs/debug-profile.md
 docs/process-safety-verification.md
 docs/rules-audit.md
+docs/rules-audit-runs/
 docs/waiting.md
 global/claude-gui.py
 global/claude-process-safety-settings.json

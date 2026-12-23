@@ -13,7 +13,7 @@ import tempfile
 USAGE = """usage:
   sdd-dispatch.py accept <status file>
   sdd-dispatch.py land-local <MAIN> <WORKTREE> <id> [--check <command>]...
-  accept codes: 0 matches, 1 mismatches, 2 block not parsed
+  accept codes: 0 matches, 1 mismatches, 2 block not parsed, or status not archived (commands not run)
   land-local codes: 0 merged, 1 step failed, 2 main not clean, 3 check red with the change, 4 main red, 6 merge or transport conflict,
     8 waits for the owner (delivery.owner-only paths, .github/workflows or solo-sdd/config) or a human merge (delivery.merge-by: human)"""
 VALIDATE_CMD = "openspec validate --all --strict --no-interactive"

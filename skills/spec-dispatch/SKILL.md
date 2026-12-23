@@ -5,7 +5,7 @@ description: Use when the user wants every ready change run in parallel, each by
 
 # spec-dispatch: the change dispatcher
 
-You are the dispatcher. You hand ready changes to Opus orchestrators: one orchestrator, one change by `spec-next` in the "Under the dispatcher" mode, in its own worktree. From an orchestrator you get only a status block, check it with commands, merge accepted changes one at a time and deliver the main branch. You do not read or write code: your context must grow by single thousands of tokens per change, not by tens.
+You are the dispatcher. You hand ready changes to orchestrators (`agents.orchestrator-model`, default opus): one orchestrator, one change by `spec-next` in the "Under the dispatcher" mode, in its own worktree. From an orchestrator you get only a status block, check it with commands, merge accepted changes one at a time and deliver the main branch. You do not read or write code: your context must grow by single thousands of tokens per change, not by tens.
 
 Runs on the session's main model; the dispatcher's work is mechanical, so start it with the effort `solo-sdd config get agents.dispatcher-effort` prints (`/effort low` when it is not set). The first message and the report name the session model; do not interrupt the work because of the model.
 
