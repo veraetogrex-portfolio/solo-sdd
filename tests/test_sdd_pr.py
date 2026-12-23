@@ -111,8 +111,9 @@ elif a[:1] == ["api"]:
         sys.exit(0)
     if "/branches/" in a[1]:
         f = d + ("/rules" if "/rules/" in a[1] else "/branch")
-        if os.path.exists(f + "fail.txt"):
-            sys.stderr.write("gh: Forbidden (HTTP 403)\\n")
+        if os.path.exists(f + "fail.txt"):  # a text starting with "gh: " is the stderr of gh as it is
+            t = open(f + "fail.txt").read()
+            sys.stderr.write(t if t.startswith("gh: ") else "gh: Forbidden (HTTP 403)\\n")
             sys.exit(1)
         print(open(f + ".json").read() if os.path.exists(f + ".json") else "[]" if "/rules/" in a[1] else "{{}}")
         sys.exit(0)
@@ -1963,6 +1964,7 @@ def put_config(e, text, where="main"):
 
 INFRA_LINE = f"PR #7 {URL} CI: infra"
 NONE_LINE = f"PR #7 {URL} CI: none"
+PLAN_403 = "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n"
 
 
 class CiWaitSettings(Base):
@@ -2021,6 +2023,24 @@ class MergeGateSettings(Base):
         r = e.run("merge", URL, "squash", "abc123")
         self.assertEqual(r.returncode, 1)
         self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
+
+    def test_ci_optional_with_rulesets_not_in_the_plan(self):  # a free private repository: no rulesets, not unread
+        for text, code in ((PLAN_403, 0), ("gh: Forbidden (HTTP 403)\n", 4),
+                           ("gh: Resource not accessible by integration (HTTP 403)\n", 4),
+                           ("gh: Upgrade to GitHub Pro or make this repository public (HTTP 500)\n", 4)):
+            e = self.env(rulesfail_txt=text)
+            put_config(e, "delivery.require-ci: off\ndelivery.ci-no-checks: 1\n")
+            r = self.wait(e)
+            want = (0, [NONE_LINE], False) if code == 0 else (4, [INFRA_LINE, "no checks"], True)
+            self.assertEqual((r.returncode, r.stdout.splitlines(), WARNING in r.stderr), want, text)
+            r = e.run("merge", URL, "squash", "abc123")
+            self.assertEqual((r.returncode, len(e.calls("gh", "api", "-X", "PUT"))), (1, 0) if code else (0, 1), text)
+
+    def test_rulesets_not_in_the_plan_keeps_classic(self):  # the classic protection is still read and counts
+        e = self.env(rulesfail_txt=PLAN_403, branch_json={"protection": {"required_status_checks": {"contexts": [TITLE]}}})
+        put_config(e, "delivery.require-ci: off\ndelivery.ci-no-checks: 1\n")
+        r = self.wait(e, "--timeout", "5", "--stuck", "0.2")
+        self.assertEqual((r.returncode, r.stdout.splitlines()), (4, [INFRA_LINE, STUCK_LINE]), r.stderr)
 
     def test_scanning_off_sends_no_request(self):
         e = self.env(checks_json=[[DONE]], alerts_json=[alert(28)])

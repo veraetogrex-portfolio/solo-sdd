@@ -42,6 +42,7 @@ REVIEWS_SEC = 60
 LOG_LINES = 20
 LOG_RETRY_SEC = 5
 SCAN_OFF = re.compile(r"advanced security|code scanning", re.I)  # 403 of disabled scanning
+RULES_OFF = re.compile(r"upgrade to github \w+ or make this repository public", re.I)  # 403 of rulesets not in the plan
 SCAN_UNCHECKED = "code scanning alerts not checked"
 CI_PATTERN = ".github/workflows/**"
 OWNER = "Owner only:"
@@ -786,7 +787,12 @@ def required_checks(url):
         repo = re.search(r"github\.com/([^/]+/[^/]+)/pull/", url).group(1)
         branch = quote(gh_json("pr", "view", url, "--json", "baseRefName")["baseRefName"], safe="/")
         # ponytail: one page, more than 100 active rules per branch does not happen in practice
-        rules = gh_json("api", f"repos/{repo}/rules/branches/{branch}?per_page=100")
+        try:
+            rules = gh_json("api", f"repos/{repo}/rules/branches/{branch}?per_page=100")
+        except ValueError as e:  # a private repository on GitHub Free has no rulesets: that is none, not unread
+            if not ("(HTTP 403)" in str(e) and RULES_OFF.search(str(e))):
+                raise
+            rules = []
         names = [c["context"] for r in rules if r["type"] == "required_status_checks"
                  for c in r["parameters"]["required_status_checks"]]
         protection = gh_json("api", f"repos/{repo}/branches/{branch}").get("protection") or {}
