@@ -70,7 +70,7 @@ Suggested slicing: <A+B together, C, D (light), ...>
 
 | Thought | Reality |
 |---|---|
-| "The owner knows where to run it" | 2026-11-15: `/spec-dispatch`, `/spec-plan` and `/project-init` were started in the notes folder, then "where are the changes? why is the project empty?". Always write the folder and the command |
+| "The owner knows where to run it" | Started from another folder, the commands find no `solo-sdd/` tree and the owner sees an empty project. Always write the folder and the command |
 | "I will put the input into the repository so the planner sees it" | The repository gets only changes; the input stays outside it |
 | "This item is obviously wanted" | No quoted decision: `Not decided` |
 | "The line number is from the review, good enough" | Re-check with `grep -nF`; the source moves between the review and the plan |
