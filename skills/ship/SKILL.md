@@ -32,7 +32,7 @@ Done when the local main branch matches the remote and the working tree has no u
 
    Merge codes: 0 merged; 5 main moved ahead: `git fetch origin`, `git merge origin/<main branch>`, push, then `wait` and `merge` again; 8 (`waits for human merge`, `waits for the owner: …`, `checklist <name>: …`): stop with the printed line, the PR stays open for the owner, the report says `PR: <link>, waits for human merge` for a human merge and `PR: <link>, <printed line>` otherwise, skip steps 8 and 9 until a person merges, then `git pull` the main branch; 1: stop, not done, with the printed reason.
 
-   A repository without `solo-sdd/` merges as before: `gh pr create`, wait for the checks, merge yourself with `gh pr merge`. Do not turn on auto-merge.
+   A repository without `solo-sdd/` merges through `gh`: `gh pr create`, wait for the checks, merge yourself with `gh pr merge`. Do not turn on auto-merge.
 8. **Sync.** Switch to the main branch, `git pull`.
 9. **Check.** `git fetch && git status` is clean, `git rev-parse HEAD` equals `git rev-parse origin/<main>`.
 10. **Promotion.** A project with `solo-sdd/` and `delivery.promote` in `solo-sdd config list`: the main branch above is `delivery.base` (empty: the remote's default branch). After the merge into it the report has the line `promotion: <base> → <next>: sdd-pr.py promote <base> <next>` with the first branch of `delivery.promote` (`release/*` is passed as is: `promote` takes the newest `release/` branch). Do not run it and do not merge the promotion PR: that is the user's step.

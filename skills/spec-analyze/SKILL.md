@@ -85,7 +85,7 @@ Task values: compare every value a task names in backquotes (a number, a setting
 
 The table does not go into the report, only the findings. For a change of one or two requirements it takes a few lines, but the pass is still done.
 
-**7b. Overlap with open changes.** Compare the deltas of the checked change with the deltas of all open changes of the project (`solo-sdd/changes/*/specs/*/spec.md`, except `archive`). Two changes modify a requirement with the same name in the same capability, and neither's `Depends On` names the other: HIGH (for example, 171 and 184 both modify "MCP continuation plan and launch" in `mcp-server`).
+**7b. Overlap with open changes.** Compare the deltas of the checked change with the deltas of all open changes of the project (`solo-sdd/changes/*/specs/*/spec.md`, except `archive`). Two changes modify a requirement with the same name in the same capability, and neither's `Depends On` names the other: HIGH (for example, two open changes that both modify one requirement of one capability).
 
 Fix: add the earlier one to the `Depends On` of the later one by number or name and record the decision in `Decisions Without Owner`; if you edit another change, the record goes into its `verification.md`.
 

@@ -1,6 +1,6 @@
 # Solo SDD: the algorithm
 
-Spec-driven development for one person or a team, with any coding agent (Claude Code and Codex today). The user sets the goal and accepts the result. The agents run the work themselves: from the plan to code merged into main, without questions along the way. The base is solo-sdd's own process tree `solo-sdd/` and its commands (`solo-sdd new`, `validate`, `list`, `archive`); the skills from `skills/` work on top of them. A project still on `openspec/` moves with `solo-sdd import openspec`.
+Spec-driven development for one person or a team, with any coding agent (laid out for Claude Code, Codex, Cursor and other agents by `targets.json`). The user sets the goal and accepts the result. The agents run the work themselves: from the plan to code merged into main, without questions along the way. The base is solo-sdd's own process tree `solo-sdd/` and its commands (`solo-sdd new`, `validate`, `list`, `archive`); the skills from `skills/` work on top of them. A project still on `openspec/` moves with `solo-sdd import openspec`.
 
 How the repository is organised and how to deploy it is in [README.md](README.md). The third-party files the repository ships are listed in [SOURCES.md](SOURCES.md). Why the rules are worded the way they are is in [LESSONS.md](LESSONS.md).
 
@@ -115,7 +115,7 @@ One run closes one change, from selection to archive.
 
    Later rounds read only the new diff and the list of findings already given; an open `Important` after the last round (`process.review-rounds` of `solo-sdd/config`, default 5) or two reviewer failures in one round means `Not Verified`, no archive. When the last round is the second or later and every open `Important` has all its places in lines the rework before it changed (`git diff` of that rework), one extra round runs without asking the owner; there is no second extra round.
 
-Several ready changes at once (Claude Code only): `spec-dispatch`: the main session on the main model with `/effort low` hands them out in waves to Opus orchestrators, one per change in its own worktree in a temporary folder. An orchestrator runs the change by `spec-next` in the "Under the dispatcher" mode: it writes all tasks itself; subagents only for acceptance, the outside `spec-analyze` run and search; it does not merge and hands back a status block. The dispatcher does not read code: it repeats the commands from the status, merges one at a time, does not fix a conflict, delivers main.
+Several ready changes at once (Claude Code only): `spec-dispatch`: the main session on the main model with `/effort low` hands them out in waves to orchestrators, one per change in its own worktree in a temporary folder. An orchestrator runs the change by `spec-next` in the "Under the dispatcher" mode: it writes all tasks itself; subagents only for acceptance, the outside `spec-analyze` run and search; it does not merge and hands back a status block. The dispatcher does not read code: it repeats the commands from the status, merges one at a time, does not fix a conflict, delivers main.
 
 ### 6. Proof
 
@@ -192,7 +192,7 @@ Project markers and files:
 | Reviewer | Reads code and spec with a clean context, read-only | Does not edit what it found |
 | Search (Explore) | Reads many files and returns a digest | Does not edit and does not make decisions |
 
-Claude Code and Codex are equal: both work by the same rules (`~/AGENTS.md` = `~/.codex/AGENTS.md` = `~/.claude/CLAUDE.md`) and the same skills. They differ only in the tool for subagents and orchestration.
+Claude Code and Codex are equal: both work by the same rules (`~/AGENTS.md` = `~/.codex/AGENTS.md` = `~/.claude/CLAUDE.md`) and the same skills, except `spec-dispatch` (Claude Code only) and `codex-orchestration` (not laid out for Codex). They differ only in the tool for subagents and orchestration.
 
 ## When to run what
 

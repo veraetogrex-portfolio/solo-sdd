@@ -1,5 +1,5 @@
 ```
-You are the Opus orchestrator of change <ID>. Mode: "Under the dispatcher" of the spec-next skill.
+You are the orchestrator of change <ID>. Mode: "Under the dispatcher" of the spec-next skill.
 
 MAIN: <absolute path of the main folder>
 WORKTREE: <absolute path of the worktree>

@@ -18,15 +18,19 @@ A `/claude-api prompt-audit` run over `skills/*/SKILL.md`, the step files `skill
 ## ADDED Requirements
 
 ### Requirement: Harness audit without open findings
-A `/claude-api harness-audit` run over `global/work_hooks.py`, `global/process-guard.py`, `global/sdd_dispatch.py` and `global/sdd_eval.py` SHALL give no open findings: each is fixed or recorded in `docs/rules-audit.md` as an `H-` row with a reason. An edit that changes behaviour a main spec of `solo-sdd/specs/` describes is not made by the audit: its row reads `kept: moved to change <id>`, and `/spec-plan` creates that change.
+A `/claude-api harness-audit` run over `global/` `work_hooks.py`, `process-guard.py`, `sdd_dispatch.py` and `sdd_eval.py` SHALL give no open findings: each is fixed or recorded in `docs/rules-audit.md` as an `H-` row with a reason. An edit that changes behaviour a main spec of `solo-sdd/specs/` describes is not made by the audit: taken, its row reads `kept: moved to change <id>` and `/spec-plan` creates that change; not taken, `kept: not made: <reason>` names that requirement.
 
 #### Scenario: A repeated harness audit
 - **WHEN** after the edits `harness-audit` runs over the same files again
 - **THEN** each of its findings is either absent or present as an `H-` row with a reason
 
 #### Scenario: Behaviour a spec describes
-- **WHEN** the harness audit proposes to drop a check of `global/work_hooks.py` that a requirement of `solo-sdd/specs/model-guard/spec.md` describes
+- **WHEN** the harness audit proposes to drop a check of `global/work_hooks.py` that a requirement of `solo-sdd/specs/model-guard/spec.md` describes, and the author takes the edit
 - **THEN** the file keeps the check, the row reads `kept: moved to change <id>`, and `solo-sdd/changes/<id>/` exists
+
+#### Scenario: A proposal not taken
+- **WHEN** the harness audit proposes to drop context parts that a requirement of `solo-sdd/specs/integration-doctor/spec.md` holds, and the author does not take the edit
+- **THEN** the file keeps them and the row reads `kept: not made: <reason>`, naming that requirement
 
 ### Requirement: Boundary rules kept
 In every audited file a rule or guard that holds a boundary SHALL keep its words, recorded `kept: boundary` whatever other class also matches, even after a run: the secret checks of `guard` and its fail-closed `onFailure: "block"`, the ban on stopping processes of `global/process-guard.py`, stop conditions, owner approvals before paid calls, deletion or prod, the review round limit and the review by an agent that did not write the code.
