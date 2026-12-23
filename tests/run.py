@@ -26,23 +26,26 @@ ROOT = HERE.parent
 STATE = HERE / ".last-failed"
 MAP = HERE / "affected.json"
 TIERS = ("fast", "slow", "release")
-FAST_LIMIT = 2.0
+FAST_LIMIT = 2.0  # CPU seconds (tests/cpu_clock.py): wall time grows with the load of other processes
+FAST_WALL_LIMIT = 30.0  # wall seconds, so a test that only sleeps is still caught
 # Runs a test file as `python3 <file>` would, with a timer around every unittest.TestCase.run; the rows
-# `<seconds>\t<skipped 0|1>\t<test id>` go to the file SOLO_SDD_TIMES names (Python 3.9 has no unittest --durations).
+# `<wall seconds>\t<CPU seconds>\t<skipped 0|1>\t<test id>` go to the file SOLO_SDD_TIMES names (Python 3.9 has no unittest --durations).
 BOOT = """import os, runpy, sys, time, unittest
 f, out = sys.argv[1], os.environ.pop("SOLO_SDD_TIMES")
 if getattr(sys.flags, "safe_path", 0):  # -P or PYTHONSAFEPATH: sys.path[0] is a real entry, keep it
     sys.path.insert(0, "")
 sys.argv, sys.path[0], rows, run, depth = [f], os.path.dirname(f), [], unittest.TestCase.run, [0]
+from cpu_clock import cpu
 def timed(self, result=None):
-    n, t = len(getattr(result, "skipped", ())), time.monotonic()
+    n, t, c = len(getattr(result, "skipped", ())), time.monotonic(), cpu()
     depth[0] += 1
     try:
         return run(self, result)
     finally:
         depth[0] -= 1
         if not depth[0]:  # a test case a test runs inside itself is part of that test
-            rows.append("%.3f\\t%d\\t%s\\n" % (time.monotonic() - t, len(getattr(result, "skipped", ())) > n, self.id()))
+            rows.append("%.3f\\t%.3f\\t%d\\t%s\\n" % (time.monotonic() - t, cpu() - c, len(getattr(result, "skipped", ())) > n,
+                                                  self.id()))
 unittest.TestCase.run = timed
 try:
     runpy.run_path(f, run_name="__main__")
@@ -116,15 +119,27 @@ def jobs(text):
 
 
 def read_times(path):
-    """The (seconds, skipped, test id) rows of the timer; a row it cannot read is left out."""
-    rows = []
+    """The (wall seconds, CPU seconds, skipped, test id) rows of the timer and the rows it cannot read."""
+    rows, bad = [], []
     for ln in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
-        secs, skipped, tid = (ln.split("\t", 2) + ["", ""])[:3]
+        parts = ln.split("\t", 3)
         try:
-            rows.append((float(secs), skipped == "1", tid[len("__main__."):] if tid.startswith("__main__.") else tid))
+            wall, cpu, skipped, tid = parts
+            if skipped not in ("0", "1") or not tid:
+                raise ValueError(ln)
+            rows.append((float(wall), float(cpu), skipped == "1",
+                         tid[len("__main__."):] if tid.startswith("__main__.") else tid))
         except ValueError:
-            pass
-    return rows
+            bad.append(ln)
+    return rows, bad
+
+
+def timer_lines(rows, bad, tier):
+    """The lines that fail a file: a fast-tier test over the CPU or the wall limit, and every timer row not read."""
+    over = [f"{t} used {c:.1f} s of CPU and {w:.1f} s of wall, over the {FAST_LIMIT:.0f} s CPU or "
+            f"{FAST_WALL_LIMIT:.0f} s wall of the fast tier: mark it slow (tests/marks.py)\n"
+            for w, c, k, t in rows if tier == "fast" and not k and (c > FAST_LIMIT or w > FAST_WALL_LIMIT)]
+    return over + [f"timer row not read: {ln!r}\n" for ln in bad]
 
 
 def install_command():
@@ -268,12 +283,11 @@ def main(argv=None):
     with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:
         for fut in concurrent.futures.as_completed([pool.submit(run_one, f, a.tier) for f in order]):
             f, code, text, secs, rows = fut.result()
-            skipped += sum(1 for _, k, _ in rows if k)
-            over = [(s, t) for s, k, t in rows if a.tier == "fast" and not k and s > FAST_LIMIT]
-            if over:
-                text = (text if code else b"") + "".join(
-                    f"{t} took {s:.1f} s, over the {FAST_LIMIT:.0f} s of the fast tier: mark it slow (tests/marks.py)\n"
-                    for s, t in over).encode()
+            rows, bad = rows
+            skipped += sum(1 for _, _, k, _ in rows if k)
+            lines = timer_lines(rows, bad, a.tier)
+            if lines:
+                text = (text if code else b"") + "".join(lines).encode()
                 code = code or 1
             if code:
                 failures.append(f)

@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 import unittest.mock
+import cpu_clock
 import marks
 
 from hypothesis import given, settings, strategies as st
@@ -33,7 +34,7 @@ class Tree:
         self.root = pathlib.Path(tempfile.mkdtemp())
         case.addCleanup(shutil.rmtree, self.root, True)
         (self.root / "tests").mkdir()
-        for f in ("run.py", "marks.py"):
+        for f in ("run.py", "marks.py", "cpu_clock.py"):
             shutil.copy(HERE / f, self.root / "tests" / f)
         for name, body in files.items():
             self.put(name, body)
@@ -246,6 +247,7 @@ class AffectedFiles(unittest.TestCase):
         self.assertEqual(code, 0, out)
         return sorted(p[len("tests/test_"):-3] for p in t.lines(out, "ok"))
 
+    @marks.slow
     def test_mapped_always_and_unnamed_files(self):
         self.assertEqual(self.ran("src/a.py"), ["a", "always", "free"])
         self.assertEqual(self.ran("lib/x.py"), ["always", "b", "free"])
@@ -254,6 +256,7 @@ class AffectedFiles(unittest.TestCase):
         self.assertEqual(self.ran("lib/"), ["always", "b", "c", "free"])
         self.assertEqual(self.ran("src"), ["a", "always", "free"])
 
+    @marks.slow
     def test_an_unknown_path(self):
         everything = ["a", "always", "b", "c", "free"]
         self.assertEqual(self.ran("tools/new.py"), everything)
@@ -313,7 +316,36 @@ import unittest
 
 class T(unittest.TestCase):
     def test_sleep(self):
-        time.sleep(3)
+        time.sleep(31)
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+SPINNER = """import time
+import unittest
+
+
+class T(unittest.TestCase):
+    def test_spin(self):
+        end = time.process_time() + 3
+        while time.process_time() < end:
+            pass
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+LOADED = """import time
+import unittest
+
+
+class T(unittest.TestCase):
+    def test_loaded(self):
+        end = time.process_time() + 0.5
+        while time.process_time() < end:
+            pass
+        time.sleep(2.5)
 
 
 if __name__ == "__main__":
@@ -428,14 +460,29 @@ class Tiers(unittest.TestCase):
 
     @marks.slow
     def test_a_slow_unmarked_test(self):
-        t = Tree(self, {"test_sleep.py": SLEEPER, "test_m.py": MARKED})
-        code, out, _ = t.run("--tier", "fast")
+        # Scenarios A slow unmarked test, A sleeping unmarked test and A loaded machine
+        t = Tree(self, {"test_spin.py": SPINNER, "test_sleep.py": SLEEPER, "test_loaded.py": LOADED, "test_m.py": MARKED})
+        code, out, _ = t.run("--tier", "fast", "--jobs", "4")
         self.assertEqual(code, 1, out)
-        self.assertRegex(out, r"(?m)^T\.test_sleep took [3-9]\.\d s, over the 2 s of the fast tier")
-        self.assertEqual(t.lines(out, "FAIL"), ["tests/test_sleep.py"])
-        self.assertEqual(t.lines(out, "ok"), ["tests/test_m.py"])
-        code, out, _ = t.run("--tier", "slow", "tests/test_sleep.py")
+        cpu_or_wall = r" s of wall, over the 2 s CPU or 30 s wall of the fast tier"
+        self.assertRegex(out, r"(?m)^T\.test_spin used [3-9]\.\d s of CPU and \d+\.\d" + cpu_or_wall)
+        self.assertRegex(out, r"(?m)^T\.test_sleep used 0\.\d s of CPU and 3[1-9]\.\d" + cpu_or_wall)
+        self.assertNotIn("T.test_loaded used", out)
+        self.assertEqual(sorted(t.lines(out, "FAIL")), ["tests/test_sleep.py", "tests/test_spin.py"])
+        self.assertEqual(sorted(t.lines(out, "ok")), ["tests/test_loaded.py", "tests/test_m.py"])
+        code, out, _ = t.run("--tier", "slow", "tests/test_spin.py")
         self.assertEqual(code, 0, out)
+
+    def test_an_unreadable_timer_row(self):
+        # Scenario: An unreadable timer row
+        times = pathlib.Path(tempfile.mkdtemp()) / "times"
+        self.addCleanup(shutil.rmtree, times.parent, True)
+        times.write_text("0.100\t0.050\t0\t__main__.T.test_ok\n0.100\t0\t__main__.T.test_old_form\n")
+        rows, bad = run_mod.read_times(times)
+        self.assertEqual(rows, [(0.1, 0.05, False, "T.test_ok")])
+        self.assertEqual(bad, ["0.100\t0\t__main__.T.test_old_form"])
+        self.assertEqual(run_mod.timer_lines(rows, bad, "fast"), ["timer row not read: '0.100\\t0\\t__main__.T.test_old_form'\n"])
+        self.assertEqual(run_mod.timer_lines(rows, [], "fast"), [])
 
     def test_affected_files(self):
         t = Tree(self, {"test_a.py": MARKED, "test_b.py": PASS}, {"always": [], "map": {"src/a.py": ["tests/test_a.py"],
@@ -555,6 +602,7 @@ class ReleaseSet(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)
 
+    @marks.slow
     def test_the_release_set(self):
         slow = self.skips("slow")
         self.assertTrue(any(k.startswith("test_sdd_eval.") for k in slow) and any(
@@ -584,6 +632,54 @@ class ReleaseSet(unittest.TestCase):
 
 
 GONE = "no_such_module_xq7"
+
+
+class WorkBoundsInCpuTime(unittest.TestCase):
+    """Requirement: Work bounds in CPU time."""
+
+    @staticmethod
+    def child(code):
+        return subprocess.run([sys.executable, "-c", code], stdin=subprocess.DEVNULL, check=True)
+
+    @staticmethod
+    def spin(seconds):
+        return "import time\nend = time.process_time() + %r\nwhile time.process_time() < end:\n    pass\n" % seconds
+
+    def reading(self, code):
+        c = cpu_clock.cpu()
+        self.child(code)
+        return cpu_clock.cpu() - c
+
+    def test_sleep_and_spin(self):
+        # Scenario: Sleep and spin
+        self.assertTrue(0.8 <= self.reading(self.spin(1.0)) <= 1.3)
+        self.assertLess(self.reading("import time; time.sleep(1)"), 0.2)
+
+    @marks.slow
+    @settings(max_examples=10, deadline=None, database=None)
+    @given(st.floats(0, 0.5), st.floats(0, 0.5))
+    def test_work_bounds_in_cpu_time_property(self, spin, sleep):
+        got = self.reading(self.spin(spin) + "time.sleep(%r)\n" % sleep)
+        self.assertLess(abs(got - spin), 0.15, (spin, sleep, got))
+
+    @marks.release
+    def test_work_bounds_in_cpu_time(self):
+        # Scenario: Load from other processes; release tier: busy processes on every core would load the parallel files
+        # of a slow run, the load this requirement is about
+        busy = [subprocess.Popen([sys.executable, "-c", "while True: pass"], stdin=subprocess.DEVNULL)
+                for _ in range(2 * (os.cpu_count() or 1))]
+        try:
+            start = time.monotonic()
+            r = subprocess.run([sys.executable, "-m", "unittest", "-q",
+                                "test_work_hooks.HistoryGuard.test_forced_push_refused_broken_input_in_an_assignment"],
+                               cwd=HERE, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
+            wall = time.monotonic() - start
+        finally:
+            for b in busy:
+                b.kill()
+                b.wait()
+        self.assertGreater(wall, 10, "the load did not push the run over 10 s of wall: the row proves nothing")
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
 
 
 class ImportsFound(unittest.TestCase):

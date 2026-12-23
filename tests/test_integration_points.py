@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 from solo_sdd import integration_run as R, process_format as pf  # noqa: E402
 from test_integration_run import Project, git, read, write  # noqa: E402
+import marks
 
 VERIFICATION = ("## Live Scenario\n\nrun it\n\n## Needs\n\nnone\n\n## Fallback\n\nnot needed.\n\n## Result\n\n"
                 "<!-- Filled during apply -->\n\n2026-11-12: the stand passed.\nSuite: n/a -> 10\n\n"
@@ -52,6 +53,7 @@ class ResultLineWrittenByTheCLI(Project):
         self.assertIn("checks", points, "recorded under the tree after the line")
         return code, out, tree
 
+    @marks.slow
     def test_result_line_written_by_the_cli_a_second_run_replaces_the_line(self):
         write(os.path.join(self.root, "app.py"), "x = 1\n")
         code, out, first = self.run_on("--changed")

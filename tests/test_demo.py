@@ -66,6 +66,7 @@ class DemoProject(unittest.TestCase):
         return subprocess.run(list(cmd), cwd=self.copy, env=env_for(self.tmp), capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=120)
 
+    @marks.slow
     def test_the_demo_stays_valid(self):
         r = self.run_in_copy(sys.executable, "-m", "solo_sdd", "validate", "--all")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

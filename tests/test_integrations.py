@@ -16,6 +16,7 @@ from hypothesis import given, settings as hsettings, strategies as st
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
 from solo_sdd import cli, doctor, integration_run, integrations, settings  # noqa: E402
+import marks
 
 I = integrations
 OWNER = os.path.join(".local", "share", "solo-sdd", "integrations")
@@ -607,6 +608,7 @@ def skipping_parse(text, folder, where, base=None):
 
 class BrokenDescriptionProperty(unittest.TestCase):
     """Requirement: Broken description refused (property)."""
+    @marks.slow
 
     @hsettings(max_examples=400, deadline=None)
     @given(descriptions(), broken_descriptions())
@@ -696,6 +698,7 @@ def duplicating_run(args, cwd, home):
 
 class IntegrationsCommandProperty(unittest.TestCase):
     """Requirement: Integrations command (property)."""
+    @marks.slow
 
     @hsettings(max_examples=150, deadline=None)
     @given(configs(), st.lists(st.tuples(st.sampled_from(("enable", "disable")), st.sampled_from(NAMES)), max_size=8))
@@ -788,6 +791,7 @@ def listing_run(args, cwd, home):
 
 class BundledDefaultStateProperty(unittest.TestCase):
     """Requirement: Bundled default state (property)."""
+    @marks.slow
 
     @hsettings(max_examples=150, deadline=None)
     @given(bundled_configs(), st.lists(st.tuples(st.sampled_from(("enable", "disable")),

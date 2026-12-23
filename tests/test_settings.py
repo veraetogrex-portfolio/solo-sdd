@@ -14,6 +14,7 @@ from hypothesis import given, settings as hsettings, strategies as st
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
 from solo_sdd import settings  # noqa: E402
+import marks
 
 # a test registry entry: no registered key takes a list yet
 LISTS = dict(settings.REGISTRY, **{"delivery.branches": ("list", None, "main", None)})
@@ -313,6 +314,7 @@ class Command(unittest.TestCase):
         self.assertEqual(self.cli("get", "delivery.mode"), (0, "pr\n"))
         self.assertIn("process.review-rounds 5 default", lines, "Requirement: Review rounds: default 5")
 
+    @marks.slow
     def test_delivery_section_kept(self):
         """Requirement: Defaults by mode, scenario Delivery section kept; Config command, scenario Get names the source."""
         with open(os.path.join(self.dir, "AGENTS.md"), "w", encoding="utf-8") as f:
@@ -390,6 +392,7 @@ class Command(unittest.TestCase):
             code = settings.run(["get", "delivery.branches"], self.dir, LISTS)
         self.assertEqual((code, buf.getvalue()), (0, "staging, main\n"))
 
+    @marks.slow
     def test_checklist_keys_through_the_command(self):
         """Requirement: Path checklists: set, get, list and unset of a pattern key."""
         self.assertEqual(self.cli("get", "checklist.money.paths"), (0, "\n"))
@@ -523,6 +526,7 @@ class TextSettings(ConfigDir):
                          (0, "delivery.pr-title: <id>: <summary>\n"))
         self.assertEqual(self.read(), "delivery.pr-title: <id>: <summary>\n")
 
+    @marks.slow
     def test_refusals_keep_the_file(self):
         self.write("# keep\ndelivery.deploy: no\n")
         for bad, why in (("x" * 201, "at most 200 characters"), ("a\nb", "one line"), ("a\x07b", "one line"),
@@ -553,6 +557,7 @@ class ChangeLimitCommand(ConfigDir):
 class InterfaceSettingsCommand(ConfigDir):
     """Requirement: Interface settings, scenario A width that is not a number; the describe lines of both keys."""
 
+    @marks.slow
     def test_refused_values_keep_the_file(self):
         self.write("# keep\nui.widths: 1440\n")
         for key, bad, why in (("ui.widths", "1280, wide", "whole numbers"), ("ui.extensions", "html", "extensions"),
@@ -722,6 +727,7 @@ class IgnoreListSetting(ConfigDir):
         self.assertEqual((code, out.endswith(self.HINT)), (0, True), out)
         self.assertEqual(self.cli("set", "dispatch.limit", "3"), (0, "dispatch.limit: 3\n"), "only git.ignore hints")
 
+    @marks.slow
     def test_process_paths_refused(self):
         self.write("# keep\n")
         for value, item, path in (("solo-sdd/", "solo-sdd/", "solo-sdd/"), ("*.md", "*.md", "AGENTS.md"),
@@ -871,6 +877,7 @@ def check_prefix_guard(d, prefix):
 class PrefixChangeGuardProperty(ConfigDir):
     """Requirement: Prefix change guard (property)."""
 
+    @marks.slow
     @hsettings(max_examples=150, deadline=None)
     @given(PREFIXES)
     def test_prefix_change_guard_property(self, prefix):

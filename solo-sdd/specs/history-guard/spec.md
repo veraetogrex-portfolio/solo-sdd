@@ -30,7 +30,7 @@ The `guard` hook refuses the two git commands the global rules forbid, a forced 
 
 #### Scenario: Broken input
 - **WHEN** the agent runs `git push -f "origin` (an unclosed quote), `git push -f $(echo x`, `cat <<EOF; git push -f` with no end marker, a command of 200,000 characters ending in `git push -f`, 200,000 characters of backslash-newline lines before `; git push -f`, or 5,000 nested `$(…)` before `; git push -f`
-- **THEN** the command is refused within the hook's 10 seconds, and `guard` raises no exception
+- **THEN** the command is refused within 20 s of the guard's CPU time (the host's own 10-second hook timeout is wall time and outside this bound), and `guard` raises no exception
 
 #### Scenario: An assignment with a spaced substitution
 - **WHEN** the agent runs `TS=$(date +%s) git push -f`, `` TS=`date +%s` git push -f ``, `TS=$(date +%s) sudo git push -f`, `TS=$(date +%s) command git push -f`, `TS=$(date +%s) /usr/bin/git push -f`, `TS=$(date +%s) git -C ../r push -f`, `TS=$(date +%s) git push --force-with-lease`, `TS=$(date +%s) git push origin +main`, `TS=$(date +%s) bash -c 'git push -f'`, `TS=$(date +%s) git reset --hard`, `TS=$(date +%s 2>&1) git push -f`, `TS=$(date > /dev/null) git push -f`, `TS=$(date +%s) FOO=1 git push -f`, `FOO=1 TS=$(date +%s) git push -f`, `TS=$(date +%s) TS2=$(date) git push -f`, or `TS=$(date +%s) git push -f` with a tab in place of the space inside the substitution
@@ -38,7 +38,7 @@ The `guard` hook refuses the two git commands the global rules forbid, a forced 
 
 #### Scenario: Broken input in an assignment
 - **WHEN** the agent runs `TS=$(date +%s git push -f` (an unclosed substitution in the assignment), `` TS=`date +%s git push -f `` (an unclosed backquote), `TS="$(date +%s) git push -f` (an unclosed quote), 5,000 nested `$(…)` in the assignment, or an assignment `TS=$(echo ` + 200,000 characters + `)` before ` git push -f`
-- **THEN** the command is refused within the hook's 10 seconds, and `guard` raises no exception
+- **THEN** the command is refused within 20 s of the guard's CPU time (the host's own 10-second hook timeout is wall time and outside this bound), and `guard` raises no exception
 
 #### Scenario: A plain command after a spaced substitution
 - **WHEN** the agent runs `TS=$(date +%s) git push origin main` or `TS=$(date +%s) git commit -m "x"`

@@ -19,6 +19,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
 from solo_sdd import __version__, init, settings, settings_ui  # noqa: E402
 from test_settings import VALUES, files  # noqa: E402
+import marks
 
 
 def project(text="", agents_md=None, ci=False):
@@ -204,6 +205,7 @@ class SaveProperty(unittest.TestCase):
     def test_save_only_edited_lines(self, text, edits):
         check_save(settings_ui.Screen.save, text, edits)
 
+    @marks.slow
     def test_sorted_save_fails_the_property(self):
         @hsettings(max_examples=200, deadline=None, database=None)
         @given(files(), edit_sets())
@@ -490,6 +492,7 @@ def setups(draw):
 class SameResultProperty(unittest.TestCase):
     """Requirement: Same result as the command (property)."""
 
+    @marks.slow
     @hsettings(max_examples=40, deadline=None)
     @given(setups())
     @example(([], [], [], "", 0))  # no integration besides the bundled ones
@@ -497,6 +500,7 @@ class SameResultProperty(unittest.TestCase):
     def test_same_result_as_the_command(self, setup):
         same_result(screen_save, *setup)
 
+    @marks.slow
     def test_a_screen_that_never_switches_fails_the_property(self):
         @hsettings(max_examples=40, deadline=None, database=None)
         @given(setups())
