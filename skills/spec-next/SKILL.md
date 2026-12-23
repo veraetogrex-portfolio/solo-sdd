@@ -58,7 +58,7 @@ The mode turns on when the prompt names "Under the dispatcher" and passes `MAIN`
   A Live Scenario of several steps, with fixtures (including those described only in prose of `verification.md`, which the dispatcher does not run) or a walk through an application window: write a stand: a script in the repository that prepares and removes its data itself (for a window, opens the window and prints the summary of the checks), and put its call into `LIVE`.
 - Step 10: do not merge into the main branch and do not run `/ship`. Commit everything into `BRANCH`, then delete `<MAIN>/solo-sdd/changes/<id>/CLAIM`. The dispatcher does the delivery.
 - Step 11: do not start the next change.
-- Instead of the report, as the last message hand back only the status block in the format from the dispatcher prompt (capability `orchestrator-status`); the number of rounds, whether the extra round ran, `Pre-existing` and a reviewer failure go into the findings line of the `REVIEW` field. The report's `Lesson` lines (global rules, section Lessons) go right under `NOTES`, above its line limit; no lesson, no line.
+- Instead of the report, as the last message hand back only the status block in the format from the dispatcher prompt (capability `orchestrator-status`); the number of rounds, whether the extra round ran, `Pre-existing`, a reviewer failure and a `review rules: failed (exit <code>)` line go into the findings line of the `REVIEW` field. The report's `Lesson` lines (global rules, section Lessons) go right under `NOTES`, above its line limit; no lesson, no line.
 
   The change did not reach the archive (the live scenario failed, a blocker, an open `Important`): `STATUS: not_ready` or `blocked`, the reason in `NOTES`. The handback hook rejects `archived` if the commit, the archive or the removed `CLAIM` do not match the fields: remove the mismatch or hand back `not_ready`.
 - Status self-check: before handing back `archived`, write the status block to a file outside `WORKTREE` and run `python3 ~/.local/bin/sdd-dispatch.py accept <file>`. On code 1 correct the stated field from the real output (the `LIVE` text after `->` is one printed line, copied verbatim), on code 2 fix the block's format, and repeat; hand back `archived` only after `status matches`. A failing `LIVE` or `VALIDATE` command is not edited into the field: fix the change and check again, or hand back `not_ready` with the failure in `NOTES`. The dispatcher still runs its own `accept`.
@@ -89,6 +89,7 @@ Checks: <command — result>
 Suite: <before> (<change>) -> <after> | n/a -> <after>
 Live test: <what was run, what was got> | not done — <reason>
 Independent acceptance: rounds <k>; extra round: ran | did not run; done <n> of <m>; findings: <Important and Pre-existing as a list, Nit as a count>; reviewer failure: <round and what was not got> | no remarks
+<only when step 7a fell back: review rules: failed (exit <code>), copied as written in any language>
 Decisions made without you: <list>
 Analyze: <n> findings, kept <k>, dropped <d>; CRITICAL <c> · HIGH <h>, fixed <f> | Analyze: off (solo-sdd/config) | Analyze: in session (no subagent tool)
 Moved to a new change: <id> | none
