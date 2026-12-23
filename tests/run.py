@@ -196,10 +196,10 @@ print(json.dumps(out))
 """
 
 
-def missing_imports(selected):
-    """{module: [files]} of the module-body imports of the selected files a test file's process cannot find."""
+def body_imports(files):
+    """{module: [files]}: the first part of each module name the module body of a file imports."""
     users = {}
-    for f in selected:
+    for f in files:
         try:
             body = ast.parse((ROOT / f).read_bytes(), filename=f).body
         except (OSError, SyntaxError, ValueError):
@@ -209,6 +209,12 @@ def missing_imports(selected):
                      else [node.module] if isinstance(node, ast.ImportFrom) and not node.level and node.module else [])
             for n in names:
                 users.setdefault(n.split(".")[0], []).append(f)
+    return users
+
+
+def missing_imports(selected):
+    """{module: [files]} of the module-body imports of the selected files a test file's process cannot find."""
+    users = body_imports(selected)
     local = local_names() if users else set()
     ask = sorted(m for m in users if m not in local)
     if not ask:
