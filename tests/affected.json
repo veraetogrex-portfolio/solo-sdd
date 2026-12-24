@@ -144,6 +144,7 @@
    "tests/test_cli.py",
    "tests/test_integrations.py",
    "tests/test_providers.py",
+   "tests/test_review_principles_stand.py",
    "tests/test_sdd_dispatch.py",
    "tests/test_sdd_dispatch_plan.py",
    "tests/test_skill_ablation.py",
@@ -247,6 +248,7 @@
    "tests/test_public_tree.py",
    "tests/test_publish_first.py",
    "tests/test_release.py",
+   "tests/test_review_principles_stand.py",
    "tests/test_runner.py",
    "tests/test_sdd_dispatch.py",
    "tests/test_sdd_dispatch_plan.py",
@@ -277,6 +279,7 @@
   ],
   "tests/skill_text.py": [
    "tests/test_integrations.py",
+   "tests/test_review_principles_stand.py",
    "tests/test_sdd_dispatch.py",
    "tests/test_sdd_dispatch_plan.py",
    "tests/test_skill_ablation.py",
@@ -294,6 +297,12 @@
   ],
   "tests/stands/provider-probe.py": [
    "tests/test_providers.py"
+  ],
+  "tests/stands/review-principles.py": [
+   "tests/test_review_principles_stand.py"
+  ],
+  "tests/stands/review-principles/": [
+   "tests/test_review_principles_stand.py"
   ],
   "tests/stands/shared-duty.py": [
    "tests/test_shared_duty_stand.py"
@@ -382,6 +391,9 @@
   ],
   "tests/test_repo_language.py": [
    "tests/test_repo_language.py"
+  ],
+  "tests/test_review_principles_stand.py": [
+   "tests/test_review_principles_stand.py"
   ],
   "tests/test_runner.py": [
    "tests/test_runner.py"
