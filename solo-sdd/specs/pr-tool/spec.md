@@ -6,7 +6,7 @@ The script `sdd-pr.py` runs a change's PR for the dispatcher: opens it, waits fo
 ## Requirements
 
 ### Requirement: PR merge
-`sdd-pr.py merge <url> <method> <hash>` SHALL merge the PR by a GitHub REST API request as the current `gh` login with the method and `sha` `<hash>`, not `gh pr merge`. Before it every PR check SHALL have passed (`pass` or `skipping`), else code 1 "CI not green" without a request (an owner bypass skips GitHub's own check); no checks pass only under `delivery.require-ci: off`. `merge` takes an optional `--title <title>`. An API refusal gives code 1 with the reason text.
+`sdd-pr.py merge <url> <method> <hash>` SHALL merge the PR by a GitHub REST API request as the current `gh` login with the method and `sha` `<hash>`, not `gh pr merge`. Before it every PR check SHALL have passed (`pass` or `skipping`), else code 1 "CI not green" without a request (an owner bypass skips GitHub's own check); no checks pass only under `delivery.require-ci: off`. `--title <title>` is optional. API paths SHALL URL-encode branch names. An API refusal: code 1 with the reason text.
 
 #### Scenario: The PR is closed by a rule with an owner bypass
 - **WHEN** the PR checks are green, `gh pr merge` would refuse because of the rule "only the owner merges", and the `gh` login is the owner with the bypass right
@@ -63,6 +63,14 @@ The script `sdd-pr.py` runs a change's PR for the dispatcher: opens it, waits fo
 #### Scenario: The branch kept
 - **WHEN** the merge passed, and `delivery.delete-branch` is `off`
 - **THEN** there is no branch deletion request, code 0
+
+#### Scenario: A branch name with a hash
+- **WHEN** the PR's head branch is `change/fix#2`
+- **THEN** the branch delete after the merge requests `git/refs/heads/change/fix%232` (the `/` is kept), and the branch `change/fix` stays
+
+#### Scenario: A base branch name with a hash
+- **WHEN** the PR's base branch is `rel#1` and `merge` asks how far the head is behind it
+- **THEN** the request path is `compare/rel%231...<hash>`: the base name is encoded, the head is a commit hash
 
 ### Requirement: Required checks in CI wait
 `sdd-pr.py wait <url>` SHALL take the required checks of the PR's base branch from the GitHub branch rules (`rules/branches/<branch>`) and the classic protection visible in the branch description (`branches/<branch>`), without requests that need admin rights. The `green` result SHALL be printed only when every required check is among the PR checks and passed (`pass` or `skipping`), and there are no failed or cancelled ones.

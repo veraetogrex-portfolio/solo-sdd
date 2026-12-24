@@ -5,10 +5,10 @@ The tool `sdd-eval.py` (`global/sdd_eval.py`) replays a project's archived chang
 ## Workflow
 
 0. Run from the root of the solo-sdd repository or pass `--prices <path>`: `prices.json` is not deployed to agent folders; without it `compare` and `metrics` will not find prices (`compare` prints `price file not found`, time and cost become `n/a`).
-1. `sdd-eval.py setup <set.json> --config <configuration.json> --out <E>/a`: project copies on the base of each change (the first parent of the oracle commit), with the current rules and specs. For the second configuration: the same set, another configuration, `--out <E>/b`.
+1. `sdd-eval.py setup <set.json> --config <configuration.json> --out <E>/a`: project copies on the base of each change (the first parent of the oracle commit), with the current rules and specs. For the second configuration: the same set, another configuration, `--out <E>/b`. What the grading reads (the oracle, the project, the main branch, `tests`, `oracle_prepare`, the spec lines and the copy's test command) goes into the setup record `<E>/a/runs/<id>.setup.json`, outside the copy the run edits.
 2. `sdd-eval.py run <E>/a --label a1`: `spec-dispatch` on each copy; log `<E>/a/runs/a1.json`. At least two runs per configuration are needed (run the second label on new copies in a neighbouring folder, for example `<E>/a2`).
 3. `sdd-eval.py metrics <E>/a --label a1`: time, cost, roles from the session log; writes `runs/a1.metrics.json`. `metrics --session <id>` does the same for one session.
-4. `sdd-eval.py compare <E> --a a1 a2 --b b1 b2 [--timeout 1800] [--prices …]`: a markdown report. The label log is looked up in `<E>/runs/`, then in `<E>/*/runs/`. Code 2: fewer than two labels for a configuration or no log; code 3: a copy has no test command.
+4. `sdd-eval.py compare <E> --a a1 a2 --b b1 b2 [--timeout 1800] [--prices …]`: a markdown report. The label log is looked up in `<E>/runs/`, then in `<E>/*/runs/`. Code 2: fewer than two labels for a configuration or no log; code 3: a copy has no test command or no readable setup record (a folder made before the record existed: it needs a new `--out` folder and new runs).
 
 ## Questions to the owner
 
@@ -16,13 +16,13 @@ The tool `sdd-eval.py` (`global/sdd_eval.py`) replays a project's archived chang
 
 If the copy's session log has an `AskUserQuestion` call or a "Needs from you" line with a question (not "nothing" and not "none"), the copy's entry in the run log gets `question: "question: <text>"` (up to 300 chars), and `run` prints it after the status. `compare` puts `(question)` next to the cell outcome, lists the change in the `With a question:` section and does not count it as flipped; whether it is done is decided by merge and the oracle.
 
-Layout: `<E>/a/<id>`, `<E>/b/<id>` are copies, `<E>/a/runs/`, `<E>/b/runs/` are logs.
+Layout: `<E>/a/<id>`, `<E>/b/<id>` are copies, `<E>/a/runs/`, `<E>/b/runs/` are logs and setup records.
 
 Files: set `tests/eval/sets/*.json` (project, at least 8 changes with an oracle commit, `tests`, `prepare`; a set of a specific project names it and is not in git, `AGENTS.md` section "Working copy"), configuration `tests/eval/configs/*.json` (name and lines of the "Working copy" section), prices `tests/eval/prices.json`, fixtures `tests/eval/fixtures/`.
 
 ## Oracle
 
-The oracle is the commit where the change was implemented together with tests. `compare` takes the oracle's test files, lays them over the run result (the last commit of the copy's main branch) in a temporary worktree and runs the test command from the `Tests` row of the "Commands" section of the copy's `AGENTS.md`. A missing file, module or export makes the test runner fail; that is red, not a skip. Done = merged and the oracle is green. The oracle worktree gets links to the ignored `prepare` results of the copy; the test command must be one command without chains.
+The oracle is the commit where the change was implemented together with tests. `compare` takes the oracle's test files, lays them over the run result (the last commit of the copy's main branch) in a temporary worktree and runs the test command `setup` recorded from the `Tests` row of the "Commands" section of the copy's `AGENTS.md`. A missing file, module or export makes the test runner fail; that is red, not a skip. Done = merged and the oracle is green. The oracle worktree gets links to the ignored `prepare` results of the copy; the test command must be one command without chains.
 
 The set field `oracle_prepare` (optional, a string) runs in this worktree after the test files are laid over and before the tests. Why: `prepare` results that depend on the change code (for example a native helper built on the base) are outdated after merge; `oracle_prepare` rebuilds them. The rebuild goes through links to the copy's folders and writes into the copy, which is acceptable. Non-zero or a timeout means the change is not done, with `oracle_prepare: code N` among the failures.
 

@@ -65,7 +65,7 @@ An audit edit that removes, reorders or weakens an instruction or check naming a
 - **THEN** the step stays and its row reads `kept: run <date> <model>, loss`
 
 ### Requirement: Wording edits without a run
-An edit SHALL need no run only when the instruction keeps its action: a pressure word (guide group 1a, capitals such as `IMPORTANT` or `YOU MUST` used for emphasis) is lowered, a fossil (group 1d, a retired model, tool or fact) is replaced by the current one, or a contradiction is resolved toward the rule of the later archived change, named in the row. Any other edit is a behaviour edit.
+An edit SHALL need no run only when the instruction keeps its action: a pressure word (guide group 1a, capitals such as `IMPORTANT` or `YOU MUST` used for emphasis) is lowered, a fossil (group 1d, a retired model, tool or fact) is replaced by the current one, a history narrative (group 2) becomes the action it teaches, or a contradiction is resolved toward the rule of the later archived change, named in the row. Any other edit is a behaviour edit.
 
 #### Scenario: A pressure word
 - **WHEN** the audit finds `IMPORTANT:` before an instruction in a skill
@@ -78,6 +78,10 @@ An edit SHALL need no run only when the instruction keeps its action: a pressure
 #### Scenario: A pressure word left in a file
 - **WHEN** a capitalised `IMPORTANT` stands in a file of the prompt audit surface and no `kept:` row quotes its line
 - **THEN** `python3 tests/stands/rules-audit.py` prints `signal: <file>:<line>`
+
+#### Scenario: A history narrative
+- **WHEN** an audit row rewrites an incident story into the rule it teaches, keeping its action
+- **THEN** the row is `fixed` without a run
 
 ### Requirement: Audit evidence from the guide run
 Each guide run and the repeated audit SHALL be made by a subagent that edits nothing, its answer saved verbatim in `docs/rules-audit-runs/<date>-<prompt|harness|repeat>.md` with its transcript path. `tests/stands/rules-audit.py` SHALL fail when a report differs from that transcript's answer, a `B-` or `H-` quote is absent from its report, or a repeat finding stands in its file without a row.
