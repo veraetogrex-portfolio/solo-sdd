@@ -43,24 +43,37 @@ def own_base(top):
 
 def main_checkout(top):
     """The main checkout of the linked worktree top; top itself when it is no linked worktree, or its common git
-    folder is bare or not named .git, so git names no main checkout."""
+    folder is not named .git or is a real bare repository, so git names no main checkout. core.bare alone, which any
+    worktree can set for all, does not make it bare: a checkout leaves an index in it or a config next to it."""
     dirs = git(top, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
     own, _, common = dirs.decode("utf-8", "surrogateescape").rstrip("\n").partition("\n")
     if own == common or os.path.basename(common) != ".git":
         return top
     main = os.path.dirname(common)
+    if any(map(os.path.lexists, (os.path.join(common, "index"), os.path.join(main, settings.SETTINGS_FILE)))):
+        return main
     return top if git(main, "rev-parse", "--is-bare-repository").strip() == b"true" else main
 
 
 def base_setting(top):
-    """delivery.base for the base ref. Git shows no change of a config outside the index, so then the main checkout's
-    value counts, and a file of the worktree with another value is refused."""
+    """delivery.base for the base ref, confirmed by a config the change does not write: the main checkout's or the one
+    at the tip of origin/HEAD. An indexed value counts when one of them has it, or when there is neither. Git shows no
+    change of an unindexed config, so there the main checkout's value counts and another one of the worktree is
+    refused; without a main checkout to read, the file at the tip, if any, stands for it."""
+    main, tip = main_checkout(top), "refs/remotes/origin/HEAD"
+    if not git(top, "for-each-ref", "--format=%(refname)", tip):  # none, or one whose branch is gone
+        tip = None
     if git(top, "ls-files", "-z", "--", settings.SETTINGS_FILE):
-        return own_base(top)
-    main = main_checkout(top)
+        value = own_base(top)
+        outside = ([own_base(main)] if main != top else []) + ([base_value(top, tip) or ""] if tip else [])
+        if value and outside and value not in outside:
+            raise Refused(MOVED)
+        return value
     value = own_base(main)
-    if main != top and os.path.lexists(os.path.join(top, settings.SETTINGS_FILE)) and own_base(top) != value:
-        raise Refused(MOVED)
+    if os.path.lexists(os.path.join(top, settings.SETTINGS_FILE)):
+        other = own_base(top) if main != top else base_value(top, tip) if tip else None
+        if other not in (None, value):
+            raise Refused(MOVED)
     return value
 
 
@@ -97,12 +110,17 @@ def found(top, *args):
 
 
 def base_value(top, ref):
-    """delivery.base as solo-sdd/config sets it at ref ("" without the file)."""
-    if not git(top, "ls-tree", "-z", "--name-only", ref, "--", settings.SETTINGS_FILE):
-        return ""
-    text = git(top, "cat-file", "blob", "%s:%s" % (ref, settings.SETTINGS_FILE)).decode("utf-8", "replace")
+    """delivery.base as solo-sdd/config sets it at ref ("" without the key, None without the file)."""
+    entry = git(top, "ls-tree", "-z", ref, "--", settings.SETTINGS_FILE)
+    if not entry:
+        return None
+    if entry[:6] not in (b"100644", b"100755"):
+        raise Refused("%s: not a file" % settings.SETTINGS_FILE)
     try:
+        text = git(top, "cat-file", "blob", "%s:%s" % (ref, settings.SETTINGS_FILE)).decode("utf-8")
         return settings.parse_settings(text).get("delivery.base", "")
+    except UnicodeDecodeError:
+        raise Refused("%s: not UTF-8" % settings.SETTINGS_FILE)
     except settings.SettingsError as e:
         raise Refused(str(e))
 
@@ -116,7 +134,7 @@ def lines(cwd):
     changed = {os.fsdecode(p) for p in out.split(b"\0") if p}
     if any(p.splitlines() != [p] for p in changed):  # every line break str.splitlines knows
         raise Refused("path with a newline")
-    if settings.SETTINGS_FILE in changed and base_value(top, ref) != own_base(top):
+    if settings.SETTINGS_FILE in changed and (base_value(top, ref) or "") != own_base(top):
         raise Refused(MOVED)
     folders = {""}
     for p in changed:

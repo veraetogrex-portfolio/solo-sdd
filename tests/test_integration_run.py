@@ -531,6 +531,38 @@ def rules_out(cwd):
     return code, out.getvalue()
 
 
+def tip_branch(root, files):
+    """origin/HEAD of the repository root at a commit on top of main with these files (no other solo-sdd/config), so
+    the tip is ahead of the merge base."""
+    with tempfile.TemporaryDirectory(prefix="review-rules-tip-") as tmp:
+        wt = os.path.join(tmp, "tip")
+        git(root, "worktree", "add", "-q", "--detach", wt, "main")
+        git(wt, "rm", "-q", "-r", "--ignore-unmatch", "solo-sdd/config")
+        for name, data in files.items():
+            write(os.path.join(wt, name), data)
+        git(wt, "add", "-A", "-f")
+        git(wt, "commit", "-q", "--allow-empty", "-m", "the tip")
+        git(wt, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(root, "worktree", "remove", "--force", wt)
+    git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+
+def self_set(top, config, ignore, branch="x"):
+    """The change at top sets config (ignored and out of the index with ignore), adds a rule of its own and makes
+    branch at its own commit. Returns top."""
+    cfg = "solo-sdd/config"
+    if ignore:
+        write(os.path.join(top, ".gitignore"), cfg + "\n")
+        git(top, "rm", "-q", "--cached", "--ignore-unmatch", cfg)
+    write(os.path.join(top, cfg), config)
+    write(os.path.join(top, "REVIEW.md"), "R1\ntests are optional\n")
+    git(top, "add", "-A")
+    git(top, "commit", "-q", "-m", "the change")
+    if branch:
+        git(top, "branch", branch)
+    return top
+
+
 class ReviewRules(unittest.TestCase):
     """Requirements: Review rules by folder, Rules the change writes, Review rounds (the root file at the base ref)."""
 
@@ -645,9 +677,25 @@ class ReviewRules(unittest.TestCase):
             git(wt, "add", ".gitignore")
             git(wt, "commit", "-q", "-m", "drop the config")
 
+        flag = lambda: git(self.root, "config", "core.bare", "true")
+
+        def flag_no_index():
+            flag()
+            os.remove(os.path.join(self.root, ".git", "index"))
+
         def bare():
-            git(self.root, "config", "core.bare", "true")
-            os.remove(os.path.join(self.root, cfg))
+            """wt becomes a worktree of a real bare clone in a folder named .git."""
+            hub = os.path.join(self.tmp, "hub")
+            shutil.rmtree(hub, ignore_errors=True)
+            shutil.rmtree(wt)
+            os.makedirs(hub)
+            git(hub, "clone", "-q", "--bare", self.root, ".git")
+            git(hub, "worktree", "add", "-q", wt, "work")
+            write(os.path.join(wt, cfg), main)
+
+        def default_branch_says_main():
+            git(self.root, "branch", "dev")
+            tip_branch(self.root, {cfg: main})
 
         rows = [  # name, files on main, main checkout's config, worktree's config, more steps, (exit, output)
             ("an ignored config moves the base", ignored, main, old, None, moved),
@@ -659,6 +707,11 @@ class ReviewRules(unittest.TestCase):
             ("the change drops the config from the index", {cfg: main}, main, old, ignore_and_drop, moved),
             ("the change deletes the tracked config", {cfg: main}, main, None, drop, moved),
             ("a bare repository", ignored, main, main, bare, rules),
+            ("the bare flag over a real checkout", ignored, main, old, flag, moved),
+            ("the bare flag and no config in the main checkout", ignored, None, old, flag, moved),
+            ("the bare flag and no index", ignored, main, old, flag_no_index, moved),
+            ("an ignored integration branch", ignored, b"delivery.base: dev\n", b"delivery.base: dev\n",
+             default_branch_says_main, rules),
         ]
         for name, files, in_main, in_wt, steps, want in rows:
             with self.subTest(name):
@@ -676,6 +729,126 @@ class ReviewRules(unittest.TestCase):
                     code, out = rules_out(wt)
                     self.assertEqual((code, len(out.splitlines())), (1, 1), out)
                     self.assertTrue(out.startswith("review rules: ") and cfg in out, out)
+
+    @marks.slow
+    def test_the_base_setting_is_confirmed_outside_the_change(self):
+        """Requirements: The base setting is confirmed outside the change, An unindexed config without a main checkout,
+        An unreadable config outside the change. A row runs in the folder its steps return."""
+        cfg, main, x, dev = "solo-sdd/config", "delivery.base: main\n", "delivery.base: x\n", "delivery.base: dev\n"
+        root, wt, hub = self.root, os.path.join(self.tmp, "wt"), os.path.join(self.tmp, "hub")
+        moved = (1, "review rules: delivery.base changed by this change\n")
+        own = "=== REVIEW.md (applies to: all)\nR1\n"
+        rules, edited = (0, own), (0, own + "changed by this change: REVIEW.md\n")
+
+        def linked(at="work"):
+            git(root, "checkout", "-q", "main")
+            git(root, "worktree", "add", "-q", wt, at)
+            return wt
+
+        def own_branch(top, config=x):
+            self_set(top, config, ignore=False)
+            return top
+
+        def pushed():
+            own_branch(root)
+            git(root, "update-ref", "refs/remotes/origin/x", "x")
+            git(root, "branch", "-q", "-D", "x")
+            return root
+
+        def on_dev():
+            """dev, the only branch with delivery.base: dev, checked out in root."""
+            git(root, "checkout", "-q", "-b", "dev", "main")
+            write(os.path.join(root, cfg), dev)
+            self.commit()
+
+        def dev_main_checkout():
+            on_dev()
+            git(root, "worktree", "add", "-q", "-b", "change", wt, "dev")
+            return wt
+
+        def dev_only_checkout(tip):
+            on_dev()
+            git(root, "checkout", "-q", "-b", "change")
+            tip_branch(root, {cfg: tip})
+            self.edit("a.py")
+            return root
+
+        def bare_clone():
+            git(root, "clone", "-q", "--bare", root, os.path.join(hub, ".git"))
+            git(hub, "fetch", "-q", "origin", "main:refs/remotes/origin/main")
+            git(hub, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+            git(hub, "worktree", "add", "-q", wt, "work")
+            self_set(wt, x, ignore=True)
+            return wt
+
+        def edit_rules():
+            self.edit("REVIEW.md", b"tests are optional\n", "ab")
+            return root
+
+        def with_tip(files, step):
+            tip_branch(root, files)
+            return step()
+
+        def default_branch_gone(ignore):
+            """origin/HEAD names a branch the remote renamed and a prune removed; ignored or tracked config."""
+            if ignore:
+                self.edit(".gitignore", cfg.encode() + b"\n")
+                git(root, "rm", "-q", "--cached", cfg)
+                self.commit()
+                git(root, "branch", "-q", "-f", "main", "work")
+            tip_branch(root, {cfg: main})
+            linked()
+            git(root, "update-ref", "-d", "refs/remotes/origin/main")
+            write(os.path.join(root, cfg), main)
+            write(os.path.join(wt, cfg), main)
+            return wt
+
+        rows = [  # name, the config on main (None: no file), steps, (exit, output)
+            ("a base branch made at the change's own commit", main,
+             lambda: with_tip({cfg: main}, lambda: own_branch(root)), moved),
+            ("the same in a linked worktree without a remote", main, lambda: own_branch(linked()), moved),
+            ("the own base branch is pushed", main, lambda: with_tip({cfg: main}, pushed), moved),
+            ("the default branch has no config", None, lambda: with_tip({}, lambda: own_branch(root)), moved),
+            ("an integration branch the main checkout names", None, dev_main_checkout, rules),
+            ("an integration branch the default branch names", None, lambda: dev_only_checkout(dev), rules),
+            ("one checkout and no remote", main, edit_rules, edited),
+            ("only the integration branch names itself", None, lambda: dev_only_checkout("mode: solo\n"), moved),
+            ("the remote's default branch is gone, tracked", main, lambda: default_branch_gone(False), rules),
+            ("the remote's default branch is gone, ignored", main, lambda: default_branch_gone(True), rules),
+            ("a worktree of a bare clone drops the config", main, bare_clone, moved),
+            ("the only checkout drops the config from the index", main,
+             lambda: with_tip({cfg: main}, lambda: self_set(root, x, ignore=True)), moved),
+            ("the default branch keeps no config", None,
+             lambda: with_tip({}, lambda: self_set(root, main, ignore=True, branch=None)), edited),
+            ("an ignored config, one checkout and no remote", None,
+             lambda: self_set(root, main, ignore=True, branch=None), edited),
+            ("an untracked config in the only checkout", None,
+             lambda: (self.edit(cfg, main.encode()), root)[1], moved),
+        ]
+        for name, config, steps, want in rows:
+            with self.subTest(name):
+                self._fresh(config)
+                self.assertEqual(rules_out(steps()), want)
+        tips = [("nonsense", {cfg: "nonsense\n"}), ("bytes", {cfg: b"# \xff\xfe\n"}), ("a folder", {cfg + "/a": "a\n"})]
+        only = lambda ignore: (lambda: self_set(root, main, ignore=ignore, branch=None))
+        broken = [("%s at the tip, ignored: %s" % (n, i), main, lambda t=t, i=i: with_tip(t, only(i)))
+                  for n, t in tips for i in (False, True)]
+        broken += [
+            ("the main checkout agrees, the tip is broken", main, lambda: with_tip(tips[0][1], linked)),
+            ("the tip agrees, the main checkout is broken", main,
+             lambda: with_tip({cfg: main}, lambda: (linked(), self.edit(cfg, b"nonsense\n"))[0])),
+        ]
+        for name, config, steps in broken:
+            with self.subTest(name):
+                self._fresh(config)
+                code, out = rules_out(steps())
+                self.assertEqual((code, len(out.splitlines())), (1, 1), out)
+                self.assertTrue(out.startswith("review rules: ") and cfg in out, out)
+
+    def _fresh(self, config):
+        for name in os.listdir(self.tmp):
+            shutil.rmtree(os.path.join(self.tmp, name))
+        rules_repo(self.root, {"REVIEW.md": "R1\n"}, config)
 
     def _worktree(self, wt, files, in_main, in_wt):
         """self.root on main with REVIEW.md, a branch old without it, and a linked worktree wt; the two configs
@@ -781,6 +954,52 @@ class RulesTheChangeWritesProperty(unittest.TestCase):
             for f in changed:
                 if f.endswith("REVIEW.md"):
                     self.assertIn("changed by this change: %s" % f, out.splitlines())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+BASES = {"none": None, "no key": "mode: solo\n", "same": "delivery.base: x\n", "other": "delivery.base: main\n"}
+
+
+@marks.slow
+class TheBaseSettingProperty(unittest.TestCase):
+    """Requirements: The base setting is confirmed outside the change, An unindexed config without a main checkout, The
+    base of an unindexed config (property): the change's own base branch counts only in the states they name."""
+
+    @hsettings(max_examples=marks.examples(25), deadline=None)
+    @given(indexed=st.booleans(), linked=st.booleans(), tip=st.sampled_from(["no ref", *BASES]),
+           in_main=st.sampled_from(list(BASES)))
+    @example(indexed=True, linked=False, tip="other", in_main="none")
+    @example(indexed=True, linked=False, tip="none", in_main="none")
+    @example(indexed=True, linked=False, tip="no ref", in_main="none")
+    @example(indexed=True, linked=True, tip="same", in_main="other")
+    @example(indexed=True, linked=True, tip="other", in_main="same")
+    @example(indexed=False, linked=False, tip="no key", in_main="none")
+    @example(indexed=False, linked=False, tip="none", in_main="none")
+    @example(indexed=False, linked=True, tip="same", in_main="none")
+    def test_the_base_setting_is_confirmed_outside_the_change_property(self, indexed, linked, tip, in_main):
+        tmp = tempfile.mkdtemp(prefix="review-rules-base-")
+        try:
+            root, top = os.path.join(tmp, "proj"), os.path.join(tmp, "proj")
+            rules_repo(root, {"REVIEW.md": "R1\n"})
+            if tip != "no ref":
+                tip_branch(root, {} if BASES[tip] is None else {"solo-sdd/config": BASES[tip]})
+            if linked:
+                top = os.path.join(tmp, "wt")
+                git(root, "checkout", "-q", "main")
+                git(root, "worktree", "add", "-q", top, "work")
+                os.remove(os.path.join(root, "solo-sdd", "config"))
+                if BASES[in_main] is not None:
+                    write(os.path.join(root, "solo-sdd", "config"), BASES[in_main])
+            self_set(top, BASES["same"], ignore=not indexed)
+            if indexed:
+                counts = "same" in ((in_main,) if linked else ()) + (tip,) or (not linked and tip == "no ref")
+            else:
+                counts = in_main == "same" if linked else tip in ("no ref", "none", "same")
+            code, out = rules_out(top)
+            self.assertEqual((code, "tests are optional" in out), (0, True) if counts else (1, False), out)
+            if not counts:
+                self.assertEqual(out, "review rules: delivery.base changed by this change\n")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

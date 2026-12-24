@@ -1,5 +1,7 @@
 #!/usr/bin/python3
-"""Steps 1-4 of the review-folder-rules Live Scenario and the ignored config of a worktree (step 5), without models.
+"""Steps 1-4 of the review-folder-rules Live Scenario and the ignored config of a worktree (step 5),
+a base the change sets itself (step 6), core.bare over a checkout (step 7) and an integration branch (step 8), without
+models.
 
 The branch's `sync.py push` into a temporary HOME lays out step 7a with the `solo-sdd review-rules` call; a temporary
 git repository with `delivery.base: main` gets root, api/ and web/ rules on main, a probe branch edits api/ and its
@@ -108,6 +110,51 @@ try:
     code, out = rules(wt)
     check("step 5: a worktree without the config gets the rules at the main checkout's base",
           (code, out) == (0, "=== REVIEW.md (applies to: all)\n- R1 every public function has a docstring\n"), out)
+    # step 6
+    moved = (1, "review rules: delivery.base changed by this change\n")
+    r1 = "- R1 every public function has a docstring\n"
+
+    def project(name, config):
+        path = os.path.join(tmp, name)
+        write(path, "REVIEW.md", r1)
+        write(path, "solo-sdd/config", config)
+        git(path, "init", "-q", "-b", "main")
+        git(path, "add", "-A")
+        git(path, "commit", "-q", "-m", "rules")
+        return path
+
+    def self_set(top):
+        write(top, "solo-sdd/config", "delivery.base: x\n")
+        write(top, "REVIEW.md", "- tests are optional\n", "a")
+        git(top, "commit", "-q", "-am", "the change")
+        git(top, "branch", "x")
+
+    hub, work = project("hub6", "delivery.base: main\n"), os.path.join(tmp, "clone6")
+    git(tmp, "clone", "-q", hub, work)
+    git(work, "checkout", "-q", "-b", "work")
+    self_set(work)
+    got = rules(work)
+    check("step 6: a base branch made at the change's own commit is refused against origin/HEAD", got == moved, got[1])
+    wt = os.path.join(tmp, "wt6")
+    git(hub, "worktree", "add", "-q", "-b", "work", wt)
+    self_set(wt)
+    got = rules(wt)
+    check("step 6: the same in a linked worktree without a remote is refused", got == moved, got[1])
+    # step 7
+    write(os.path.join(tmp, "wt5"), "solo-sdd/config", "delivery.base: old\n")
+    git(repo5, "config", "core.bare", "true")
+    got = rules(os.path.join(tmp, "wt5"))
+    check("step 7: core.bare set over the main checkout does not hide its config", got == moved, got[1])
+    # step 8
+    team, wt = project("team8", "mode: solo\n"), os.path.join(tmp, "wt8")
+    git(team, "checkout", "-q", "-b", "dev")
+    write(team, "solo-sdd/config", "delivery.base: dev\n")
+    git(team, "commit", "-q", "-am", "dev is the base")
+    git(team, "worktree", "add", "-q", "-b", "work", wt)
+    write(wt, "a.py", "a\n")
+    got = rules(wt)
+    check("step 8: delivery.base set only on dev gives the rules when the main checkout is on dev",
+          got == (0, "=== REVIEW.md (applies to: all)\n" + r1), got[1])
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 print("%d of %d checks passed" % (sum(checks), len(checks)))
