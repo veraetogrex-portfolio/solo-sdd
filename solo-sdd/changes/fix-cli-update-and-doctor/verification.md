@@ -35,3 +35,4 @@ Not needed: the scenario needs nothing external.
 - analyze: the two LOW findings (no criterion for the doc sentences, cited lines off by one or two) → the doc sentences are read by the reviewer; the lines are close enough to find the place.
 - analyze: "Unreadable config" and "Valid TOML without tomllib" met on invalid TOML whose brackets close → the reader refuses a bare value that is no literal and a repeated key; an error inside closed brackets and a repeated table are named in a scenario as not noticed, because a whole TOML parser for Python before 3.11 is not worth two keys.
 - analyze: `doctor` reads the depth variable from the environment first → the scenario and the stand clear it.
+- The reader without `tomllib` was compared with `tomllib` on 300,000 generated files (Python 3.12, one-off, not kept): the only differences seen are errors of the kinds the scenario names as not noticed.

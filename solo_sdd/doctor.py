@@ -283,7 +283,7 @@ def _toml_depth(line, stack):
 def _toml_keys(text):
     """The two top-level keys from config.toml where tomllib is missing (Python < 3.11). Every line is a blank, a
     comment, a table header or part of a `key = value`; any other raises ValueError, so a broken file is not half read."""
-    # ponytail: an error inside closed brackets (`[a b]`) and a table defined twice pass unnoticed; a whole TOML parser if that matters
+    # ponytail: an error inside closed brackets (`[a b]`), a date out of range and a table that repeats or conflicts pass unnoticed; a whole TOML parser if that matters
     text = text.replace("\r\n", "\n")
     if re.search(r"[\0-\x08\x0b-\x1f\x7f]", text):
         raise ValueError("a control character")

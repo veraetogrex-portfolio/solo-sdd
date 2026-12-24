@@ -2067,7 +2067,7 @@ class RulesSize(unittest.TestCase):
                          {"project_doc_fallback_filenames": ["A.md", "a]b.md"]})
         self.assertEqual(doctor._toml_keys("[x]\nproject_doc_max_bytes = 1\n"), {})
         key = "project_doc_max_bytes = 65536\n"
-        for good in ("x = [\n[1]\n]\n", 'x = """\n[x]\nproject_doc_max_bytes = 1\n"" \\""" """"\n', "x = '''\n[x]\n'''\n", "# [\n\n",
+        for good in ("x = [\n[1]\n]\n", 'x = """\n[x]\nproject_doc_max_bytes = 1\n"" \\""" """"\n', "x = '''\n[x]\n'''\n", 'x = """a"""""\n', "# [\n\n",
                      "a.\"b c\" = {k = 1, 'l' = [1, 2]} # ]\n", "d = 1979-05-27 07:32:00Z\nt = 07:32:00\nf = -1.5e+3\ni = +inf\nb = true\n",
                      'p = "C:\\\\"\r\n', "x = [ # ]\n  'a#]', # b\n]\n",
                      "x = [bar baz]\n"):  # the last is a TOML error the reader does not notice

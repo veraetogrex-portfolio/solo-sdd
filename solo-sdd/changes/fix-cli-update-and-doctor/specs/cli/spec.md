@@ -83,7 +83,7 @@
 - **THEN** the limit is 32768 and the line names `config.toml unreadable`
 
 #### Scenario: Errors the reader without tomllib does not notice
-- **WHEN** Python has no `tomllib` and the only TOML error of `config.toml` is outside the two keys and inside brackets that close (`foo = [bar baz]`), or is a table defined twice
+- **WHEN** Python has no `tomllib` and the only TOML error of `config.toml` is outside the two keys and inside brackets that close (`foo = [bar baz]`), a value out of range (`2026-13-01`), or a table that repeats or conflicts with an earlier table or key
 - **THEN** the two keys are read as if the file were valid, instead of `config.toml unreadable`
 
 ### Requirement: Doctor setup checks
