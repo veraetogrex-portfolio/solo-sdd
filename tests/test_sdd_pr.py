@@ -667,6 +667,15 @@ class Merge(Base):
         self.assertEqual(e.calls("gh", "api", "repos/o/r/compare/main...abc123")[0][2], "repos/o/r/compare/main...abc123")
         self.no_merge(e)
 
+    def test_branch_names_encoded(self):  # A branch name with a hash; A base branch name with a hash
+        for head, base, head_path, base_path in (("change/fix#2", "main", "change/fix%232", "main"),
+                                                 ("change/50%", "rel#1", "change/50%25", "rel%231")):
+            e, r = self.merge(view_json=[dict(OPEN, headRefName=head, baseRefName=base, title="T")])
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual([c[2] for c in e.calls("gh", "api") if "/compare/" in c[2]],
+                             [f"repos/o/r/compare/{base_path}...abc123"])
+            self.assertEqual(e.calls("gh", "api", "-X", "DELETE")[0][4], f"repos/o/r/git/refs/heads/{head_path}")
+
 
 def frow(name, patch=None, prev=None):
     return {"filename": name, "previous_filename": prev, "patch": patch}

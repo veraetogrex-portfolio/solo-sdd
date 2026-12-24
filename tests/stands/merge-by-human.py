@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Live scenario of merge-by-human without a GitHub repository (Fallback): the real global/sdd_pr.py,
-global/sdd_worktree.py and the stop hook of global/work_hooks.py, real git, a bare repository instead of the remote.
+global/sdd_worktree.py, global/sdd_dispatch.py (land-local) and the stop hook of global/work_hooks.py, real git, a bare repository instead of the remote.
 Only gh is faked (first in PATH), the same fake as tests/stands/delivery-branches.py: PRs in a file, a merge
 squashes the PR into its base in a helper clone. The person's merge is that fake's merge API called by the stand.
 
@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PR = ROOT / "global/sdd_pr.py"
 WT = ROOT / "global/sdd_worktree.py"
+DISPATCH = ROOT / "global/sdd_dispatch.py"
 HOOK = ROOT / "global/work_hooks.py"
 _spec = importlib.util.spec_from_file_location("delivery_stand", Path(__file__).with_name("delivery-branches.py"))
 base_stand = importlib.util.module_from_spec(_spec)
@@ -150,6 +151,26 @@ def run(tmp):
     check("agent mode", sh2.returncode == 0 and ld2.returncode == 0 and state(url2) == "MERGED" and not wt2.exists()
           and (main / "two.txt").exists(), f"code 0, {ld2.stdout.strip().splitlines()[-1]}",
           f"ship {sh2.returncode} land {ld2.returncode} {ld2.stdout!r} {ld2.stderr!r}")
+
+    # 5. a branch name with a hash: the delete call reaches this branch, not the one named before the hash
+    g(main, "push", "-q", "origin", "main:refs/heads/change/fix")
+    wt3, sh3, url3 = change("fix#2")
+    ld3 = tool(PR, "land", main, wt3, url3, "squash")
+    left = g(bare, "for-each-ref", "--format=%(refname:short)", "refs/heads/change/fix", "refs/heads/change/fix#2").split()
+    check("hash in the branch", ld3.returncode == 0 and left == ["change/fix"],
+          f"code 0, change/fix#2 deleted on the server, left: {left}",
+          f"ship {sh3.returncode} land {ld3.returncode} left {left} {ld3.stdout!r} {ld3.stderr!r}")
+
+    # 6. land-local under merge-by: human with someone's edit in the main folder: code 8, not "not clean"
+    write("solo-sdd/config", "mode: team\ndelivery.mode: local\n")
+    wt4 = tmp / "wt-three"
+    g(main, "worktree", "add", "-q", "-b", "change/three", str(wt4))
+    write("README.md", "someone's edit\n")
+    head = g(main, "rev-parse", "HEAD")
+    ll = tool(DISPATCH, "land-local", main, wt4, "three")
+    check("land-local", ll.returncode == 8 and ll.stdout.strip() == "not merged: waits for human merge: branch change/three"
+          and g(main, "rev-parse", "HEAD") == head and wt4.is_dir() and (main / "README.md").read_text() == "someone's edit\n",
+          f"code 8, {ll.stdout.strip()}", f"code {ll.returncode} {ll.stdout!r} {ll.stderr!r}")
 
     print("stand: %d of %d steps passed" % (sum(results), len(results)))
     return 0 if all(results) else 1

@@ -535,20 +535,6 @@ def merge_branch(main, wt, branch, how, prev):
 
 def land_local(main, wt, cid, checks):
     main, wt = os.path.abspath(main), os.path.abspath(wt)
-    r = git(main, "status", "--porcelain", "-z", "--untracked-files=no")
-    if r.returncode:
-        print("not merged: status: " + r.stderr.strip())
-        return 1
-    # -z: names whole and unquoted; a rename or copy entry is followed by its source name as one more field
-    dirty, entries = [], iter(r.stdout.split("\0"))
-    for e in entries:
-        if e:
-            dirty.append(e[3:])
-            if e[0] in "RC":
-                next(entries, None)
-    if dirty:
-        print("not merged: main folder not clean: " + ", ".join(dirty))
-        return 2
     pr = load_pr()
     if pr is None:
         print("not merged: no sdd-pr.py next to the script")
@@ -564,6 +550,20 @@ def land_local(main, wt, cid, checks):
     if human:  # a person merges the branch; it and the worktree stay
         print("not merged: %s: branch %s" % (pr.HUMAN, branch))
         return 8
+    r = git(main, "status", "--porcelain", "-z", "--untracked-files=no")
+    if r.returncode:
+        print("not merged: status: " + r.stderr.strip())
+        return 1
+    # -z: names whole and unquoted; a rename or copy entry is followed by its source name as one more field
+    dirty, entries = [], iter(r.stdout.split("\0"))
+    for e in entries:
+        if e:
+            dirty.append(e[3:])
+            if e[0] in "RC":
+                next(entries, None)
+    if dirty:
+        print("not merged: main folder not clean: " + ", ".join(dirty))
+        return 2
     code, msg = owner_wait(pr, main, wt, branch)
     if code:
         print(msg)

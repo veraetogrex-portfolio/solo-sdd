@@ -38,6 +38,7 @@ The review is done by an agent that did not write this code and did not see the 
 Requirements: <total> — done <n>, partial <n>, no <n>
 P0: <n>  P1: <n>  P2: <n>  P3: <n>
 Security: boundaries <n>; findings <n by severity>; needs validation <n> | no trust boundary
+Security: rules off in this project
 Shared duties: <duty> — in <file:line>, missing on <path>[ — <severity> | — needs validation]
 Shared duties: not checked: <path>
 Shared duties: one place
@@ -47,7 +48,7 @@ End-to-end scenario: <what was checked, result>
 File: <path to bugs.md> | not created, report in the chat
 ```
 
-One `Shared duties:` line per finding and one per path not followed, each on a line of its own in the form above, the duty's name alone before `—`; `Shared duties: one place` only when there is neither, also when no requirement is reached by two or more paths.
+One `Security:` line: `Security: rules off in this project` in place of the first only when step 4a prescribes it. One `Shared duties:` line per finding and one per path not followed, each on a line of its own in the form above, the duty's name alone before `—`; `Shared duties: one place` only when there is neither, also when no requirement is reached by two or more paths.
 
 ## Mistakes
 

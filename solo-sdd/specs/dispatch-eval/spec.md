@@ -37,7 +37,7 @@ A replay set SHALL be described by a JSON file with the fields from the scenario
 
 #### Scenario: The copy mark and the output
 - **WHEN** the copy is prepared
-- **THEN** `<folder>/<id>/.sdd-eval` (JSON, excluded from git through `info/exclude`) records the configuration name, `id`, `oracle`, `project`, the `spec after the change` lines, `answers` and `oracle_prepare`: `run`, `metrics` and `compare` read them; `setup` prints the line `<id> <HEAD> <solo-sdd hash>`
+- **THEN** `<folder>/<id>/.sdd-eval` (JSON, excluded from git through `info/exclude`) records the configuration name, `id`, `oracle`, `project`, the `spec after the change` lines, `answers` and `oracle_prepare`: `run` reads them before the launch; the setup record `<folder>/runs/<id>.setup.json`, outside the copy and written together with `.sdd-eval` before `prepare`, holds what `metrics` and `compare` read: `oracle`, `project`, `main` (the main branch), `tests`, `oracle_prepare`, `spec_notes` (the `spec after the change` lines) and `test_command`, the test command of the copy's `AGENTS.md` (`null` when it has none); `setup` prints the line `<id> <HEAD> <solo-sdd hash>`
 
 #### Scenario: A repeated setup
 - **WHEN** `setup` runs twice on one set and configuration into different folders
@@ -82,7 +82,7 @@ A replay set SHALL be described by a JSON file with the fields from the scenario
 - **THEN** the copy has `journal not found` in the metrics, not zeros; exit code 3 after counting the rest
 
 ### Requirement: Oracle tests and comparison
-`sdd-eval.py compare <folder> --a <label>... --b <label>...` SHALL for every copy of every run lay the oracle commit's test files over the result in a temporary worktree and run the test command from the copy's `AGENTS.md`. A change SHALL count as done if it is merged into the copy's main branch and the oracle tests passed; a test that cannot find the needed module or export SHALL count as failed, not skipped. If a configuration has fewer than two runs, `compare` SHALL end with code 2.
+`sdd-eval.py compare <folder> --a <label>... --b <label>...` SHALL for every copy of every run lay the oracle commit's test files over the result in a temporary worktree and run the copy's `AGENTS.md` test command recorded at setup. A change SHALL count as done if it is merged into the copy's main branch and the oracle tests passed; a test that cannot find the needed module or export SHALL count as failed, not skipped. If a configuration has fewer than two runs, `compare` SHALL end with code 2.
 
 #### Scenario: Where runs are looked up
 - **WHEN** a run label is named
@@ -90,14 +90,14 @@ A replay set SHALL be described by a JSON file with the fields from the scenario
 
 #### Scenario: The result to lay over
 - **WHEN** `compare` lays over the oracle tests
-- **THEN** the result is the last commit of the copy's main branch, the test files come from the change's oracle commit; the worktree is prepared by `sdd-worktree.py setup` and gets links to the ignored `prepare` results of the copy; the test command is the first backquoted value of the `Tests` row of the `AGENTS.md` section "Commands" of the copy, with the test file paths appended
+- **THEN** the result is the last commit of the copy's main branch, the test files come from the change's oracle commit; the worktree is prepared by `sdd-worktree.py setup` and gets links to the ignored `prepare` results of the copy; the test command is the first backquoted value of the `Tests` row of the `AGENTS.md` section "Commands" of the copy at setup, taken from the setup record, with the test file paths appended
 
 #### Scenario: An oracle_prepare failure
 - **WHEN** `oracle_prepare` ended with non-zero or by the deadline
 - **THEN** the tests do not run, the change is not done in this run, the line `oracle_prepare: code <N>` or `oracle_prepare: timeout <N> s` is among the failures
 
 #### Scenario: No test command
-- **WHEN** there is no command, the command is a chain (`&&`, `||`, `;`, `|`: the files would reach only the last link) or `git` fails on the copy
+- **WHEN** the setup record of a copy in the run log is missing or unreadable, or it holds no command, the command is a chain (`&&`, `||`, `;`, `|`: the files would reach only the last link) or `git` fails on the copy
 - **THEN** code 3 with the copy name, no report, this is not a change failure
 
 #### Scenario: Report content
@@ -111,6 +111,14 @@ A replay set SHALL be described by a JSON file with the fields from the scenario
 #### Scenario: One run per configuration
 - **WHEN** one label is passed for `--b`
 - **THEN** `compare` ends with code 2 and the line `2 or more runs needed: b`
+
+#### Scenario: An edited Tests row
+- **WHEN** the replayed run changed the `Tests` row of the copy's `AGENTS.md` to `true`
+- **THEN** `compare` runs the command recorded at setup, and a failing oracle test counts as failed
+
+#### Scenario: An edited copy mark
+- **WHEN** the replayed run changed any field of the copy's `.sdd-eval`, or deleted the file
+- **THEN** `compare` takes every field the setup record holds from that record, the `spec after the change` lines of the report included, and a failing oracle test counts as failed
 
 ### Requirement: Owner questions in replay
 `setup` SHALL copy into the copy the archive folder of every change from `Depends On` of the replayed change. `run` SHALL pass the dispatcher the answers of the set's `answers` field (question → answer) and a ban on asking the owner through `--append-system-prompt`; the prompt stays `/spec-dispatch`. An `AskUserQuestion` call or a "Needs from you" line from the dispatcher SHALL give the copy the mark `question: <text>`. `compare` SHALL list such changes "With a question", not as flipped.
