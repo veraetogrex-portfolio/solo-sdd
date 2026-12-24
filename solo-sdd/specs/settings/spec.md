@@ -51,7 +51,7 @@ Every registered key SHALL have a type, its allowed values and a default; a key 
 - **THEN** `config get delivery.mode` prints `pr` on stdout and `source: AGENTS.md` on stderr
 
 ### Requirement: Readers use the settings
-The dispatch plan, `spec-dispatch`, `ship`, `spec-next` and the `stop` hook SHALL read the delivery mode and merge method, the orchestrator limit, the review rounds and the reply language from the settings. Without the key in the file they SHALL keep the old source (`## Delivery` of `AGENTS.md`, `SOLO_SDD_REPLY_LANG`) before the default.
+The dispatch plan, `spec-dispatch`, `ship`, `spec-next` and the `stop` hook SHALL read the delivery mode and merge method, the orchestrator limit, the review rounds and the reply language from the settings. Without the key in the file they SHALL keep the old source (`## Delivery` of `AGENTS.md`, `SOLO_SDD_REPLY_LANG`) before the default. In a worktree that lacks the git-ignored file, the hooks SHALL read the main checkout's, except keys `solo-sdd check` shares (`integrations`, `delivery.base`).
 
 #### Scenario: Limit from config
 - **WHEN** `solo-sdd/config` has `dispatch.limit: 3` and `AGENTS.md` says `Orchestrators: 2`
@@ -60,6 +60,14 @@ The dispatch plan, `spec-dispatch`, `ship`, `spec-next` and the `stop` hook SHAL
 #### Scenario: Old source kept
 - **WHEN** there is no `solo-sdd/config`, and `AGENTS.md` has `- Mode: pr`
 - **THEN** the dispatch plan uses `pr`
+
+#### Scenario: Reply language in a worktree without a settings copy
+- **WHEN** the repository ignores `solo-sdd/config`, the main checkout's file has `reply.language: ru`, `SOLO_SDD_REPLY_LANG` is unset, and a session in a worktree that has no such file ends with an English reply or opens an English question window
+- **THEN** the stop is blocked with `Rewrite it in Russian`, and the window is denied with `Rewrite the questions and options in Russian`
+
+#### Scenario: Integrations in a worktree without a settings copy
+- **WHEN** the repository ignores `solo-sdd/config`, the main checkout's file enables an integration, and the session edited a file it applies to in a worktree that has no such file
+- **THEN** the stop hook asks for no `solo-sdd check` run, as `solo-sdd check` there finds no integration enabled
 
 ### Requirement: Key descriptions
 Every key of the settings registry and every pattern key SHALL have a group and a one-sentence description in the package. A key without them SHALL fail the test suite.
@@ -219,7 +227,7 @@ The key `delivery.local-merge` (`merge`, `squash`, `rebase`; default `merge`) SH
 - **THEN** Codex executors write the code by `codex-orchestration`, the lead agent accepts the result with its own commands
 
 ### Requirement: Project models within the machine policy
-When the event folder's `solo-sdd/config` sets `agents.orchestrator-model`, `agents.review-model`, `agents.lookup-model` or `agents.attack-model`, the guard hook SHALL refuse a launch of that key's roles on that model outside their machine list, naming the key and the list. `SOLO_SDD_EXPENSIVE_OK=1` lifts it; a broken config SHALL keep the role rules alone and write `errors.log`. `agents.test-model` SHALL stay bound by Test model allowlist.
+When the `solo-sdd/config` in effect for the event folder sets `agents.orchestrator-model`, `agents.review-model`, `agents.lookup-model` or `agents.attack-model`, the guard hook SHALL refuse a launch of that key's roles on that model outside their machine list, naming the key and the list. `SOLO_SDD_EXPENSIVE_OK=1` lifts it; a broken config SHALL keep the role rules alone and write `errors.log`. `agents.test-model` SHALL stay bound by Test model allowlist.
 
 #### Scenario: A project widens the lookup model
 - **WHEN** the file has `agents.lookup-model: sonnet`, and a `Lookup:` subagent of type `Explore` starts on `sonnet`
@@ -248,6 +256,10 @@ When the event folder's `solo-sdd/config` sets `agents.orchestrator-model`, `age
 #### Scenario: A judge on a project review model
 - **WHEN** the file has `agents.review-model: fable`, `fable` is in `main`, and a subagent launches `Judge: a` on `fable`
 - **THEN** the hook allows it
+
+#### Scenario: Project models in a worktree without a settings copy
+- **WHEN** the repository ignores `solo-sdd/config`, the main checkout's file has `agents.lookup-model: sonnet`, and a `Lookup:` subagent of type `Explore` starts on `sonnet` in a worktree that has no such file
+- **THEN** the hook denies it, and the reason names `agents.lookup-model` and the `cheap` list
 
 ### Requirement: Branch and commit prefixes
 The change branch SHALL be `<delivery.branch-prefix><id>` (default `change/`), the plan branch `<delivery.plan-prefix><first id>` (default `plan/`), and a light commit subject SHALL start with `commit.light-prefix` (text, default `light:`), matched as plain text. The dispatch scripts, `sdd-pr.py`, `sdd-eval.py`, `spec-dispatch`, `spec-plan`, `work-status`, `report` and the global rules SHALL take them; `change/<id>`, `plan/<first id>` and `light:` in other requirements name these defaults.
@@ -433,6 +445,10 @@ The `stop` hook SHALL skip the gate of `hooks.stop.uncommitted`, `hooks.stop.una
 #### Scenario: Other gates in a worktree without a config file
 - **WHEN** the repository ignores `solo-sdd/config`, the main checkout's file has `hooks.stop.uncommitted: off`, and the session left uncommitted edits in a worktree that has no such file
 - **THEN** the main checkout's file applies, and the stop is not blocked for the uncommitted edits; the same holds for `hooks.stop.unarchived` and `hooks.stop.ui-check`
+
+#### Scenario: Auto-claim off in a worktree without a config file
+- **WHEN** the repository ignores `solo-sdd/config`, the main checkout's file has `hooks.auto-claim: off`, and a session ticks a task in `tasks.md` of a worktree that has no such file
+- **THEN** no `CLAIM` appears in the main checkout or in the worktree
 
 ### Requirement: Interface settings
 `ui.extensions` (default `.html, .htm, .css, .scss, .sass, .less, .tsx, .jsx, .vue, .svelte`) SHALL decide which edited files count as interface for the `stop` hook and `project-init`, and `ui.widths` (default `1280, 390`) SHALL be the widths `ui-check` and `spec-plan` name for a check. An extension other than `.` and letters or digits, or a width other than a whole number from 1, SHALL be refused with exit 1, the file unchanged.
