@@ -432,7 +432,7 @@ One function of `global/sdd_pr.py` SHALL hold the owner check of `merge`, `land`
 - **THEN** code 1, no merge request, the PR open
 
 #### Scenario: The main AGENTS.md is unreadable
-- **WHEN** the main folder's `AGENTS.md` cannot be read, and the PR changes `AGENTS.md`
+- **WHEN** the main folder's `AGENTS.md` is not UTF-8, or cannot be opened while `merge` runs without a WORKTREE, and the PR changes `AGENTS.md`
 - **THEN** the item comparison is skipped (the main item is dropped), the other paths are still checked: a green PR without other owner paths merges
 
 #### Scenario: A head AGENTS.md that is not UTF-8
@@ -450,6 +450,10 @@ One function of `global/sdd_pr.py` SHALL hold the owner check of `merge`, `land`
 #### Scenario: The transport plan fails
 - **WHEN** computing what `transport` would carry raises (a failing `git check-ignore` in WORKTREE)
 - **THEN** `land` gives code 1, no merge request, the PR open
+
+#### Scenario: An unopenable main AGENTS.md with a WORKTREE
+- **WHEN** the main folder's `AGENTS.md` is ignored by git, exists but cannot be opened, `delivery.merge-by` is `agent`, and `land` of an open PR or `land-local` runs
+- **THEN** the transport plan fails: code 1 naming `AGENTS.md`, no merge request, nothing is merged or carried
 
 ### Requirement: Owner check right before the transfer
 After the merge and before `sdd-worktree.py transport`, `land` and `land-local` SHALL check the files the transfer would now carry or conflict on against the owner-only patterns, `solo-sdd/config` and the "Owner only:" item. A match or a failed check carries nothing: `land` gives code 7 "merged, not finished: transport", `land-local` undoes the merge and gives code 8, or 1 for a failed check. `land --after-merge`, the step a person runs after merging, carries the files and names them.
@@ -469,3 +473,14 @@ After the merge and before `sdd-worktree.py transport`, `land` and `land-local` 
 #### Scenario: land of a merged PR
 - **WHEN** the PR is already merged, and WORKTREE changed the ignored `notes/plan.md` under `delivery.owner-only: notes/**`
 - **THEN** `land` with a merge method gives code 7 "transport waits for the owner: notes/plan.md", nothing is carried; `land --after-merge` gives code 0, carries the file and prints "transport carries owner paths: notes/plan.md"
+
+### Requirement: Worktree script messages
+When `sdd-worktree.py refresh`, run by `sdd-pr.py ship`, or `transport` or `remove`, run by `land`, ends with code 0, `sdd-pr.py` SHALL print the script's stderr to its own stderr, where the caller of `ship` and `land` reads it.
+
+#### Scenario: A symlink skipped in land
+- **WHEN** `transport` in `land` skips a symlinked artifact and ends with code 0
+- **THEN** `land` ends with code 0, its stderr names the artifact, its stdout has the `not transported:` line
+
+#### Scenario: A symlink skipped in ship
+- **WHEN** `refresh` in `ship` skips a symlinked artifact and ends with code 0
+- **THEN** stderr of `ship` names the artifact

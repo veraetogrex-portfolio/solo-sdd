@@ -605,8 +605,10 @@ class RefreshTests(unittest.TestCase):
         r = Repo()
         self.addCleanup(r.close)
         put(r.main, SPEC, "s\n")
-        put(r.main, "openspec/node_modules/p/i.js", "1\n")
+        put(r.main, "solo-sdd/config", "worktree.links: openspec/cache\n")
+        (r.main / "openspec/cache").mkdir()  # no file to copy, so setup links it under the artifact root
         self.assertEqual(run("setup", r.main, r.wt).returncode, 0)
+        self.assertTrue((r.wt / "openspec/cache").is_symlink())
         put(r.root, "outside/a.md", "outside\n")
         names = ["openspec/changes/newdir", "openspec/changes/x/new.md", "openspec/changes/x/notes.md"]
         (r.wt / "openspec/changes/x").mkdir(parents=True)
