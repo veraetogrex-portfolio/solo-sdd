@@ -125,6 +125,13 @@ elif a[:1] == ["api"]:
             sys.exit(1)
         print(open(f + ".json").read() if os.path.exists(f + ".json") else "[]" if "/rules/" in a[1] else "{{}}")
         sys.exit(0)
+    if a[1] == "repos/o/r":  # the default branch; default.json: the answer, null: the request fails
+        name = sc("default.json", "main")
+        if name is None:
+            sys.stderr.write("gh: Bad Gateway (HTTP 502)\\n")
+            sys.exit(1)
+        print(name)
+        sys.exit(0)
     if a[1:3] in (["-X", "PUT"], ["-X", "DELETE"]):
         m = sc("merge.json" if a[2] == "PUT" else "delete.json", {{"code": 0, "err": ""}})
         sys.stderr.write(m["err"])
@@ -2235,6 +2242,116 @@ class ShipLandSettings(ShipLandRepo):
         r = self.land(e)
         self.assertEqual((r.returncode, r.stdout.splitlines()[-1]), (0, f"PR #7 {URL} land: done"), r.stderr)
         self.assertIn("change/x", g(self.main, "branch", "--list", "change/x"))
+
+
+TEAM = "delivery.base: dev\ndelivery.promote: staging, release/*, main\n"
+
+
+class LineBranches(Base):
+    """Requirement: Line branches stay after a merge (merge)."""
+
+    def merge(self, config, head, base, **files):
+        e = self.env(checks_json=GREEN, view_json=[dict(OPEN, headRefName=head, baseRefName=base, title="T")], **files)
+        put_config(e, config)
+        r = e.run("merge", URL, "merge", "abc123")
+        lines = r.stdout.splitlines()
+        self.assertEqual((r.returncode, lines[:1]), (0, [f"PR #7 {URL} merged (merge)"]), r.stderr)
+        return lines[1:], [c[4] for c in e.calls("gh", "api", "-X", "DELETE")]
+
+    def test_line_branches_stay_after_a_merge(self):
+        for name, config, head, base, files in (
+                ("A promotion PR", "delivery.base: dev\ndelivery.promote: main\n", "dev", "main", {}),
+                ("A promotion between later stages", TEAM, "release/1.10.0", "main", {}),
+                ("A promotion between later stages", TEAM, "staging", "release/1.10.0", {}),
+                ("The default branch as the head", "", "main", "stable", {}),
+                ("A setting names the branch, the default branch not read", TEAM, "dev", "main", {"default_json": "null"})):
+            with self.subTest(name, head=head):
+                self.assertEqual(self.merge(config, head, base, **files), ([f"branch {head} kept: a line branch"], []))
+
+    def test_line_branches_stay_after_a_merge_default_not_read(self):  # The default branch not read
+        for answer in ("null", '""'):
+            lines, deleted = self.merge("delivery.base: dev\n", "main", "stable", default_json=answer)
+            self.assertEqual((len(lines), deleted), (1, []), lines)
+            self.assertTrue(lines[0].startswith("branch main not deleted: default branch not read"), lines)
+
+    def test_line_branches_stay_after_a_merge_change_branch(self):  # A change branch in a team project
+        self.assertEqual(self.merge(TEAM, "change/x", "dev"), ([], ["repos/o/r/git/refs/heads/change/x"]))
+
+
+class LineBranchesLocal(ShipLandRepo):
+    """Requirement: Line branches stay after a merge, on real git."""
+
+    def line_repo(self):
+        self.put(self.main, "solo-sdd/config", "delivery.branch-prefix: team/\ndelivery.base: team/dev\n")
+        g(self.main, "branch", "-m", "change/x", "team/dev")
+
+    def test_line_branches_stay_after_a_merge_land(self):  # A line branch under the branch prefix; Land of an open promotion PR
+        self.line_repo()
+        head = self.head()
+        for state, first in (("OPEN", [f"PR #7 {URL} merged (squash)", "branch team/dev kept: a line branch"]), ("MERGED", [])):
+            e = self.mk(view_json=[dict(OPEN, headRefOid=head, headRefName="team/dev", state=state, title="T")])
+            r = self.land(e)
+            lines = [x for x in r.stdout.splitlines() if "branch" in x or "PR #7" in x]
+            self.assertEqual((r.returncode, lines), (0, first + [f"PR #7 {URL} land: done"]), r.stderr)
+            self.assertEqual(e.calls("gh", "api", "-X", "DELETE"), [])
+            self.assertIn("team/dev", g(self.main, "branch", "--list", "team/dev"))
+
+    def test_line_branches_stay_after_a_merge_land_default_not_read(self):  # A change branch, the default branch not read
+        e = self.mk(view_json=[dict(OPEN, headRefOid=self.head(), state="MERGED")], default_json="null")
+        r = self.land(e)
+        self.assertEqual((r.returncode, r.stdout.splitlines()[-1]), (0, f"PR #7 {URL} land: done"), r.stderr)
+        self.assertIn("\nbranch change/x not deleted: default branch not read", "\n" + r.stdout)
+        self.assertIn("change/x", g(self.main, "branch", "--list", "change/x"))
+
+    def test_line_branches_stay_after_a_merge_main_folder_on_the_change_branch(self):  # The main folder on the change branch
+        self.assertEqual(worktree("remove", self.main, self.wt).returncode, 0)
+        g(self.main, "checkout", "-q", "change/x")
+        self.assertEqual(g(self.main, "branch", "-r", "--list", "origin/HEAD"), "")
+        e = self.mk(view_json=[dict(OPEN, headRefOid=g(self.main, "rev-parse", "HEAD"), title="T")])
+        r = subprocess.run([sys.executable, str(SCRIPT), "merge", URL, "squash", g(self.main, "rev-parse", "HEAD")],
+                           capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, env=e.env, cwd=self.main)
+        self.assertEqual((r.returncode, r.stdout.splitlines()), (0, [f"PR #7 {URL} merged (squash)"]), r.stderr)
+        self.assertEqual(len(e.calls("gh", "api", "-X", "DELETE")), 1)
+
+
+NAMES = ("dev", "main", "staging", "release/1", "release/", "change/x")
+STEMS = st.sampled_from(NAMES)
+
+
+def check_line_branch(fn, base, promote, default, head):
+    """merge's deletion under fn: none for a line branch or without GitHub's answer, one for any other branch."""
+    sent = []
+
+    def fake(*cmd, **kw):
+        if "DELETE" in cmd:
+            sent.append(cmd)
+        out = {"repos/o/r": default or ""}.get(cmd[2], "0")
+        return subprocess.CompletedProcess(cmd, 1 if cmd[2] == "repos/o/r" and default is None else 0, out, "")
+    s = sp.effective(sp.parse_settings(f"delivery.base: {base}\ndelivery.promote: {', '.join(promote)}\n"))
+    v = dict(OPEN, headRefName=head, title="T")
+    with mock.patch.multiple(sp, sh=fake, view=lambda url: v, pr_settings=lambda root: s, owner_gate=lambda *a: [],
+                             checklist_gate=lambda *a: {}, approval_gate=lambda *a: [], line_branch=fn,
+                             checks=lambda url: ([chk("pass")], "")), mock.patch("sys.stdout", io.StringIO()):
+        assert sp.cmd_merge(URL, "merge", "abc123", main=NO_SETTINGS) == 0
+    line = head == base or head == default or head in promote or any(
+        head[:len(x) - 1] == x[:-1] for x in promote if x[-1] == "*")
+    assert len(sent) == (0 if line or default is None else 1), (base, promote, default, head, sent)
+
+
+class LineBranchesProperty(unittest.TestCase):
+    @given(STEMS, st.lists(st.one_of(STEMS, st.sampled_from(("release/*", "change/*", "*"))), min_size=1, max_size=3),
+           st.one_of(st.none(), STEMS), STEMS, st.sampled_from(("", "", "2", "/x")))
+    @example("dev", ["main"], "main", "dev", "")
+    @example("dev", ["main"], "main", "dev", "2")
+    @example("dev", ["release/*"], "main", "release/1", "")
+    @example("dev", ["*"], "main", "change/x", "")
+    @example("dev", ["staging"], None, "change/x", "")
+    def test_line_branches_stay_after_a_merge_property(self, base, promote, default, stem, tail):
+        check_line_branch(sp.line_branch, base, promote, default, stem.rstrip("/") + tail)
+
+    def test_no_line_branch_check_mutant_fails(self):
+        with self.assertRaises(AssertionError):
+            check_line_branch(lambda s, url, branch: None, "dev", ["main"], "main", "dev")
 
 
 class Args(Base):

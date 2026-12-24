@@ -81,6 +81,8 @@ elif a[:1] == ["api"] and "/code-scanning/" in a[1]:
     sys.exit(1)
 elif a[:1] == ["api"] and "/rules/" in a[1]:
     print("[]")
+elif a[:2] == ["api", "repos/o/stand"]:  # the default branch
+    print("main")
 elif a[:1] == ["api"]:
     print("{{}}")
 else:
@@ -145,7 +147,7 @@ def run(tmp):
     g(main, "add", "-A")
     g(main, "commit", "-qm", "on dev")
     g(main, "push", "-q", "-u", "origin", "dev")
-    write("solo-sdd/config", "mode: team\ndelivery.base: dev\ndelivery.promote: staging, release/*, main\n")
+    write("solo-sdd/config", "mode: team\ndelivery.merge-by: agent\ndelivery.base: dev\ndelivery.promote: staging, release/*, main\n")
     write("solo-sdd/changes/toy/tasks.md", "- [x] 1.1 toy\n")
 
     # 1. the dispatcher's worktree (cut from the default branch, as before) -> setup -> ship -> land
@@ -189,6 +191,15 @@ def run(tmp):
     # nothing merged a promotion PR: the only merge is the toy change into dev
     puts = gh_calls("api", "-X", "PUT")
     check("no promotion merge", len(puts) == 1, "one merge in the run (the toy change into dev)", f"{puts}")
+
+    # merge the promotion PR dev -> staging: the remote keeps dev; the change's own branch is gone since land
+    promo = p1.stdout.split()[2] if p1.stdout.startswith("PR #") else ""
+    mg = tool(PR, "merge", promo, "merge", g(main, "rev-parse", "origin/dev"))
+    heads = [x.split("refs/heads/")[1] for x in g(main, "ls-remote", "--heads", "origin").splitlines()]
+    check("merge of the promotion PR", mg.returncode == 0 and mg.stdout.splitlines()[1:] == ["branch dev kept: a line branch"]
+          and "dev" in heads and "change/toy" not in heads,
+          "branch dev kept: a line branch; the remote has dev and no change/toy",
+          f"code {mg.returncode} {mg.stdout!r} {mg.stderr!r} {heads}")
 
     # broken settings: ship exits 1 naming the line, no PR opened
     write("solo-sdd/config", "delivery.base dev\n")

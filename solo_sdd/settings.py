@@ -434,7 +434,7 @@ ABOUT = {
     "delivery.ci-no-checks": ("delivery", "The seconds a pull request may show no checks at all before the wait ends."),
     "delivery.require-ci": ("delivery", "Whether a pull request needs checks: off merges one without any, as CI: none, while the base branch requires none."),
     "delivery.code-scanning": ("delivery", "What open code scanning alerts do after green checks: gate waits for a fix, warn prints them and merges, off skips them."),
-    "delivery.delete-branch": ("delivery", "Whether merge and land delete the branch of a merged pull request."),
+    "delivery.delete-branch": ("delivery", "Whether merge and land delete the branch of a merged pull request, never a line branch."),
     "delivery.draft": ("delivery", "Whether a pull request opens as a draft, marked ready for review right before the merge."),
     "delivery.branch-prefix": ("delivery", "The start of every change branch name: the branch of a change is this prefix and the change id."),
     "delivery.plan-prefix": ("delivery", "The start of the branch spec-plan commits a plan on in pull request delivery, before the first change id."),

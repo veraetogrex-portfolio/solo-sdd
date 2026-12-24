@@ -45,7 +45,7 @@ The script `sdd-pr.py` runs a change's PR for the dispatcher: opens it, waits fo
 - **THEN** respectively code 0, code 1 or code 5; these checks go before the merge request, as before
 
 #### Scenario: The branch is deleted after merge
-- **WHEN** the merge passed, the PR head lies in this repository, and `delivery.delete-branch` is not `off`
+- **WHEN** the merge passed, the PR head lies in this repository and is no line branch, the default branch was read, and `delivery.delete-branch` is not `off`
 - **THEN** the remote branch is deleted by a separate request
 
 #### Scenario: GitHub already deleted the branch
@@ -484,3 +484,46 @@ When `sdd-worktree.py refresh`, run by `sdd-pr.py ship`, or `transport` or `remo
 #### Scenario: A symlink skipped in ship
 - **WHEN** `refresh` in `ship` skips a symlinked artifact and ends with code 0
 - **THEN** stderr of `ship` names the artifact
+
+### Requirement: Line branches stay after a merge
+After a merge `sdd-pr.py merge` and `land` SHALL never delete, on the remote or locally, a line branch: `delivery.base`, a branch `delivery.promote` names (an entry ending in `*` covers that prefix), or the default branch GitHub names. This limits PR merge and Land after green. When only this rule keeps the branch, `merge` SHALL print `branch <name> kept: a line branch`, code 0. GitHub's answer not read keeps a branch no setting names: `branch <name> not deleted: default branch not read`.
+
+#### Scenario: A promotion PR
+- **WHEN** `delivery.base` is `dev`, `delivery.promote` is `main`, and `merge` merges the PR `dev` → `main`
+- **THEN** code 0, there is no branch deletion request, and the line after the merge line is `branch dev kept: a line branch`
+
+#### Scenario: A promotion between later stages
+- **WHEN** `delivery.promote` is `staging, release/*, main`, and `merge` merges the PR `release/1.10.0` → `main`, or `staging` → `release/1.10.0`
+- **THEN** there is no branch deletion request
+
+#### Scenario: The default branch as the head
+- **WHEN** `delivery.base` is empty, GitHub names the default branch `main`, and `merge` merges the PR `main` → `stable`
+- **THEN** there is no branch deletion request
+
+#### Scenario: The default branch not read
+- **WHEN** no setting names `main`, GitHub's answer about the default branch fails or is empty, and `merge` merges the PR `main` → `stable`
+- **THEN** code 0, there is no branch deletion request, and the line after the merge line starts with `branch main not deleted: default branch not read`
+
+#### Scenario: A change branch, the default branch not read
+- **WHEN** GitHub's answer about the default branch fails, and `land` finishes the MERGED PR `change/x` → `main`
+- **THEN** code 0, the local branch `change/x` stays, a line starts with `branch change/x not deleted: default branch not read`, and the last lines are the usual ones
+
+#### Scenario: A setting names the branch, the default branch not read
+- **WHEN** `delivery.base` is `dev`, GitHub's answer about the default branch fails, and `merge` merges the PR `dev` → `main`
+- **THEN** the line after the merge line is `branch dev kept: a line branch`
+
+#### Scenario: The main folder on the change branch
+- **WHEN** the main folder has no `origin/HEAD` and is on `change/x`, and `merge` merges the PR `change/x` → `main`
+- **THEN** the deletion of `change/x` is requested once
+
+#### Scenario: A change branch in a team project
+- **WHEN** `delivery.base` is `dev`, `delivery.promote` is `staging, release/*, main`, and `merge` merges the PR `change/x` → `dev`
+- **THEN** the deletion of `change/x` is requested once
+
+#### Scenario: A line branch under the branch prefix
+- **WHEN** `delivery.branch-prefix` is `team/`, `delivery.base` is `team/dev`, and `land` finishes the MERGED PR `team/dev` → `main`
+- **THEN** code 0, and the local branch `team/dev` stays, with no line about it: `land` prints its usual lines
+
+#### Scenario: Land of an open promotion PR
+- **WHEN** the settings are the same, and `land` merges the open PR `team/dev` → `main`
+- **THEN** its `merge` step prints `branch team/dev kept: a line branch`, and the local branch `team/dev` stays
