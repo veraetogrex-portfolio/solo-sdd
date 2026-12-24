@@ -95,7 +95,7 @@ Before "done": the `Tests` row, the lint from the table without output, `python3
 
 ## Lessons
 
-- A stand runs exactly what it means to test: real inputs through the host, model runs as subagents of its own session (never `claude -p`) the rules they measure in the prompt, a base commit pinned by hash, reads on a condition, every imported module copied, no grading or golden answer in reach. ([full text](LESSONS.md#stand-runs-what-it-tests))
+- A stand runs what it means to test: real inputs through the host, model runs as subagents of its own session (never `claude -p`) the rules they measure in the prompt, a base commit pinned by hash, reads on a condition, imported modules copied, no golden answer in reach, leaks read in results too. ([full text](LESSONS.md#stand-runs-what-it-tests))
 - Environment detection looks only inside the passed home and PATH, a check of what another process will find runs in that process's own launch form, and a test fixture pins every git, interpreter and PATH tool default each of its runs relies on and plants probes no shipped text can hold. ([full text](LESSONS.md#environment-facts))
 - A claim about a tool's behaviour, a record of edited files or affected tests, a counted test or a session capability is checked here on the realistic input or the runner's own output before it is written or relied on; a missing capability stops a launch only when the project declares the need. ([full text](LESSONS.md#probe-before-relying))
 - An unnamed "our product" means solo-sdd itself; the owner's other products are neither the subject nor a source of facts unless named. ([full text](LESSONS.md#unnamed-product))
