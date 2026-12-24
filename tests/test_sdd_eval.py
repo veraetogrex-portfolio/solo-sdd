@@ -253,6 +253,10 @@ class CopyTests(unittest.TestCase):
             self.assertEqual(meta["base"], git(c, "rev-parse", "HEAD"))
             self.assertEqual(meta["main"], "main")
             self.assertEqual(meta["tests"], ["*.test.*", "tests/"])
+            self.assertEqual(json.loads((e.root / "out/runs" / (cid + ".setup.json")).read_text(encoding="utf-8")),
+                             {"oracle": e.oracles[cid], "project": str(e.proj), "main": "main",
+                              "tests": ["*.test.*", "tests/"], "oracle_prepare": None, "spec_notes": meta["spec_notes"],
+                              "test_command": ev.test_command(str(e.proj))})
             self.assertIn(".sdd-eval", (c / ".git/info/exclude").read_text())
             self.assertEqual(git(c, "status", "--porcelain"), "")
         self.assertEqual([pathlib.Path(p).name for p in ev.copies(e.root / "out")], sorted(IDS))
@@ -916,6 +920,8 @@ class MetricsSession(unittest.TestCase):
         git(a, "add", "-A")
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(a), "commit", "-qm", "m"],
                        check=True, env=dict(os.environ, GIT_COMMITTER_DATE="2026-10-23T22:02:00Z"))
+        put_record(folder, "ca", json.loads((a / ".sdd-eval").read_text()), None)
+        (a / ".sdd-eval").write_text("{}")  # the run's edit of the mark does not move the time
         put(folder, "runs/L1.json", json.dumps({"label": "L1", "copies": {
             "ca": {"session": "fixture-session", "status": "merged"},
             "cb": {"session": "nope", "status": "not finished"}}}))
@@ -1004,6 +1010,13 @@ CMP_AGENTS = "# P\n\n## Commands\n\n| What | Command |\n|---|---|\n| Tests | `sh
 PRICES_FILE = str(ROOT / "tests/eval/prices.json")
 
 
+def put_record(folder, cid, meta, command):
+    """The setup record of a hand-made copy: the fields of its mark and the test command."""
+    rec = dict({"oracle": "", "project": "", "tests": [], "spec_notes": [], "oracle_prepare": None, "test_command": command},
+               **{k: v for k, v in meta.items() if k in ev.RECORD})
+    put(folder, "runs/%s.setup.json" % cid, json.dumps(rec))
+
+
 def build_cmp(root):
     """The project of CmpEnv in root/proj; returns its oracles and bases."""
     proj = root / "proj"
@@ -1070,6 +1083,7 @@ class CmpEnv:
         meta = {"config": "cfg", "id": cid, "oracle": self.oracle[cid], "base": self.base[cid], "main": "main",
                 "project": str(self.proj), "spec_notes": list(notes), "tests": ["*.test.sh"], **self.meta_extra}
         put(c, ".sdd-eval", json.dumps(meta))
+        put_record(folder, cid, meta, ev.test_command(str(c)))
         with open(c / ".git/info/exclude", "a") as f:
             f.write(".sdd-eval\nAGENTS.md\n")
 
@@ -1125,6 +1139,36 @@ class CompareTests(unittest.TestCase):
         self.assertIn("| a | 1, 1 of 2 |", out)
         self.assertIn("| b | 2, 2 of 2 |", out)
         self.assertIn("- c1: done in every run of b, not done in p1: c1.test.sh > f; p2: c1.test.sh > f", out)
+
+    def test_edited_copy_keeps_the_verdict(self):
+        """Requirement: Oracle tests and comparison: what a replayed run edits in its copy does not grade it."""
+        e = cmp_env(self)
+        note = "spec after the change: c1 Zeta"
+        other = e.root / "other"  # a project whose oracle test is always green
+        shutil.copytree(e.proj, other)
+        put(other, "c1.test.sh", "exit 0\n")
+        git(other, "commit", "-qam", "green")
+        green = git(other, "rev-parse", "HEAD")
+        marks_edited = [{"project": str(other), "oracle": green}, {"oracle": e.oracle["c2"]}, {"tests": ["run-tests.sh"]},
+                        {"main": "nope"}, {"oracle_prepare": "echo 'f_c1() { :; }' > code_c1.sh"}, {"spec_notes": []}]
+        labels = ["row"] + ["mark%d" % i for i in range(len(marks_edited))] + ["broken", "gone"]
+        for lb in labels:
+            e.label(e.E, lb, {"c1": "red"}, notes=[note])
+            put(e.E / lb, "runs/%s.metrics.json" % lb, json.dumps({"copies": {}}))
+        put(e.E, "row/c1/AGENTS.md", CMP_AGENTS.replace("`sh run-tests.sh`", "`true`"))
+        for i, edit in enumerate(marks_edited):
+            mp = e.E / ("mark%d/c1/.sdd-eval" % i)
+            mp.write_text(json.dumps(dict(json.loads(mp.read_text()), **edit)))
+        (e.E / "broken/c1/.sdd-eval").write_text("{")
+        os.remove(e.E / "gone/c1/.sdd-eval")
+        for lb in ("q1", "q2"):
+            e.label(e.E, lb, {"c1": "good"})
+        r = e.compare(e.E, labels, ["q1", "q2"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        cells = next(ln for ln in r.stdout.splitlines() if ln.startswith("| c1 ")).strip("| ").split(" | ")[1:]
+        for lb, cell in zip(labels, cells):
+            self.assertIn("merged, oracle red: c1.test.sh > f", cell, lb)
+        self.assertIn("- " + note, r.stdout.splitlines())
 
     def test_green_done(self):
         e, out = self.mk({"p1": G, "p2": G}, {"q1": G, "q2": G})
@@ -1342,18 +1386,21 @@ class CompareTests(unittest.TestCase):
     def test_copy_without_meta_is_code_3(self):
         e = cmp_env(self)
         for lb in ("a1", "a2", "b1", "b2"):
-            e.label(e.E, lb, {"c1": "good"})
-        os.remove(e.E / "a1/c1/.sdd-eval")
+            e.label(e.E, lb, {"c1": "none" if lb == "b1" else "good"})
+        rec = "%s/runs/c1.setup.json"
+        os.remove(e.E / (rec % "a1"))
+        (e.E / (rec % "a2")).write_text("{")
+        (e.E / (rec % "b1")).write_text("{}")  # a copy that is not merged too
         r = e.compare(e.E, ["a1", "a2"], ["b1", "b2"])
-        self.assertEqual(r.returncode, 3, r.stderr)
-        self.assertIn("oracle failed: c1", r.stderr)
-        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual((r.returncode, r.stdout), (3, ""), r.stderr)
+        self.assertEqual(r.stderr.splitlines(), ["oracle failed: c1: no readable setup record (%s)" % (e.E / lb / "c1")
+                                                 for lb in ("a1", "a2", "b1")])
 
     def test_oracle_failure_no_traceback(self):
         e = cmp_env(self)
         for lb in ("p1", "p2", "q1", "q2"):
             e.label(e.E, lb, G)
-        mp = e.E / "p1/c1/.sdd-eval"
+        mp = e.E / "p1/runs/c1.setup.json"
         mp.write_text(json.dumps(dict(json.loads(mp.read_text()), main="nope")))
         r = e.compare(e.E, ["p1", "p2"], ["q1", "q2"])
         self.assertEqual((r.returncode, r.stdout), (3, ""))
