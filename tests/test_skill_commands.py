@@ -378,6 +378,43 @@ class SkillCommandsTest(unittest.TestCase):
         for words in ("zsh and into bash", "no command is kept in a variable", "no `!` inside double quotes"):
             self.assertIn(words, rules)
 
+    def test_global_rules_words(self):
+        """Requirements: Direction predicate, Analysis opens with actions and their effect, Goal lines before the
+        actions, Analysis data delivered as a file, Interface project, UI live scenario by element: the words of
+        sections 1, 6 and 12 of the global rules, the interface rows of ALGORITHM.md and the ui settings reads."""
+        flat = lambda t: " ".join(t.split())
+        read = lambda rel: (REPO / rel).read_text(encoding="utf-8")
+        text = read("global/AGENTS.md")
+        section = lambda n: flat(text.split("## %d. " % n, 1)[1].split("\n## ", 1)[0])
+        algo = flat(read("ALGORITHM.md"))
+        dial = "no `Dial` line of `DESIGN.md` has three numbers from 1 to 3"
+        for name, where in (("global rules 12", section(12)), ("ALGORITHM.md interface row", algo)):
+            with self.subTest(name):
+                self.assertIn(dial, where)
+                self.assertNotIn("without a `DESIGN.md` with `Dial`", where)
+                self.assertNotIn("No `DESIGN.md` with a `Dial` line", where)
+        self.assertIn('no `Dial` line with three numbers means dials 1/1/1 and "draft without direction"', algo)
+        first = section(1)
+        for words in ("opens, within its first 5 non-empty lines, with one to three actions",
+                      "or a line `No action follows:` with a reason taken from the data", "never the kind of request",
+                      "For an analysis, its actions take the place of those plain lines.",
+                      "An answer whose actions window holds `No action follows:` needs no file, and neither does one "
+                      "that names a failed read."):
+            with self.subTest(words):
+                self.assertIn(words, first)
+        self.assertNotIn("(for an analysis", first)
+        self.assertIn("A request of steps without a goal names one or more actions and no reason or purpose for them",
+                      section(6))
+        bullets = [b for b in text.split("\n## 1. ", 1)[1].split("\n## ", 1)[0].split("\n- ")
+                   if "\n  The result of a request to analyse" in b]
+        self.assertEqual(len(bullets), 1)
+        self.assertTrue(bullets[0].startswith("For a data pull or lookup that is a request of steps without a goal, "
+                                              "the answer opens with the `Goal:` and `Check:` lines"))
+        self.assertIn("solo-sdd config get ui.extensions", read("skills/project-init/SKILL.md"))
+        creation = read("skills/spec-plan/creation.md")
+        for words in ("solo-sdd config get ui.widths", "the narrowest width"):
+            self.assertIn(words, creation)
+
     def test_secret_error_text(self):
         """Requirements: Secrets out of error texts, Trust boundary check in spec-analyze: what the stand
         `tests/stands/secret-error-text.py` does not walk, inside section 8 of the global rules and pass 4a."""
