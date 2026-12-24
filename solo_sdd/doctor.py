@@ -249,7 +249,20 @@ _SCALAR = re.compile(
     r"\0|true|false|[+-]?(?:inf|nan)|[+-]?%s(?:\.%s)?(?:[eE][+-]?%s)?" % (_INT, _DIGITS, _DIGITS)
     + r"|0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*"
     + r"|%s|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[Tt ]%s(?:[Zz]|[+-][0-9]{2}:[0-9]{2})?)?" % (_TIME, _TIME))
-_NAMES = re.compile(r"\[\s*(?:\0\s*(?:,\s*\0\s*)*(?:,\s*)?)?\]")
+_NAMES = re.compile(r"\[[ \t\n]*(?:\0[ \t\n]*(?:,[ \t\n]*\0[ \t\n]*)*(?:,[ \t\n]*)?)?\]")
+
+
+def _toml_char(code):
+    if code > 0x10FFFF or 0xD800 <= code < 0xE000:
+        raise ValueError("an escape that is no character")
+    return chr(code)
+
+
+def _toml_name(token):
+    """The text of a quoted part of a key or a table name: a string on one line."""
+    if token[:3] in ('"""', "'''"):
+        raise ValueError("a multi-line string as a name")
+    return _toml_string(token)
 
 
 def _toml_string(token):
@@ -262,11 +275,11 @@ def _toml_string(token):
         return body
     plain = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r"}
     return re.sub(r"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|([ \t]*\n\s*)|(.))",
-                  lambda m: chr(int(m[1] or m[2], 16)) if m[1] or m[2] else "" if m[3] else plain.get(m[4], m[4]), body)
+                  lambda m: _toml_char(int(m[1] or m[2], 16)) if m[1] or m[2] else "" if m[3] else plain.get(m[4], m[4]), body)
 
 
 def _toml_depth(line, stack):
-    """`stack` of open brackets after `line`; ValueError on a wrong pair, on a line that ends inside an inline table and
+    """`stack` of open brackets after `line`; ValueError on a wrong pair, on a line that ends right inside an inline table and
     on text after the value's last bracket."""
     for i, c in enumerate(line):
         if c in "[{":
@@ -274,9 +287,9 @@ def _toml_depth(line, stack):
         elif c in "]}":
             if not stack or stack.pop() != {"]": "[", "}": "{"}[c]:
                 raise ValueError("brackets do not match")
-            if not stack and line[i + 1:].strip():
+            if not stack and line[i + 1:].strip(" \t"):
                 raise ValueError("text after a value")
-    if "{" in stack:
+    if stack[-1:] == ["{"]:  # inside an array of the table a line may end
         raise ValueError("an inline table over several lines")
 
 
@@ -307,13 +320,13 @@ def _toml_keys(text):
             if not _TABLE.fullmatch(line):
                 raise ValueError("not a table header")
             for _ in range(line.count("\0")):
-                next(rest)
+                _toml_name(next(rest))
             seen, top = set(), False
             continue
         pair = _PAIR.fullmatch(line)
         if not pair:
             raise ValueError("not a key = value")
-        key = tuple(_toml_string(next(rest)) if part == "\0" else part for part in re.findall(r"[A-Za-z0-9_-]+|\0", pair[1]))
+        key = tuple(_toml_name(next(rest)) if part == "\0" else part for part in re.findall(r"[A-Za-z0-9_-]+|\0", pair[1]))
         if key in seen:
             raise ValueError("a key set twice")
         seen.add(key)

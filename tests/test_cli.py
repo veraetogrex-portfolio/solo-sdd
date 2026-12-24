@@ -2070,19 +2070,21 @@ class RulesSize(unittest.TestCase):
         for good in ("x = [\n[1]\n]\n", 'x = """\n[x]\nproject_doc_max_bytes = 1\n"" \\""" """"\n', "x = '''\n[x]\n'''\n", 'x = """a"""""\n', "# [\n\n",
                      "a.\"b c\" = {k = 1, 'l' = [1, 2]} # ]\n", "d = 1979-05-27 07:32:00Z\nt = 07:32:00\nf = -1.5e+3\ni = +inf\nb = true\n",
                      'p = "C:\\\\"\r\n', "x = [ # ]\n  'a#]', # b\n]\n",
-                     "x = [bar baz]\n"):  # the last is a TOML error the reader does not notice
+                     "m.x = { c = 'n', a = [\n '-y', {k = 1},\n] }\n", "x = [bar baz]\n"):  # the last is a TOML error the reader does not notice
             with self.subTest(good):
                 self.assertEqual(doctor._toml_keys(good + key + "[[t]] # c\nproject_doc_max_bytes = 1\n['a'.b]\nx = 2\n[t]\n"), {"project_doc_max_bytes": 65536})
         for bad in ("project_doc_max_bytes = 'x'\n", "project_doc_fallback_filenames = 1\n", "project_doc_fallback_filenames = [1]\n",
                     key + "foo = [broken\n", key + "foo = [broken\n[t]\nx = 1\n", key + "foo = [1}\n", key + "foo = 1]\n",
                     key + "foo = bar\n", key + "foo =\n", key + "foo\n", key + "[t\nx = 1\n", key + "[]\n", key + 'foo = "a\n', key + 'foo = """a\n',
-                    key + "foo = 1 2\n", key + "foo = [1] 2\n", key + "= 1\n", key + key, key + "[t]\nx = 1\nx = 2\n", key + "foo = {\na = 1}\n"):
+                    key + "foo = 1 2\n", key + "foo = [1] 2\n", key + "= 1\n", key + key, key + "[t]\nx = 1\nx = 2\n", key + "foo = {\na = 1}\n", key + "foo = [{a = 1,\n}]\n",
+                    key + '"\\UFFFFFFFF" = 1\n', key + 'project_doc_fallback_filenames = ["\\UFFFFFFFF"]\n', key + '"\\uD800" = 1\n',
+                    key + '"""a""" = 1\n', key + "['''a''']\n", key + "foo = [1]\u00a0\n", "project_doc_fallback_filenames = [\u00a0'a']\n"):
             with self.subTest(bad), self.assertRaises(ValueError):
                 doctor._toml_keys(bad)
 
     def test_toml_reader_is_linear(self):
         from solo_sdd import doctor
-        for text in ("x = " + "[" * 200000, "x = " + '"' * 200001, "x = " + "1" * 200000 + "!", "a" + " " * 200000 + "b", "a." * 100000, "[" + "a." * 100000):
+        for text in ("x = " + "[" * 200000, "x = " + '"' * 200001, "x = " + "1" * 200000 + "!", "a" + " " * 200000 + "b", "a." * 100000, "[" + "a." * 100000, "x = " + "[\n" * 50000, "x = {a = " + "[\n" * 50000):
             start = time.process_time()
             with self.assertRaises(ValueError):
                 doctor._toml_keys(text)
