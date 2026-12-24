@@ -248,6 +248,7 @@
    "tests/test_public_tree.py",
    "tests/test_publish_first.py",
    "tests/test_release.py",
+   "tests/test_review_principles_stand.py",
    "tests/test_runner.py",
    "tests/test_sdd_dispatch.py",
    "tests/test_sdd_dispatch_plan.py",
