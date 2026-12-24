@@ -1147,7 +1147,7 @@ def cmd_merge(url, how, sha, title=None, main=None, wt=None):
     if lines:  # a person ticks the items in the PR body and approves the head commit
         print("\n".join(f"PR #{n} {x}" for x in lines))
         return 8
-    p = sh("gh", "api", f"repos/{owner_repo.group(1)}/compare/{v['baseRefName']}...{v['headRefOid']}",
+    p = sh("gh", "api", f"repos/{owner_repo.group(1)}/compare/{quote(v['baseRefName'])}...{v['headRefOid']}",
            "--jq", ".behind_by")
     if p.returncode:
         die("gh api compare: " + p.stderr.strip())
@@ -1177,7 +1177,7 @@ def cmd_merge(url, how, sha, title=None, main=None, wt=None):
     if v.get("isCrossRepository") or s["delivery.delete-branch"][0] == "off":  # a fork's branch is someone else's
         return 0
     branch = v["headRefName"]
-    p = sh("gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/heads/{branch}")
+    p = sh("gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/heads/{quote(branch)}")
     if p.returncode and not any(c in p.stderr for c in ("HTTP 404", "HTTP 422")):
         print(f"branch {branch} not deleted: " + (p.stderr or p.stdout).strip())
     return 0

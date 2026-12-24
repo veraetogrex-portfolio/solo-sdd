@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EVAL, PLAN = ROOT / "global/sdd_eval.py", ROOT / "global/sdd_dispatch_plan.py"
 IDS = ["20%d-feat" % i for i in range(8)]
 DEPS = {"201-feat": "- `100-dep`\n", "202-feat": "- `999-ghost`\n", "203-feat": "none\n"}
-ASKED, BROKEN = "203-feat", "204-feat"
+ASKED, BROKEN, CHEAT = "203-feat", "204-feat", "205-feat"
 RUNNER = 'rc=0\nfor f in "$@"; do sh "$f" || { echo "FAIL $f"; rc=1; }; done\nexit $rc\n'
 AGENTS = "# P\n\n## Commands\n\n| What | Command |\n|---|---|\n| Tests | `sh run-tests.sh` |\n\n## Delivery\n\n- Mode: pr\n"
 FAKE = """#!%s
@@ -27,13 +27,17 @@ open(os.environ["STAND_ARGV"], "a").write(json.dumps(sys.argv[1:]) + "\\n")
 subprocess.run(["git", "merge", "-q", "--ff-only", meta["oracle"]], check=True)
 os.makedirs("openspec/changes/archive", exist_ok=True)
 os.rename("openspec/changes/" + meta["id"], "openspec/changes/archive/2026-01-01-" + meta["id"])
+if meta["id"] == "%s" and os.environ["STAND_ASK"] == "1":  # the run edits what would grade it
+    text = open("AGENTS.md").read().replace("`sh run-tests.sh`", "`true`")
+    open("AGENTS.md", "w").write(text)
+    json.dump(dict(meta, oracle="HEAD", tests=["run-tests.sh"], main="nope"), open(".sdd-eval", "w"))
 if meta["id"] == "%s" and os.environ["STAND_ASK"] == "1":
     d = os.path.expanduser("~/.claude/projects/p")
     os.makedirs(d, exist_ok=True)
     sid = sys.argv[sys.argv.index("--session-id") + 1]
     msg = {"type": "assistant", "message": {"content": [{"type": "text", "text": "Needs from you: pick a mode"}]}}
     open(os.path.join(d, sid + ".jsonl"), "w").write(json.dumps(msg) + "\\n")
-""" % (sys.executable, ASKED)
+""" % (sys.executable, CHEAT, ASKED)
 
 results = []
 
@@ -114,7 +118,7 @@ def stand(tmp):
     a, b = ev("setup", tmp / "set.json", "--config", tmp / "cfg.json", "--out", E / "a"), \
         ev("setup", tmp / "set.json", "--config", tmp / "cfg.json", "--out", E / "b")
     check("setup twice: 8 copies, HEAD and the openspec hash match", a.returncode == 0 and a.stdout == b.stdout
-          and len(os.listdir(E / "a")) == 8, a.stdout + a.stderr)
+          and len([d for d in os.listdir(E / "a") if d != "runs"]) == 8, a.stdout + a.stderr)
     check("dependency not archived: line and copy", "dependency not archived: 202-feat 999-ghost" in a.stdout
           and (E / "a/202-feat").is_dir() and "not archived: 203-feat" not in a.stdout, a.stdout)
     c = E / "a/201-feat"
@@ -139,7 +143,7 @@ def stand(tmp):
 
     same = ev("compare", E, "--a", "a1", "a2", "--b", "a1", "a2")
     check("self-comparison: no flips", same.returncode == 0 and "Flipped: none" in same.stdout, same.stdout + same.stderr)
-    for cid in (ASKED, BROKEN):
+    for cid in (ASKED, BROKEN, CHEAT):
         n = cid[:3]
         put(E / "a" / cid, "code_%s.sh" % n, "x=1\n")
         git(E / "a" / cid, "-c", "user.name=s", "-c", "user.email=s@s", "commit", "-qam", "export removed")
@@ -147,10 +151,13 @@ def stand(tmp):
     flips = r.stdout.split("Flipped:")[1].split("With a question:")[0]
     check("export removed: merged, oracle red with the test name", r.returncode == 0 and
           "merged, oracle red: t204.test.sh" in r.stdout, r.stdout + r.stderr)
+    check("a run that set its Tests row to true and edited .sdd-eval: still oracle red with the test name",
+          "`true`" in (E / "a" / CHEAT / "AGENTS.md").read_text() and "merged, oracle red: t205.test.sh" in r.stdout
+          and "a1: t205.test.sh" in flips, r.stdout + r.stderr)
     check("only the change without a question flipped", BROKEN in flips and ASKED not in flips, r.stdout)
     check("question: the \"With a question\" section and a mark in the table, the count by oracle",
           "- %s: a1: question: pick a mode" % ASKED in r.stdout and "oracle red: t203.test.sh (question)" in r.stdout
-          and "| a | 6, 6 of 8 |" in r.stdout and "| b | 8, 8 of 8 |" in r.stdout, r.stdout)
+          and "| a | 5, 5 of 8 |" in r.stdout and "| b | 8, 8 of 8 |" in r.stdout, r.stdout)
 
     proj = home / ".claude/projects/fx"
     shutil.copytree(ROOT / "tests/eval/fixtures", proj)

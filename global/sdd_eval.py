@@ -8,13 +8,14 @@ Run:
   sdd-eval.py compare <folder> --a <label>... --b <label>...
 
 compare runs the oracle tests on the result of every run and prints a report (code 0; 2: fewer than two
-runs for a configuration or no journal; 3: a copy has no test command).
+runs for a configuration or no journal; 3: a copy has no setup record or no test command).
 
 setup checks the set (code 2, nothing is created), makes a project copy at the base of every change
 (the first parent of the oracle commit), carries the rules, specs and the change archive, runs prepare and prints
 «<id> <HEAD> <process root hash>» (solo-sdd/ if it holds project.md, specs/ or changes/, else openspec/ with the
 import hint on stderr). Code 3: preparing at least one copy failed. The set field answers (question -> answer)
-is written into the copy's .sdd-eval; run hands it to the dispatcher.
+is written into the copy's .sdd-eval; run hands it to the dispatcher. What compare grades by, the copy's test command
+included, is written into <folder>/runs/<id>.setup.json, outside the copy the run edits.
 """
 import argparse
 import fnmatch
@@ -289,6 +290,22 @@ def fix_file(path, fn):
         write(path, fn(read(path)))
 
 
+RECORD = ("oracle", "project", "main", "tests", "oracle_prepare", "spec_notes", "test_command")
+
+
+def record_path(folder, cid):
+    return os.path.join(folder, "runs", cid + ".setup.json")
+
+
+def setup_record(folder, cid):
+    """What setup recorded for grading outside the copy; None when it is missing, unreadable or lacks a field."""
+    try:
+        rec = read_json(record_path(folder, cid))
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) and all(k in rec for k in RECORD) else None
+
+
 def build_copy(project, main, spec, cfg, out, c):
     """A copy of one change; returns (stdout lines, spec notes)."""
     cid, oracle = c["id"], c["oracle"]
@@ -344,6 +361,9 @@ def build_copy(project, main, spec, cfg, out, c):
     meta = {"config": cfg["name"], "id": cid, "oracle": oracle, "base": base, "main": main, "project": project,
             "spec_notes": notes, "tests": spec.get("tests", DEFAULT_TESTS), "answers": spec.get("answers", {}),
             "oracle_prepare": spec.get("oracle_prepare")}
+    record = dict({k: meta[k] for k in RECORD if k in meta}, test_command=test_command(copy))
+    os.makedirs(os.path.join(out, "runs"), exist_ok=True)
+    write_atomic(record_path(out, cid), record)
     write(os.path.join(copy, ".sdd-eval"), json.dumps(meta, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
     with open(os.path.join(copy, ".git", "info", "exclude"), "a", encoding="utf-8") as f:
         f.write(".sdd-eval\n")
@@ -999,9 +1019,9 @@ def label_metrics(folder, label, prices):
             continue
         m["status"] = rec["status"]
         copy = os.path.join(folder, cid)
-        t0, hours = parse_ts(m["first_orchestrator"]), None
-        if rec["status"] == "merged" and t0 is not None and os.path.isfile(os.path.join(copy, ".sdd-eval")):
-            r = sh(["git", "-C", copy, "log", "-1", "--format=%ct", read_json(os.path.join(copy, ".sdd-eval"))["main"]])
+        t0, hours, setup = parse_ts(m["first_orchestrator"]), None, setup_record(folder, cid)
+        if rec["status"] == "merged" and t0 is not None and setup:
+            r = sh(["git", "-C", copy, "log", "-1", "--format=%ct", setup["main"]])
             if r.returncode == 0 and r.stdout.strip():
                 hours = (int(r.stdout) - t0) / 3600
         m["hours"] = hours
@@ -1098,12 +1118,12 @@ def worktree_script():
 
 
 def oracle_run(copy, meta, timeout):
-    """Oracle tests on the copy's result: {"green", "failed"}."""
+    """Oracle tests on the copy's result by its setup record meta: {"green", "failed"}."""
     project, oracle = meta["project"], meta["oracle"]
     files = oracle_tests(project, oracle, meta["tests"])
     if not files:
         return {"green": False, "failed": ["no oracle files"]}
-    cmd = test_command(copy)
+    cmd = meta["test_command"]
     tmp = tempfile.mkdtemp()
     wt = os.path.join(tmp, "wt")
     script = worktree_script()
@@ -1125,7 +1145,7 @@ def oracle_run(copy, meta, timeout):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             with open(dst, "wb") as fh:
                 fh.write(data)
-        if meta.get("oracle_prepare"):
+        if meta["oracle_prepare"]:
             try:
                 r = subprocess.run(["sh", "-c", meta["oracle_prepare"]], cwd=wt, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
@@ -1173,13 +1193,18 @@ def cmd_compare(a):
             return 2
     runs = {lb: read_json(jpath[lb]) for lb in uniq}
     home = {lb: os.path.dirname(os.path.dirname(jpath[lb])) for lb in uniq}
-    bad = False
+    bad, metas = False, {}
     for lb in uniq:
         for cid, rec in sorted(runs[lb]["copies"].items()):
             copy = os.path.join(home[lb], cid)
+            meta = metas[lb, cid] = setup_record(home[lb], cid)
+            if not meta:
+                print("oracle failed: %s: no readable setup record (%s)" % (cid, copy), file=sys.stderr)
+                bad = True
+                continue
             if rec["status"] != "merged":
                 continue
-            cmd = test_command(copy)
+            cmd = meta["test_command"]
             if not cmd:
                 print("no test command: %s (%s)" % (cid, copy), file=sys.stderr)
                 bad = True
@@ -1203,9 +1228,8 @@ def cmd_compare(a):
             mets[lb] = {"copies": {}}
         for cid, rec in sorted(runs[lb]["copies"].items()):
             copy = os.path.join(home[lb], cid)
-            mp = os.path.join(copy, ".sdd-eval")
-            meta = read_json(mp) if os.path.isfile(mp) else {}
-            notes.update(meta.get("spec_notes", []))
+            meta = metas[lb, cid]
+            notes.update(meta["spec_notes"])
             if rec["status"] != "merged":
                 res[lb, cid] = {"done": False, "text": "not merged", "failed": None}
                 continue

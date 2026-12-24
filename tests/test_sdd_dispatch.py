@@ -576,6 +576,26 @@ class LandTest(LandBase):
         self.put(self.main, "solo-sdd/config", "mode: team\ndelivery.merge-by: agent\n")
         self.assertEqual(self.land().returncode, 0)
 
+    def test_before_a_dirty_folder(self):
+        # Requirement: Local land command, scenarios Human merge, Broken settings and No sdd-pr.py in a dirty folder
+        self.make_change()
+        self.put(self.main, "AGENTS.md", "someone else's edit\n")
+        head = g(self.main, "rev-parse", "HEAD")
+        alone = os.path.join(self.tmp, "alone")
+        os.makedirs(alone)
+        shutil.copy(SCRIPT, alone)
+        for config, script, code, line in (
+                ("delivery.merge-by: human\n", SCRIPT, 8, "not merged: waits for human merge: branch change/c"),
+                ("delivery.merge-by: bot\n", SCRIPT, 1, "not merged: settings: solo-sdd/config:1"),
+                ("", os.path.join(alone, "sdd_dispatch.py"), 1, "not merged: no sdd-pr.py next to the script")):
+            with self.subTest(line):
+                self.put(self.main, "solo-sdd/config", config)
+                r = self.land(script=script)
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                self.assertTrue(r.stdout.startswith(line), r.stdout)
+                self.assert_rolled_back(head)
+                self.assertEqual(pathlib.Path(self.main, "AGENTS.md").read_text(), "someone else's edit\n")
+
     def test_human_merge_in_the_skills(self):
         # Requirement: Waiting for a human merge, scenario Two changes: the report line and the exit from the waiting list
         skills = SCRIPT.parent.parent / "skills"

@@ -52,7 +52,7 @@ In `accept` the `VALIDATE` field SHALL match on exit code 0, and the `LIVE` fiel
 - **THEN** the three lines follow the mismatch line and no `… earlier lines cut` line is printed
 
 ### Requirement: Local land command
-`sdd-dispatch.py land-local <MAIN> <WORKTREE> <id> [--check <command>]...` SHALL stop at the first failure: before the merge, edited tracked files of `MAIN` give code 2, a branch writing a file `MAIN` has untracked code 6; the merge by `delivery.local-merge`, a conflict: abort, code 6; `sdd-worktree.py transport`, code 3: `reset --keep` to the pre-merge commit, code 6. Codes 2 and 6 name the files; `sdd-worktree.py` output is printed as is.
+`sdd-dispatch.py land-local <MAIN> <WORKTREE> <id> [--check <command>]...` SHALL stop at the first failure: `delivery.merge-by: human` gives code 8 first; before the merge, edited tracked files of `MAIN` give code 2, a branch writing a file `MAIN` has untracked code 6; the merge by `delivery.local-merge`, a conflict: abort, code 6; `sdd-worktree.py transport`, code 3: `reset --keep` to the pre-merge commit, code 6. Codes 2 and 6 name the files; `sdd-worktree.py` output is printed as is.
 
 #### Scenario: A merge conflict
 - **WHEN** merging `change/b` gives a conflict in `README.md`
@@ -113,6 +113,18 @@ In `accept` the `VALIDATE` field SHALL match on exit code 0, and the `LIVE` fiel
 #### Scenario: Squash without an own commit
 - **WHEN** `delivery.local-merge` is `squash` and `change/b` has no own commit along the first parent other than merge and empty commits
 - **THEN** code 1 with "not merged: merge: no title in the last own commit of the branch", the main branch is unchanged
+
+#### Scenario: Human merge before a dirty folder
+- **WHEN** `delivery.merge-by` is `human` and the tracked `AGENTS.md` is changed in `MAIN`
+- **THEN** code 8 with the line `not merged: waits for human merge: branch change/<id>`, not code 2; the main branch, the edit, the branch and the worktree are unchanged
+
+#### Scenario: Broken settings in a dirty folder
+- **WHEN** `solo-sdd/config` of `MAIN` cannot be read by its rules and a tracked file of `MAIN` is changed
+- **THEN** code 1 with the line `not merged: settings: <error>`, the merge does not start
+
+#### Scenario: No sdd-pr.py next to the script in a dirty folder
+- **WHEN** `sdd-pr.py` is not next to `sdd-dispatch.py` and a tracked file of `MAIN` is changed
+- **THEN** code 1 with the line `not merged: no sdd-pr.py next to the script`, the merge does not start
 
 ### Requirement: Local land checks and cleanup
 After the merge and the transfer `land-local` SHALL run every `--check` and `solo-sdd validate --all` once each. All passed: `sdd-worktree.py remove`, `git branch -d change/<id>` (`-D` after `squash` and `rebase`: a squashed branch is not merged by hash), code 0 and the merge hash. A failure of `remove` or the branch deletion does not roll back the merge: code 1 with the line "merged <hash>, not cleaned: <step>: <error>".
