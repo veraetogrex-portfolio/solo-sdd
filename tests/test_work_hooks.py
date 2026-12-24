@@ -1963,22 +1963,38 @@ class ProcessRoot(HookCase):
 
 # ---------- Requirement: Review before archive. The actor's transcript decides: a code edit needs a `Review:` agent after the first one ----------
 
-R5 = APP5 = TASKS5 = EDIT5 = REVIEW5 = TICK5 = BASH5 = None
+R5 = APP5 = TASKS5 = EDIT5 = REVIEW5 = TICK5 = BASH5 = REVIEWED5 = None
 _n5 = [0]
 
 
-def _tool(name, **ti):
-    return {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": ti}]}}
+def _tool(name, _id=None, **ti):
+    block = {"type": "tool_use", "name": name, "input": ti}
+    if _id:
+        block["id"] = _id
+    return {"type": "assistant", "message": {"content": [block]}}
+
+
+def _result(tool_use_id, error=False):
+    """A tool result line: the error one is the content of a real hook-refused Agent launch (2026-11-30)."""
+    if error:
+        text = ("PreToolUse:Agent hook error: Check subagent on model sonnet. Review, acceptance and judgement run on the main "
+                "model: launch without model (inherits the session model) or with a model from the list: opus, fable.")
+        return {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "content": text, "is_error": True, "tool_use_id": tool_use_id}]},
+                "toolUseResult": "Error: " + text}
+    return {"type": "user", "message": {"role": "user", "content": [
+        {"tool_use_id": tool_use_id, "type": "tool_result", "content": [{"type": "text", "text": "Important: 0"}]}]}}
 
 
 def r5_fixture():
-    global R5, APP5, TASKS5, EDIT5, REVIEW5, TICK5, BASH5
+    global R5, APP5, TASKS5, EDIT5, REVIEW5, TICK5, BASH5, REVIEWED5
     R5 = os.path.join(H, "proj5")
     APP5, TASKS5 = os.path.join(R5, "src/app.py"), os.path.join(R5, "solo-sdd/changes/add-words/tasks.md")
     os.makedirs(os.path.dirname(APP5)); os.makedirs(os.path.dirname(TASKS5))
     open(APP5, "w").write("x = 1\n"); open(TASKS5, "w").write("- [ ] one\n")
     git2("init", "-q", cwd=R5)
-    EDIT5, REVIEW5, TICK5 = _tool("Edit", file_path=APP5), _tool("Agent", description="Review: add-words", prompt="x"), _tool("Edit", file_path=TASKS5)
+    EDIT5, REVIEW5, TICK5 = _tool("Edit", file_path=APP5), _tool("Agent", "rv5", description="Review: add-words", prompt="x"), _tool("Edit", file_path=TASKS5)
+    REVIEWED5 = [REVIEW5, _result("rv5")]
     BASH5 = [_tool("Bash", command="cat > src/app.py <<'EOF'\nx = 2\nEOF"),
              {"type": "user", "toolUseResult": {"stdout": "", "bashEditDiff": {"changedFiles": [APP5]}}}]
 
@@ -2036,24 +2052,49 @@ class ReviewBeforeArchive(HookCase):
             assert archive5([EDIT5], cmd=c) is None, "not an archive run: " + c
 
     def test_review_before_archive_review_only_before_the_code(self):
-        assert archive5([REVIEW5, EDIT5]), "a review before the first code edit does not count"
+        assert archive5(REVIEWED5 + [EDIT5]), "a review before the first code edit does not count"
 
     def test_review_before_archive_fixes_after_the_review(self):
-        assert archive5([EDIT5, REVIEW5, EDIT5, TICK5]) is None, "Nit fixes after the review pass"
+        assert archive5([EDIT5] + REVIEWED5 + [EDIT5, TICK5]) is None, "Nit fixes after the review pass"
 
     def test_review_before_archive_only_artifacts_after_the_review(self):
-        assert archive5([REVIEW5, TICK5]) is None, "only artifacts: no code edit"
-        assert archive5([EDIT5, REVIEW5, TICK5]) is None
+        assert archive5(REVIEWED5 + [TICK5]) is None, "only artifacts: no code edit"
+        assert archive5([EDIT5] + REVIEWED5 + [TICK5]) is None
 
     def test_review_before_archive_a_bash_edit(self):
         r = archive5(BASH5)
         assert r and "src/app.py" in r, r
-        assert archive5(BASH5 + [REVIEW5]) is None
+        assert archive5(BASH5 + REVIEWED5) is None
 
     def test_review_before_archive_an_orchestrator_subagent(self):
-        assert archive5([EDIT5], sub=[EDIT5, REVIEW5]) is None, "the orchestrator's own transcript decides"
-        r = archive5([EDIT5, REVIEW5], sub=[EDIT5])
+        assert archive5([EDIT5], sub=[EDIT5] + REVIEWED5) is None, "the orchestrator's own transcript decides"
+        r = archive5([EDIT5] + REVIEWED5, sub=[EDIT5])
         assert r and "src/app.py" in r, "a review in the main session does not count for the orchestrator: %s" % r
+
+    def test_review_before_archive_a_refused_review_launch(self):
+        r = archive5([EDIT5, REVIEW5, _result("rv5", error=True)])
+        assert r and "src/app.py" in r, "a review launch a hook refused does not count: %s" % r
+        assert archive5([EDIT5, REVIEW5, _result("other")]), "a result of another call does not count"
+
+    def test_review_before_archive_a_review_with_no_result(self):
+        r = archive5([EDIT5, REVIEW5])
+        assert r and "src/app.py" in r, "a review with no result does not count: %s" % r
+        odd = [{"type": "user", "message": {"role": "user", "content": "plain text"}},
+               {"type": "user", "message": {"content": ["x", {"type": "tool_result", "tool_use_id": ["rv5"]}]}},
+               {"type": "api-request-blob", "message": {"content": [{"type": "tool_result", "tool_use_id": "rv5"}]}}]
+        r = archive5([EDIT5, REVIEW5] + odd)
+        assert r and "src/app.py" in r, "malformed or non-user result lines neither open the gate nor fail it open: %s" % r
+        assert archive5([EDIT5, REVIEW5] + odd + [_result("rv5")]) is None, "the reader goes on past malformed lines"
+
+    def test_review_before_archive_a_review_launched_before_the_edit(self):
+        r = archive5([REVIEW5, EDIT5, _result("rv5")])
+        assert r and "src/app.py" in r, "the call itself must come after the first edit: %s" % r
+
+    def test_review_before_archive_every_file_tool(self):
+        for t in (_tool("Write", file_path=APP5, content="x"), _tool("MultiEdit", file_path=APP5, edits=[]),
+                  _tool("NotebookEdit", notebook_path=APP5, new_source="x")):
+            r = archive5([t])
+            assert r and "src/app.py" in r, "%s -> %s" % (t, r)
 
     def test_review_before_archive_an_unreadable_transcript(self):
         h = os.path.realpath(tempfile.mkdtemp(prefix="wh-home5-"))
