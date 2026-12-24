@@ -21,8 +21,26 @@ def check(name, good, detail):
     print(("ok   " if good else "FAIL ") + name + ": " + detail)
 
 
-def tool(name, **ti):
-    return {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": ti}]}}
+def tool(name, _id=None, **ti):
+    block = {"type": "tool_use", "name": name, "input": ti}
+    if _id:
+        block["id"] = _id
+    return {"type": "assistant", "message": {"content": [block]}}
+
+
+# the content of a real hook-refused Agent launch (2026-11-30), private context fields removed
+REFUSED = ("PreToolUse:Agent hook error: Check subagent on model sonnet. Review, acceptance and judgement run on the main "
+           "model: launch without model (inherits the session model) or with a model from the list: opus, fable.")
+
+
+def result(tool_use_id, error=False):
+    block = {"type": "tool_result", "content": REFUSED if error else "Important: 0", "tool_use_id": tool_use_id}
+    if error:
+        block["is_error"] = True
+    line = {"type": "user", "message": {"role": "user", "content": [block]}}
+    if error:
+        line["toolUseResult"] = "Error: " + REFUSED
+    return line
 
 
 def guard(home, proj, lines, n):
@@ -55,11 +73,13 @@ try:
         pathlib.Path(p).write_text("x\n")
     os.makedirs(home)
     subprocess.run(["git", "init", "-q", proj], check=True, stdin=subprocess.DEVNULL)
-    edit, review, tick = tool("Edit", file_path=app), tool("Agent", description="Review: add-words", prompt="x"), tool("Edit", file_path=tasks)
+    edit, review, tick = tool("Edit", file_path=app), tool("Agent", "rv1", description="Review: add-words", prompt="x"), tool("Edit", file_path=tasks)
     r = guard(home, proj, [edit], 1)
     check("1 no review: refused", "src/app.py" in r and "Review:" in r, r)
-    r = guard(home, proj, [edit, review, edit, tick], 2)
+    r = guard(home, proj, [edit, review, result("rv1"), edit, tick], 2)
     check("1 review, then a Nit fix and a tasks.md tick: passes", r == "passed", r)
+    r = guard(home, proj, [edit, review, result("rv1", error=True)], 3)
+    check("1 a review launch a hook refused: refused", "src/app.py" in r and "Review:" in r, r)
 
     # Python, not a shell file: a temporary folder may be mounted without exec rights
     wt = os.path.join(tmp, "wt")
