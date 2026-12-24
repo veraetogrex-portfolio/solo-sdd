@@ -1,5 +1,5 @@
 """solo-sdd entry point: command parsing."""
-import difflib, os, shlex, subprocess, sys, tempfile
+import difflib, os, re, shlex, subprocess, sys, tempfile
 
 from solo_sdd import __version__, doctor, hooks, import_openspec, integration_run, integrations, keywords, layout, process_cli, process_format, providers, review_rules, settings, settings_ui
 from solo_sdd import init as project_init
@@ -58,7 +58,8 @@ COMMANDS = """solo-sdd commands:
   import openspec [folder] [--write] plan of converting openspec/ into solo-sdd/; --write creates solo-sdd/, openspec/ stays
   ignore [--write]                   the git.ignore lines no rule of the repository's .gitignore files outside the solo-sdd
                                      block hides (every ! line too) and the tracked files they hide; --write puts them
-                                     between # solo-sdd:begin and # solo-sdd:end of .gitignore, other bytes kept"""
+                                     between # solo-sdd:begin and # solo-sdd:end of the .gitignore next to the nearest
+                                     solo-sdd/ tree (none: of the repository root), other bytes kept"""
 
 
 IGNORE_BEGIN, IGNORE_END = "# solo-sdd:begin", "# solo-sdd:end"
@@ -66,23 +67,23 @@ IGNORE_BEGIN, IGNORE_END = "# solo-sdd:begin", "# solo-sdd:end"
 GIT_PLACE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")
 
 
-def ignore_block(text):
+def ignore_block(text, name=".gitignore"):
     """(start, end) offsets of the solo-sdd block of a .gitignore text (end after its end line), None without one;
-    ValueError naming .gitignore:<line> for a begin without its end, an end without its begin or a second block."""
+    ValueError naming <name>:<line> for a begin without its end, an end without its begin or a second block."""
     found, start, offset = None, None, 0
     for n, line in enumerate(text.split("\n"), 1):
         mark = line.rstrip("\r")
         if mark == IGNORE_BEGIN and (start is not None or found):
-            raise ValueError(".gitignore:%d: a second %s; nothing written" % (n, IGNORE_BEGIN))
+            raise ValueError("%s:%d: a second %s; nothing written" % (name, n, IGNORE_BEGIN))
         if mark == IGNORE_BEGIN:
             start = (n, offset)
         elif mark == IGNORE_END and start is None:
-            raise ValueError(".gitignore:%d: %s without %s; nothing written" % (n, IGNORE_END, IGNORE_BEGIN))
+            raise ValueError("%s:%d: %s without %s; nothing written" % (name, n, IGNORE_END, IGNORE_BEGIN))
         elif mark == IGNORE_END:
             found, start = (start[1], min(offset + len(line) + 1, len(text))), None
         offset += len(line) + 1
     if start is not None:
-        raise ValueError(".gitignore:%d: %s without %s; nothing written" % (start[0], IGNORE_BEGIN, IGNORE_END))
+        raise ValueError("%s:%d: %s without %s; nothing written" % (name, start[0], IGNORE_BEGIN, IGNORE_END))
     return found
 
 
@@ -98,10 +99,11 @@ def ignore_text(text, lines):
     return text + (eol if text and block and not text.endswith("\n") else "") + block
 
 
-def ignore_hidden(top, text, items):
+def ignore_hidden(top, prefix, text, items):
     """{item: '<file>:<line>: <pattern>'} of the items a rule of the repository's .gitignore files outside the block
-    hides; a fresh repository holds copies of the .gitignore files on each item's way, so .git/info/exclude and the
-    global excludes file, which do not travel with the repository, never count."""
+    hides; prefix: the project folder from top ("" or "app/"), text: its .gitignore, which holds the block. A fresh
+    repository holds copies of the .gitignore files on each item's way, so .git/info/exclude and the global excludes
+    file, which do not travel with the repository, never count."""
     span = ignore_block(text)
     outside = text[:span[0]] + text[span[1]:] if span else text
     env = {k: v for k, v in os.environ.items() if k not in GIT_PLACE}
@@ -109,41 +111,60 @@ def ignore_hidden(top, text, items):
         subprocess.run(["git", "init", "-q", "--template=", tmp], env=env, check=True, capture_output=True,
                        stdin=subprocess.DEVNULL)
         for item in items:
-            folders = item.rstrip("/").split("/")[:-1]
+            folders = (prefix + item).rstrip("/").split("/")[:-1]
             for k in range(len(folders) + 1):
                 rel = os.path.join(*(folders[:k] + [".gitignore"]))
                 src, dst = os.path.join(top, rel), os.path.join(tmp, rel)
                 if os.path.isfile(src) and not os.path.lexists(dst):
                     os.makedirs(os.path.dirname(dst), exist_ok=True)
-                    if k == 0:
+                    if k == prefix.count("/"):
                         with open(dst, "w", encoding="utf-8", newline="") as f:
                             f.write(outside)
                     else:
                         with open(src, "rb") as f, open(dst, "wb") as g:
                             g.write(f.read())
         r = subprocess.run(["git", "-C", tmp, "-c", "core.excludesFile=" + os.devnull, "check-ignore", "-v", "-n", "-z",
-                            "--no-index", "--stdin"], input="".join(i + "\0" for i in items), env=env,
+                            "--no-index", "--stdin"], input="".join(prefix + i + "\0" for i in items), env=env,
                            capture_output=True, text=True)
     if r.returncode > 1:
         raise ValueError("git check-ignore: " + r.stderr.strip())
     f = r.stdout.split("\0")
-    return {f[i + 3]: "%s:%s: %s" % tuple(f[i:i + 3]) for i in range(0, len(f) - 3, 4)
+    return {f[i + 3][len(prefix):]: "%s:%s: %s" % tuple(f[i:i + 3]) for i in range(0, len(f) - 3, 4)
             if f[i] and not f[i + 2].startswith("!")}
 
 
+def ignore_prefix(top, folder):
+    """The project folder of `solo-sdd ignore` run in folder, from the repository root top: "" or "app/". The folder of
+    the nearest solo-sdd/ tree upward, as `config` finds it; a tree outside the repository does not count."""
+    tree = process_format.find_tree(folder)
+    code, out, _ = settings.git(str(tree.parent), "rev-parse", "--show-toplevel", "--show-prefix") if tree else (1, "", "")
+    return out[len(top) + 1:-1] if not code and out.startswith(top + "\n") else ""
+
+
+def ignore_from_top(prefix, item):
+    """A git.ignore item of the project folder prefix as a pattern that means the same from the repository root."""
+    if not prefix:
+        return item
+    keep, body = ("!", item[1:]) if item.startswith("!") else ("", item)
+    deep = "" if "/" in body.rstrip("/") else "**/"  # git matches a name without a slash at any depth
+    return "%s/%s%s%s" % (keep, re.sub(r"([\\*?\[])", r"\\\1", prefix), deep, body[1:] if body.startswith("/") else body)
+
+
 def ignore(folder=".", write=False):
-    """`solo-sdd ignore [--write]`: the git.ignore lines no rule outside the solo-sdd block of .gitignore hides, put
-    into that block with --write; a refusal changes no file. The exit code."""
+    """`solo-sdd ignore [--write]`: the git.ignore lines of the project folder no rule outside the solo-sdd block of its
+    .gitignore hides, put into that block with --write; a refusal changes no file. The exit code."""
     r = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                        stdin=subprocess.DEVNULL, env=dict(os.environ, LC_ALL="C"))
     if r.returncode:
         print("not a git repository: %s; nothing written" % (r.stderr.strip() or folder))
         return 1
     top = r.stdout.rstrip("\n")
-    path = os.path.join(top, ".gitignore")
+    prefix = ignore_prefix(top, folder)
+    base = os.path.join(top, prefix.rstrip("/")) if prefix else top
+    path, name = os.path.join(base, ".gitignore"), prefix + ".gitignore"
     try:
-        value = settings.read_settings(top)[settings.IGNORE_KEY][0]
-        why = settings.tree_refusal(top, value)
+        value = settings.read_settings(base)[settings.IGNORE_KEY][0]
+        why = settings.tree_refusal(base, value)
         if why:
             raise ValueError("%s: %s" % (settings.SETTINGS_FILE, why))
         items = [i for i in value.split(", ") if i]
@@ -155,23 +176,27 @@ def ignore(folder=".", write=False):
         print("%s; nothing written" % e)
         return 1
     try:
-        hidden = ignore_hidden(top, text, [i for i in items if not i.startswith("!")])
+        ignore_block(text, name)  # a broken block is named with its folder; the calls below meet none
+        hidden = ignore_hidden(top, prefix, text, [i for i in items if not i.startswith("!")])
         lines = [i for i in items if i not in hidden]
         new = ignore_text(text, lines)
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         print(e)
         return 1
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".exclude") as f:
-        f.write("".join(i + "\n" for i in items))
+        f.write("".join(ignore_from_top(prefix, i) + "\n" for i in items))
         f.flush()
-        r = subprocess.run(["git", "-C", top, "ls-files", "-z", "-c", "-i", "--exclude-from=" + f.name],
+        r = subprocess.run(["git", "-C", base, "ls-files", "-z", "-c", "-i", "--exclude-from=" + f.name],
                            capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if r.returncode:  # a failed listing is no answer: the tracked paths it would name stay unknown
         print("cannot list the tracked files: %s; nothing written" % r.stderr.strip())
         return 1
     for item in items:
         print("%s: already hidden by %s, not in the block" % (item, hidden[item]) if item in hidden else item)
-    for tracked in sorted(p for p in r.stdout.split("\0") if p):
+    tracked_paths = sorted(p for p in r.stdout.split("\0") if p)
+    if tracked_paths and not os.path.samefile(os.curdir, base):
+        print("run git rm in %s: its paths count from there" % shlex.quote(base))
+    for tracked in tracked_paths:
         print("git tracks %s, the block does not remove it: git rm --cached -r -- %s" % (tracked, shlex.quote(tracked)))
     if new == text:
         print("no change")
@@ -182,9 +207,9 @@ def ignore(folder=".", write=False):
             with open(path, "w", encoding="utf-8", newline="") as f:
                 f.write(new)
         except OSError as e:
-            print("cannot write .gitignore: %s" % e.strerror)
+            print("cannot write %s: %s" % (name, e.strerror))
             return 1
-        print("wrote the solo-sdd block of .gitignore" if lines else "removed the solo-sdd block of .gitignore")
+        print("%s the solo-sdd block of %s" % ("wrote" if lines else "removed", name))
     return 0
 
 
@@ -419,6 +444,6 @@ def _main(argv=None):
         print(COMMANDS)
         return 0
     if argv:
-        print("solo-sdd: wrong command or arguments: " + " ".join(argv), file=sys.stderr)
+        print("solo-sdd: wrong command or arguments: " + settings.shown(" ".join(argv)), file=sys.stderr)
     print(COMMANDS)
     return 2

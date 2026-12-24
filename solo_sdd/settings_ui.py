@@ -13,6 +13,7 @@ import threading
 import unicodedata
 
 from solo_sdd import __version__, init, integrations, process_format as pf, settings, setup_detect, update_check
+from solo_sdd.settings import shown
 
 MIN_W, MIN_H = 40, 12
 STATE = "~/.local/share/solo-sdd"  # every install and uninstall writes its state and backups here
@@ -49,12 +50,6 @@ def fit(text, width):
         out.append(c)
         used += w
     return "".join(out)
-
-
-def shown(text):
-    """Text with every character a terminal would act on written as an escape: ESC is `\\x1b`."""
-    return "".join(c if c.isprintable() else "\\x%02x" % ord(c) if ord(c) < 256 else "\\u%04x" % ord(c)
-                   for c in text)
 
 
 class Screen:
@@ -575,7 +570,6 @@ class Screen:
     def save(self):
         """Write only the edited lines, as `config set` and `unset` do; never over a file changed since it was read."""
         self.mode = "list"
-        path = os.path.join(self.root, settings.SETTINGS_FILE)
         try:
             disk = settings.read_settings_text(self.root)
         except (OSError, UnicodeDecodeError) as e:
@@ -601,11 +595,9 @@ class Screen:
         if self.edits:
             new = self.edited_text()
             try:
-                with open(path, "w", encoding="utf-8", newline="") as f:
-                    f.write(new)
-            except OSError as e:
-                self.message = "cannot write %s: %s; %s" % (settings.SETTINGS_FILE, e.strerror, (
-                    "saved before it: " + ", ".join(done)) if done else "nothing written")
+                settings.write_settings(self.root, new)
+            except settings.SettingsError as e:
+                self.message = "%s; %s" % (e, "saved before it: " + ", ".join(done) if done else "nothing written")
                 return False
             done += list(self.edits)
             self.text, self.edits = new, {}

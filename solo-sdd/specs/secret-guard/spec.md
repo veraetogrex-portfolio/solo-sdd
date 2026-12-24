@@ -166,7 +166,7 @@ When `guard_env_write`, `guard_env_read` or `guard_secrets_bash` raises, or the 
 - **THEN** the call passes and `errors.log` holds the error
 
 ### Requirement: Unreadable guard input refused
-`guard` SHALL answer `deny` naming `guard input` and `~/.claude/hook-state/errors.log`, and write the error there, when stdin is not a JSON object, or a call of Bash, Read, Grep, Write, Edit, MultiEdit or NotebookEdit has a `tool_input` that is not an object or a `cwd` that is not a string. A present `command`, `file_path` or `notebook_path` that is not a string SHALL deny naming its secret check instead. Other tools pass as before.
+`guard` SHALL answer `deny` naming `guard input` and `~/.claude/hook-state/errors.log`, and write the error there, when stdin is not a JSON object, or a call of Bash, Monitor, Read, Grep, Write, Edit, MultiEdit or NotebookEdit has a `tool_input` that is not an object or a `cwd` that is not a string. A present `command`, `file_path` or `notebook_path` that is not a string SHALL deny naming its secret check instead. Other tools pass as before.
 
 #### Scenario: Stdin is not a JSON object
 - **WHEN** `guard` gets `[1]`, an empty stdin or text that is not JSON
@@ -181,5 +181,9 @@ When `guard_env_write`, `guard_env_read` or `guard_secrets_bash` raises, or the 
 - **THEN** no answer comes
 
 #### Scenario: Hostile command text
-- **WHEN** `guard` gets a Bash command with unbalanced quotes, an unterminated heredoc, nested `$(` and backquotes (1,000 levels of `$(` at most), or 100,000 characters of `\"` pairs or of `a |` inside one quoted `grep` pattern, none naming a secret
+- **WHEN** `guard` gets a Bash command with unbalanced quotes, an unterminated heredoc, nested `$(` and backquotes (1,000 levels of `$(` at most), or 100,000 characters of `\"` pairs or of `a |` inside one quoted `grep` pattern, none naming a secret or a form another check refuses
 - **THEN** no answer comes, `errors.log` stays empty, and each call returns within 5 s of the guard's CPU time
+
+#### Scenario: Monitor input
+- **WHEN** `guard` gets a `Monitor` call whose `tool_input` is `["x"]`, one with `cwd` `5`, one with `command` `["cat", ".env"]`, and one with a `ws` object (Monitor's WebSocket source, which runs no shell command) and no `command`
+- **THEN** the first two are denied naming `guard input`, the third is denied naming `guard_secrets_bash`, and the last gets no answer

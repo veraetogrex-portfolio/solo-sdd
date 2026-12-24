@@ -243,7 +243,7 @@ not run: 0; leaked: 0; unreadable: 0; not made: 0
 | Order | 3. Inventory | gate (code) |  | the `stop` hook returns the agent on uncommitted edits; `solo-sdd check --point ship` holds a gate FAIL |
 | Order | 4. Secrets | gate (code) |  | the guard refuses `git add` of `.env` and secret files |
 | Order | 5. Commits | method |  |  |
-| Order | 6. Push | gate (code) |  | the history guard of `guard` refuses a forced push (`--force`, `-f`, `--force-with-lease`, a `+` refspec) and `git reset --hard` |
+| Order | 6. Push | gate (code) |  | the history guard of `guard` refuses a forced push (`--force`, `-f`, `--force-with-lease`, `--mirror`, a `+` refspec) and `git reset --hard` |
 | Order | 7. PR | gate (code) |  | the merge guard sends merges through `sdd-pr.py`, whose gates hold |
 | Order | 8. Sync | method |  |  |
 | Order | 9. Check | gate (text) | hook: no | the agent's own comparison; the open PR gate of `stop` covers part of it |
@@ -315,7 +315,7 @@ not run: 0; leaked: 0; unreadable: 0; not made: 0
 | Order | 3. Claim | gate (code) |  | the CLAIM guard writes and checks CLAIM by the session id |
 | Order | 4. Context | method |  |  |
 | Order | 4a. Check before code | gate (text) | hook: yes | a write guard refusing the first code edit of a change when no `Analyze:` or `Judge:` subagent ran and `process.analyze` is on |
-| Order | 5. Implementation | gate (code) |  | the Agent guard allows a subagent only the role tags and their models |
+| Order | 5. Implementation | gate (text) | hook: yes | the Agent guard could refuse an untagged or `Implement:` subagent of the main session while it holds a CLAIM and `agents.executor` is not `codex`; under the dispatcher it already refuses one from the orchestrator |
 | Order | 6. Checks | gate (text) | hook: no | which run is the module's and which the suite's is read from the project's command table |
 | Order | 7. Live test | gate (text) | hook: no | whether a run is the live scenario is a judgement |
 | Order | 7a. Independent acceptance | gate (code) |  | the archive guard refuses `solo-sdd archive` without a `Review:` agent after the first code edit |
@@ -390,6 +390,7 @@ The `hook: yes` rows above, for the owner to plan as changes.
 | `spec-dispatch` | Order | 1. Subagent depth | the Agent guard could refuse an `Orchestrator` launch while the spawn depth is below 2 |
 | `spec-next` | Order | 0. Legacy tree | a write guard refusing change edits in a project with `openspec/` and no `solo-sdd/` |
 | `spec-next` | Order | 4a. Check before code | a write guard refusing the first code edit of a change when no `Analyze:` or `Judge:` subagent ran and `process.analyze` is on |
+| `spec-next` | Order | 5. Implementation | the Agent guard could refuse an untagged or `Implement:` subagent of the main session while it holds a CLAIM and `agents.executor` is not `codex` |
 | `spec-plan` | Order | 0. Legacy tree | a write guard refusing change edits in a project with `openspec/` and no `solo-sdd/` |
 | `spec-plan` | Order | 7a. Cross-check | a Bash guard refusing the plan commit when no `Analyze:` or `Judge:` subagent ran after the changes were created |
 | `spec-plan` | Bug fix | 5. tasks.md | `solo-sdd validate` could check `process.bugfix-max-tasks` for a change whose name holds `fix` |
