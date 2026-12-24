@@ -50,6 +50,10 @@ Every registered key SHALL have a type, its allowed values and a default; a key 
 - **WHEN** there is no `solo-sdd/config`, and `AGENTS.md` has `## Delivery` with `- Mode: pr`
 - **THEN** `config get delivery.mode` prints `pr` on stdout and `source: AGENTS.md` on stderr
 
+#### Scenario: A value the file cannot hold
+- **WHEN** `config set delivery.base` runs with `main`, a vertical tab and `x`, or `config set delivery.owner-only` with `a`, a vertical tab and `delivery.mode:pr` (a second setting line once the file is read)
+- **THEN** exit 1, the message names the key and `line separator` with no traceback, and the file is unchanged; the same for every other character the file's reader ends a line at (each break of `str.splitlines`), and with `not UTF-8` for a byte that is not UTF-8 text; `init --set` refuses the same values before it creates a file
+
 ### Requirement: Readers use the settings
 The dispatch plan, `spec-dispatch`, `ship`, `spec-next` and the `stop` hook SHALL read the delivery mode and merge method, the orchestrator limit, the review rounds and the reply language from the settings. Without the key in the file they SHALL keep the old source (`## Delivery` of `AGENTS.md`, `SOLO_SDD_REPLY_LANG`) before the default. In a worktree that lacks the git-ignored file, the hooks SHALL read the main checkout's, except keys `solo-sdd check` shares (`integrations`, `delivery.base`).
 
@@ -352,7 +356,7 @@ A `git.ignore` value SHALL be refused with exit 1 and the file unchanged (by `co
 - **THEN** exit 1 names `*.md` and `AGENTS.md`, the file is unchanged
 
 ### Requirement: Ignore command
-`solo-sdd ignore` SHALL print each `!` item of `git.ignore` and each other item no rule of the repository's `.gitignore` files outside its block hides (not `.git/info/exclude` or global excludes); `--write` SHALL put them between `# solo-sdd:begin` and `# solo-sdd:end` of the root `.gitignore` (no file or block: created; an empty list removes the block), other bytes kept. A tracked path of a hiding item SHALL be named with a shell-quoted `git rm --cached -r -- <path>` and stay tracked.
+`solo-sdd ignore` SHALL print each `!` item of `git.ignore` and each other item no rule of the repository's `.gitignore` files outside its block hides (not `.git/info/exclude` or global excludes); `--write` SHALL put them between `# solo-sdd:begin` and `# solo-sdd:end` of the project folder's `.gitignore` (no file or block: created; an empty list removes the block), other bytes kept. A tracked path of a hiding item SHALL be named by a shell-quoted `git rm --cached -r -- <path>` and stay tracked.
 
 #### Scenario: A repeated write
 - **WHEN** `solo-sdd ignore --write` runs twice
@@ -542,3 +546,44 @@ The command by which `spec-plan`, `report` and `work-status` count light commits
 #### Scenario: The count without a tree
 - **WHEN** the project has no `solo-sdd/` tree and the log has the commit `light: old`
 - **THEN** the count command lists `light: old`
+
+### Requirement: Project folder of the ignore command
+The project folder of `solo-sdd ignore` SHALL be the folder of the nearest `solo-sdd/` tree upward from where it runs, as for `solo-sdd config`; the repository root when there is no tree or the tree lies outside the repository. `git.ignore` SHALL be read there; its items and the printed tracked paths count from that folder, printed `.gitignore` names from the repository root. Run from another folder, it SHALL also print, with a tracked path, the folder to run `git rm` in.
+
+#### Scenario: A tree in a subfolder
+- **WHEN** the tree sits in `app/` of the repository, `app/solo-sdd/config` has `git.ignore: docs/waiting.md`, git tracks `app/docs/waiting.md` and `docs/waiting.md`, and `solo-sdd ignore --write` runs in `app/`
+- **THEN** the block of `app/.gitignore` has the one line `docs/waiting.md`, the output names `git rm --cached -r -- docs/waiting.md` once, the root `.gitignore` is unchanged
+
+#### Scenario: A root rule already hides it
+- **WHEN** the tree sits in `app/`, `app/solo-sdd/config` has `git.ignore: *.log, notes/`, the root `.gitignore` has `*.log`, and `solo-sdd ignore --write` runs in `app/`
+- **THEN** the block of `app/.gitignore` has `notes/` and no `*.log`
+
+#### Scenario: A tree outside the repository
+- **WHEN** the repository `inner/` without a tree lies in a project whose `solo-sdd/config` has `git.ignore: notes/`, and `solo-sdd ignore` runs in `inner/`
+- **THEN** it lists the default items, not `notes/`
+
+#### Scenario: Run from another folder
+- **WHEN** the tree sits in `app/` with `git.ignore: docs/waiting.md`, git tracks `app/docs/waiting.md`, and `solo-sdd ignore` runs in `app/docs/`
+- **THEN** besides `git rm --cached -r -- docs/waiting.md` the output has `run git rm in` with the path of `app/`; run in `app/` it has no such line
+
+### Requirement: Escaped setting output
+`solo-sdd config` SHALL never print a character that is not printable raw, the ends of its own output lines aside: in what `list`, `get`, `describe`, `set` and `unset` print, errors included, it SHALL stand as an escape (`\x1b` for ESC), the form the settings screen uses; in `list --json` as the JSON escape, so the parsed value is the value of the file. A printable value SHALL be printed as it is.
+
+#### Scenario: An escape character in a value
+- **WHEN** `solo-sdd/config` has `delivery.base: main`, directly followed by an ESC character and `x`
+- **THEN** `config list`, `config get delivery.base` and `config describe delivery.base` print `main\x1bx`, `config list --json` has `main\u001bx`, and no output holds the ESC character
+
+### Requirement: Settings file writes
+A command about to change `solo-sdd/config` (`config set` and `unset`, `integrations enable` and `disable`, the settings screen, `init`) SHALL refuse one that is a symlink, wherever it leads, before it changes any file, naming the link: exit 1, on the screen a message. It SHALL replace the file atomically: a write that fails SHALL leave the old bytes and no temporary file.
+
+#### Scenario: A symlinked settings file
+- **WHEN** `solo-sdd/config` is a symlink, dangling or to a file, and `config set dispatch.limit 3`, `integrations disable antislop`, `init --reconfigure --team` or a save on the settings screen runs
+- **THEN** the write is refused naming `solo-sdd/config is a symlink`, the link and its target are as before, a dangling target is not created, `AGENTS.md` is unchanged
+
+#### Scenario: A symlink and nothing to change
+- **WHEN** `solo-sdd/config` is a symlink to a valid file, and `init --yes` runs without `--reconfigure`, or `config set` gives the value the file has
+- **THEN** exit 0, the link and its target are as before
+
+#### Scenario: A failed write
+- **WHEN** the replacement of `solo-sdd/config` fails in `config set`
+- **THEN** exit 1 with `cannot write solo-sdd/config`, the file has its old bytes, `solo-sdd/` holds no other new file

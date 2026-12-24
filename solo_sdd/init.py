@@ -93,10 +93,10 @@ def first_config(root, given, interactive, read):
         if key == "delivery.mode" and not found["ci"] and (found["remote"] or got == "pr"):
             print(NO_CI)
         reason = why if got == guess else "chosen; proposed %s: %s" % (guess, why)
-        lines.append("# %s: %s\n%s: %s\n" % (key, reason, key, got))
+        lines.append("# %s: %s\n%s" % (key, reason, settings.set_text("", key, got)))
     for key in settings.REGISTRY:
         if key in given and key not in QUESTIONS:
-            lines.append("# %s: chosen\n%s: %s\n" % (key, key, given[key]))
+            lines.append("# %s: chosen\n%s" % (key, settings.set_text("", key, given[key])))
     return "".join(lines)
 
 
@@ -264,6 +264,10 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
         except (OSError, ValueError) as e:
             print(e)
             return 1
+        why = settings.link_refusal(folder) if new != old else None
+        if why:
+            print("%s; nothing written" % why)
+            return 1
     try:  # the rules are refused before the first write; a broken config is named where the scope is read below
         text = new if new is not None else settings.read_settings_text(folder)
     except (OSError, ValueError):  # a non-UTF-8 config: named where the scope is read
@@ -287,11 +291,13 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
             print(f"created {rel}{'/' if template is None else ''}")
         rel = settings.SETTINGS_FILE
         if new is not None and new != old:
-            with open(config, "w", encoding="utf-8", newline="") as f:
-                f.write(new)
+            settings.write_settings(folder, new)
             print(("created %s" if old is None else "changed %s") % rel)
     except OSError as e:
         print(f"cannot create {rel}: {e.strerror}")
+        return 1
+    except settings.SettingsError as e:
+        print(e)
         return 1
     try:
         scope = settings.read_settings(folder)["rules.scope"][0]

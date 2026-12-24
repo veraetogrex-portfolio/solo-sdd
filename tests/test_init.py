@@ -395,6 +395,36 @@ class RepeatAndReconfigure(unittest.TestCase):
             with open(os.path.join(e.proj, CONFIG), "rb") as f:
                 self.assertEqual(f.read(), self.TEXT.replace("mode: solo", "mode: team").encode())
 
+    def test_a_symlinked_config(self):
+        """Requirement: Settings file writes: refused before any file changes; nothing to change is no refusal."""
+        for text in (None, self.TEXT):
+            with Env() as e:
+                target, cfg = os.path.join(e.tmp.name, "outside"), os.path.join(e.proj, CONFIG)
+                os.makedirs(os.path.dirname(cfg))
+                if text is not None:
+                    with open(target, "w", encoding="utf-8", newline="") as f:
+                        f.write(text)
+                os.symlink(target, cfg)
+                code, out = e.init("--reconfigure", "--yes", "--team")
+                self.assertEqual(code, 1, out)
+                self.assertIn("solo-sdd/config is a symlink", out)
+                self.assertEqual(os.readlink(cfg), target)
+                self.assertEqual(os.path.exists(target), text is not None, "a dangling target is not created")
+                self.assertEqual(os.listdir(os.path.dirname(cfg)), ["config"], "refused before the tree is written")
+                self.assertFalse(os.path.exists(os.path.join(e.proj, "AGENTS.md")))
+                if text is not None:
+                    code, out = e.init("--yes")
+                    self.assertEqual(code, 0, out)
+                    with open(target, encoding="utf-8", newline="") as f:
+                        self.assertEqual((os.readlink(cfg), f.read()), (target, text))
+
+    def test_first_config_refuses_a_line_separator(self):
+        with Env() as e:
+            code, out = e.init("--yes", "--set", "delivery.owner-only=a\x0bdelivery.mode:pr")
+            self.assertEqual(code, 1, out)
+            self.assertIn("line separator", out)
+            self.assertFalse(os.path.exists(os.path.join(e.proj, "solo-sdd")))
+
     def test_reconfigure_enter_keeps(self):
         with Env() as e:
             e.write(CONFIG, self.TEXT)
