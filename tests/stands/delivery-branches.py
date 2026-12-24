@@ -21,8 +21,12 @@ GITENV = dict(GIT_AUTHOR_NAME="stand", GIT_AUTHOR_EMAIL="s@s", GIT_COMMITTER_NAM
 
 GH = f"""#!{sys.executable}
 import json, os, re, subprocess, sys
+from urllib.parse import unquote
 d, bare = os.environ["STAND_D"], os.environ["STAND_BARE"]
 a = sys.argv[1:]
+
+def name(path):  # a branch name as GitHub gets it: cut at #, %XX decoded
+    return unquote(path.split("#")[0])
 open(d + "/gh.log", "a").write(json.dumps(a) + "\\n")
 state = json.load(open(d + "/state.json"))
 def save():
@@ -53,7 +57,7 @@ elif a[:2] == ["pr", "view"]:
 elif a[:2] == ["pr", "checks"]:  # CI: a one-step workflow, green
     print(json.dumps([{{"name": "Checks", "state": "SUCCESS", "bucket": "pass", "link": ""}}]))
 elif a[:1] == ["api"] and "/compare/" in a[1]:
-    base, sha = a[1].split("/compare/")[1].split("...")
+    base, sha = name(a[1]).split("/compare/")[1].split("...")
     print(git("--git-dir", bare, "rev-list", "--count", sha + ".." + base).stdout.strip())
 elif a[:3] == ["api", "-X", "PUT"]:
     p = find(a[3])
@@ -69,7 +73,7 @@ elif a[:3] == ["api", "-X", "PUT"]:
     p["state"] = "MERGED"
     save()
 elif a[:3] == ["api", "-X", "DELETE"]:
-    sys.exit(git("--git-dir", bare, "update-ref", "-d", "refs/heads/" + a[3].split("/heads/")[1]).returncode)
+    sys.exit(git("--git-dir", bare, "update-ref", "-d", "refs/heads/" + name(a[3]).split("/heads/")[1]).returncode)
 elif a[:2] == ["api", "--paginate"]:  # PR files: none touch an owner path
     pass
 elif a[:1] == ["api"] and "/code-scanning/" in a[1]:
