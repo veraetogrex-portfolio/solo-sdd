@@ -32,7 +32,8 @@ USAGE = """usage:
   delivery.ci-timeout, .ci-stuck and .ci-no-checks of the main folder's solo-sdd/config set the wait limits (a flag wins);
     delivery.require-ci: off gives CI: none (code 0) and merges a PR without checks while the base requires none;
     delivery.code-scanning: warn prints the alerts as green, off asks for none; delivery.delete-branch: off keeps the
-    branch; delivery.draft: on opens a draft PR and marks it ready right before the merge request
+    branch, and merge and land never delete delivery.base, a delivery.promote branch or the default one;
+    delivery.draft: on opens a draft PR and marks it ready right before the merge request
   wait codes: 0 green or none, 3 red, 4 infra, 8 codeql (checks passed, code scanning alerts are open)
   merge codes: 0 merged, 1 error, 5 main moved ahead (PR is behind), 8 waits for the owner (delivery.owner-only paths, .github/workflows or solo-sdd/config), a human merge or checklist items
   ship codes: 0 green or none, 1 step failed, 3 red, 4 infra, 6 conflict, 8 codeql
@@ -48,6 +49,7 @@ CI_PATTERN = ".github/workflows/**"
 OWNER = "Owner only:"
 HUMAN = "waits for human merge"
 AFTER = "--after-merge"
+LINE_BRANCH = "kept: a line branch"
 CHECKLIST = "## Checklist:"
 ITEM = re.compile(r"\s*[-*]\s+\[([ xX])\]\s+(.*)")
 HEADING = re.compile(r"#{1,6}(?:\s|$)")
@@ -1118,6 +1120,21 @@ def owner_gate(repo, n, main, wt, sha):
         die("not merged: %s" % e)
 
 
+def line_branch(s, url, branch):
+    """Why a merge never deletes the branch, as the end of its report line; None: a change's own branch, deletable.
+    A line branch is delivery.base, a delivery.promote entry (`release/*`: every branch with the prefix) or the default
+    branch. GitHub is asked for it, only for a name the settings leave open: origin/HEAD may be absent or stale."""
+    for x in [s["delivery.base"][0]] + [x.strip() for x in s["delivery.promote"][0].split(",")]:
+        if x and (branch == x or x.endswith("*") and branch.startswith(x[:-1])):
+            return LINE_BRANCH
+    repo = re.search(r"github\.com/([^/]+/[^/]+)/pull/", url)
+    p = sh("gh", "api", f"repos/{repo.group(1)}", "--jq", ".default_branch // empty") if repo else None
+    default = p.stdout.strip() if p and p.returncode == 0 else ""
+    if not default:
+        return "not deleted: default branch not read: " + (" ".join(p.stderr.split()) or "empty answer" if p else url)
+    return LINE_BRANCH if branch == default else None
+
+
 def cmd_merge(url, how, sha, title=None, main=None, wt=None):
     n, v = number(url), view(url)
     if v["state"] == "MERGED":
@@ -1178,6 +1195,10 @@ def cmd_merge(url, how, sha, title=None, main=None, wt=None):
     if v.get("isCrossRepository") or s["delivery.delete-branch"][0] == "off":  # a fork's branch is someone else's
         return 0
     branch = v["headRefName"]
+    why = line_branch(s, url, branch)
+    if why:
+        print(f"branch {branch} {why}")
+        return 0
     p = sh("gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/heads/{quote(branch)}")
     if p.returncode and not any(c in p.stderr for c in ("HTTP 404", "HTTP 422")):
         print(f"branch {branch} not deleted: " + (p.stderr or p.stdout).strip())
@@ -1340,9 +1361,13 @@ def cmd_land(main, wt, url, how):
     branch = v["headRefName"]
     if not keep and branch.startswith(prefix) and sh("git", "-C", main, "show-ref", "--verify", "--quiet",
                                            "refs/heads/" + branch).returncode == 0:
-        p = sh("git", "-C", main, "branch", "-D", branch)
-        if p.returncode:
-            fail("branch -D", p)
+        why = line_branch(s, url, branch)
+        if why is None:
+            p = sh("git", "-C", main, "branch", "-D", branch)
+            if p.returncode:
+                fail("branch -D", p)
+        elif why != LINE_BRANCH:
+            print(f"branch {branch} {why}")
     print(f"PR #{n} {url} land: done")
     if promote and (base or target) == target:
         print(promotion(target, promote[0]))
