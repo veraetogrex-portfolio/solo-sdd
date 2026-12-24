@@ -693,8 +693,8 @@ def checklist_gate(repo, n, body, root):
     return have
 
 
-def sh(*cmd, cwd=None, timeout=None):
-    return subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=cwd, timeout=timeout)
+def sh(*cmd, cwd=None, timeout=None, **decode):
+    return subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=cwd, timeout=timeout, **decode)
 
 
 def die(msg, code=1):
@@ -940,14 +940,13 @@ def gate_patterns(pats):
     return [CI_PATTERN] + [x + "**" if x.endswith("/") else x for x in pats if x]
 
 
-def settings_hits(main, files, wt=None):
+def settings_hits(main, files):
     """Files matching CI_PATTERN or delivery.owner-only of the main folder's settings (its old source the «Owner only:»
-    items of the main AGENTS.md), never of the PR or the worktree, plus the settings file itself when the change edits
-    it or the transfer after merge would carry the worktree's copy (carried_config). Broken settings raise
+    items of the main AGENTS.md), never of the PR or the worktree, plus the settings file itself. Broken settings raise
     SettingsError (OSError): the gate never falls back to fewer paths."""
     value = read_settings(main)["delivery.owner-only"][0] if main else ""
     hits = owner_hits(files, gate_patterns(x.strip() for x in value.split(",")))
-    if SETTINGS_FILE not in hits and (SETTINGS_FILE in files or wt is not None and carried_config(main, wt)):
+    if SETTINGS_FILE in files and SETTINGS_FILE not in hits:
         hits.append(SETTINGS_FILE)
     return hits
 
@@ -1033,25 +1032,89 @@ def rule_touched(patch):
     return any(l[:1] in ("+", "-") and not l.startswith(("+++", "---")) and OWNER in l for l in patch.splitlines())
 
 
-def owner_gate(repo, n, main, wt):
-    """Paths that wait for the owner (list of lines); empty means merge is allowed."""
-    files, patches = pr_files(repo, n)
-    main = main_folder() if main is None else main
+def safe_paths(files):
+    for f in files:  # git never tracks `..`; a line break would forge a line of the report the dispatcher reads
+        if ".." in f.split("/") or f.splitlines() != [f]:
+            raise ValueError("unsafe path: %r" % f)
+    return files
+
+
+def carried_files(plan):
+    """The paths `sdd-worktree.py plan` prints; a failed plan raises ValueError."""
+    p = plan()
+    if p.returncode:
+        raise ValueError("transport plan: " + ((p.stderr or p.stdout).strip() or f"code {p.returncode}"))
+    return safe_paths([f for f in p.stdout.split("\0") if f])
+
+
+def transfer_hits(main, wt, plan):
+    """The owner check of the transfer itself, right before it: the merge may have widened the carried set (a «Paths:»
+    item of AGENTS.md), and land of a merged PR never asked owner_paths. Raises as owner_paths does."""
+    carried = carried_files(plan)
+    hits = settings_hits(main, carried)
+    text = read_text(os.path.join(main, "AGENTS.md"))
+    if carried and OWNER in migrate_agents(text or "")[1]:
+        hits.append(OLD_OWNER_HIT)
+    if "AGENTS.md" in carried:
+        if text is not None and owner_rule(read_text(os.path.join(wt, "AGENTS.md"))) != owner_rule(text):
+            hits.append(f"AGENTS.md («{OWNER}»)")
+    return hits
+
+
+def plan_run(main, wt):
+    script = worktree_script()
+    if not script:
+        raise ValueError("transport plan: no sdd-worktree.py next to the script")
+    return sh(sys.executable, script, "plan", main, wt, encoding="utf-8")
+
+
+def owner_paths(main, files, wt, head, plan, touched=False):
+    """The owner check of merge, land and land-local: the paths that wait for the owner; empty means merge is allowed.
+    files: the changed paths, old names too. head() gives the AGENTS.md text of the head commit (None: absent), asked only
+    when files name AGENTS.md. plan() runs `sdd-worktree.py plan`, asked only with wt. touched: the diff itself shows an
+    edit of the item. An unsafe path, broken settings, a failed head or plan raise ValueError or OSError: nothing merges."""
     text = read_text(os.path.join(main, "AGENTS.md")) if main else None
     found = migrate_agents(text or "")[1]
     if found:
         print(migrate_hint(os.path.join(main, "AGENTS.md"), found), file=sys.stderr)
-    rule = owner_rule(text)
+    safe_paths(files)
+    carried = [] if wt is None else carried_files(plan)  # what the transfer after the merge brings into main past the diff
+    if SETTINGS_FILE in carried and sh("git", "-C", main, "ls-files", "--", SETTINGS_FILE).stdout.strip():
+        carried.remove(SETTINGS_FILE)  # tracked in main: the merge meets the ignored copy first; transfer_hits asks again
     try:
-        hits = settings_hits(main, files, wt)
+        hits = settings_hits(main, [*files, *carried])
     except (OSError, ValueError) as e:
-        die("settings: %s" % e)
+        raise ValueError("settings: %s" % e)
+    if wt is not None and SETTINGS_FILE not in hits and carried_config(main, wt):  # also in a tree the plan leaves out
+        hits.append(SETTINGS_FILE)
     if OWNER in found:  # the old item is not read, but its paths are not opened silently either: the owner decides
         hits.append(OLD_OWNER_HIT)
-    if text is not None and ("AGENTS.md" in patches and rule_touched(patches["AGENTS.md"])
-                             or wt is not None and owner_rule(read_text(os.path.join(wt, "AGENTS.md"))) != rule):
-        hits.append(f"AGENTS.md («{OWNER}»)")
+    if text is not None:
+        rule = owner_rule(text)
+        if (touched or "AGENTS.md" in files and owner_rule(head()) != rule
+                or wt is not None and owner_rule(read_text(os.path.join(wt, "AGENTS.md"))) != rule):
+            hits.append(f"AGENTS.md («{OWNER}»)")
     return hits
+
+
+def head_agents(repo, sha):
+    """AGENTS.md of the PR head, None when the head has none; bytes that are not UTF-8 are replaced."""
+    p = sh("gh", "api", f"repos/{repo}/contents/AGENTS.md?ref={sha}", "-H", "Accept: application/vnd.github.raw",
+           encoding="utf-8", errors="replace")
+    if p.returncode and "HTTP 404" not in p.stderr:
+        raise ValueError("head AGENTS.md: " + ((p.stderr or p.stdout).strip() or f"code {p.returncode}"))
+    return None if p.returncode else p.stdout
+
+
+def owner_gate(repo, n, main, wt, sha):
+    """owner_paths of a PR."""
+    files, patches = pr_files(repo, n)
+    main = main_folder() if main is None else main
+    try:
+        return owner_paths(main, files, wt, lambda: head_agents(repo, sha), lambda: plan_run(main, wt),
+                           "AGENTS.md" in patches and rule_touched(patches["AGENTS.md"]))
+    except (OSError, ValueError) as e:
+        die("not merged: %s" % e)
 
 
 def cmd_merge(url, how, sha, title=None, main=None, wt=None):
@@ -1072,7 +1135,7 @@ def cmd_merge(url, how, sha, title=None, main=None, wt=None):
     owner_repo = re.search(r"github\.com/([^/]+/[^/]+)/pull/", url)
     if not owner_repo:
         die("cannot parse owner/repo from url: " + url)
-    hits = owner_gate(owner_repo.group(1), n, main, wt)
+    hits = owner_gate(owner_repo.group(1), n, main, wt, sha)
     if hits:
         print(f"PR #{n} waits for the owner: " + ", ".join(hits))
         return 8
@@ -1253,6 +1316,15 @@ def cmd_land(main, wt, url, how):
     if os.path.isdir(wt):
         script = worktree_script()
         for sub in ("transport", "remove"):
+            if script and sub == "transport":
+                try:
+                    hits = transfer_hits(main, wt, lambda: plan_run(main, wt))
+                except (OSError, ValueError) as e:
+                    die(f"PR #{n} merged, not finished: transport: {e}", 7)
+                if hits and how != AFTER:
+                    die(f"PR #{n} merged, not finished: transport waits for the owner: " + ", ".join(hits), 7)
+                if hits:  # a person merged the PR and runs this step: named, not refused
+                    print("transport carries owner paths: " + ", ".join(hits))
             if not script:
                 die(f"PR #{n} merged, not finished: {sub}: no sdd-worktree.py next to the script", 7)
             p = sh(sys.executable, script, sub, main, wt)

@@ -87,7 +87,7 @@ Codex 0.159.2 runs the same `global/work_hooks.py` (`tests/stands/provider-probe
 
 `sync.py push` puts the hook `global/process-guard.py` into `~/.claude/hooks/`. `solo-sdd install --hooks` (and `work_hooks_settings.py`) connects it in `~/.claude/settings.json`: a PreToolUse hook on `Bash|Monitor` and `permissions.deny` rules `Bash(<name> *)` for `pkill`, `killall`, `kill`, `osascript`, `launchctl`, `shutdown`, and `Read(**/.env)`, which keeps the `Read` tool off `.env` when the `guard` hook passes without its secret checks (no `work_hooks.py`, no interpreter; it claims nothing about `Grep` or Bash); an entry or a rule already there, connected by hand, is kept and not recorded, and `uninstall` removes only what install added; `uninstall --hooks` does the same and keeps the copies.
 
-`doctor` prints `ok process guard: connected` or `warn process guard: not connected`. The hook command: `exec /usr/bin/python3 "$HOME/.claude/hooks/process-guard.py"`, `timeout: 5`, `onFailure: "block"`.
+`doctor` prints `ok process guard: connected` or `warn process guard: not connected`. The hook command: `f="$HOME/.claude/hooks/process-guard.py"; [ -f "$f" ] || exit 0; exec /usr/bin/python3 "$f"`, `timeout: 5`, `onFailure: "block"`; with the script missing it lets the call through. An entry with the older command `exec /usr/bin/python3 "$HOME/.claude/hooks/process-guard.py"` refuses every Bash call once `uninstall` has removed the script, and `install --hooks` does not rewrite it: if you connected it by hand, replace its `command` in `~/.claude/settings.json` with the one above.
 
 The hook checks the command text, including usual wrappers and substitutions:
 

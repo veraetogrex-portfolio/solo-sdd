@@ -137,7 +137,7 @@ If a check after merge in `land-local` failed, the script SHALL roll back the me
 - **THEN** code 4 "main red", the merge is rolled back
 
 ### Requirement: Owner-only paths in local land
-Before the merge `sdd-dispatch.py land-local` SHALL check the files of the branch `change/<id>` against the main branch with the "owner only" paths by the same rules as the requirement Owner-only paths gate of the capability `pr-tool`. The item is also checked in the WORKTREE `AGENTS.md`: the transfer would bring it into the main folder. A match gives code 8 "waits for the owner: <paths>", the merge does not start, the worktree and branch are in place.
+Before the merge `sdd-dispatch.py land-local` SHALL check the files of the branch `change/<id>` against the main branch with the "owner only" paths by the same rules as the requirement Owner-only paths gate of the capability `pr-tool`. The WORKTREE `AGENTS.md` item and the files `transport` would carry or conflict on are checked too: the transfer brings them into main. A match gives code 8 "waits for the owner: <paths>", the merge does not start, the worktree and branch are in place.
 
 #### Scenario: A hook in local mode
 - **WHEN** "Delivery" has "Owner only: `global/*.py`", and the change branch changes `global/work_hooks.py`
@@ -146,6 +146,10 @@ Before the merge `sdd-dispatch.py land-local` SHALL check the files of the branc
 #### Scenario: The item in AGENTS.md outside git
 - **WHEN** `AGENTS.md` is ignored by git, and in WORKTREE a path is removed from the "Owner only:" item
 - **THEN** code 8, the merge and the transfer do not start
+
+#### Scenario: A transported owner-only path
+- **WHEN** `delivery.owner-only` names `notes/**`, `notes/` is ignored and in `worktree.paths`, and WORKTREE changed `notes/plan.md`
+- **THEN** `land-local` gives code 8 naming `notes/plan.md`, the merge does not start
 
 ### Requirement: LIVE from the Live Scenario
 `accept` SHALL count as a mismatch, without running it, a `LIVE` command that, whitespace collapsed, equals no code span of the `## Live Scenario` section of `<ARCHIVE>/verification.md` read as `solo-sdd validate` reads it; the line SHALL name `LIVE` and `not in the Live Scenario`. An empty `ARCHIVE`, one outside `WORKTREE`, or no readable file or section SHALL give `LIVE: no Live Scenario in <path>`.

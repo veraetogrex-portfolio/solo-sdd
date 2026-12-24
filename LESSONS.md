@@ -179,7 +179,13 @@ A gate that a person's marks open counts the expected items from its own source 
 
 Refined 2026-12-19 by review-folder-rules: `solo-sdd review-rules` read each `REVIEW.md` at the base ref, but the base ref came from `delivery.base` in the working copy, so four review rounds found a change naming its own commit as the base (`@`, `HEAD`, its own branch name in another case, a detached HEAD, `work@{0}`); the source written before the work is located by a pointer the work cannot edit, or the pointer is taken only as an exact ref name that is not the work's own.
 
+Line in `AGENTS.md` until 2026-12-24 (fix-owner-gate-paths): A gate a person's marks open takes the confirmation from a record the agent cannot produce, and evidence the agent writes is matched against a source written before the work, located by a pointer the work cannot edit.
+
+Refined 2026-12-24 by fix-owner-gate-paths: the owner gate of `sdd-pr.py merge` looked for the text `Owner only:` on the changed lines of the patch, so a renamed `## Delivery` heading, a heading added above the item or a renamed `AGENTS.md` switched the rule off unseen; and `land` and `land-local` checked the branch diff only, while the transfer after the merge carried an ignored owner-only file into the main folder. The gate compares the rule as it will stand with the rule as it stands, and checks every route by which a file reaches main.
+
 Refined 2026-12-24 by fix-archive-gate-refused-review: the archive gate counted every `Agent` call described `Review:` without reading its result, so a launch the model guard had refused opened the archive; the call is paired with its tool result by `tool_use_id`, and an error or a missing result does not count.
+
+Line in `AGENTS.md` until 2026-12-24 (fix-archive-gate-refused-review, merged with fix-owner-gate-paths): A gate a person's marks open takes the confirmation from a record the agent cannot produce, a gate an agent or tool run opens reads the run's result, never its launch, and evidence the agent writes is matched against a source written before the work, located by a pointer the work cannot edit.
 
 ### shell-guards
 

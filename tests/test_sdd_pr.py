@@ -100,6 +100,14 @@ elif a[:1] == ["api"]:
             for row in sc("files.json", []):
                 print(json.dumps(row))
         sys.exit(0)
+    if "/contents/AGENTS.md?ref=" in a[1]:  # the head copy: head.txt (raw bytes), absent with nohead.txt, else as in main
+        if os.path.exists(d + "/nohead.txt"):
+            sys.stderr.write("gh: Not Found (HTTP 404)\\n")
+            sys.exit(1)
+        f = d + "/head.txt"
+        f = f if os.path.exists(f) else d + "/main/AGENTS.md"
+        sys.stdout.buffer.write(open(f, "rb").read() if os.path.exists(f) else b"")
+        sys.exit(0)
     if "/code-scanning/" in a[1]:
         cf = sc("alertsfail.json")
         if cf:  # like gh api: the response body in stdout, "gh: <text> (HTTP <code>)" in stderr
@@ -731,8 +739,35 @@ class OwnerOnlyPaths(Base):
         e, r = self.gate([frow("AGENTS.md")])
         self.waits(e, r, "AGENTS.md («Owner only:»)")
 
+    def test_head_item(self):
+        """Requirement: Owner check of the head item and carried files: the head's AGENTS.md is compared, not the patch
+        lines (the stand proves A renamed Delivery heading)."""
+        whole, patch = agents(RULE), "@@ -1 +1 @@\n-a\n+b\n"
+        row = frow("AGENTS.md", patch)
+        for name, files, kw in (
+                ("heading added above", [row], dict(head_txt=whole.replace("- Owner", "## Notes\n- Owner", 1))),
+                ("renamed away", [frow("old/AGENTS.md", patch, "AGENTS.md")], dict(nohead_txt="1")),
+                ("not UTF-8", [row], dict(head_txt=whole))):
+            with self.subTest(name):
+                e = self.env(files_json=files, checks_json=GREEN, **kw)
+                if name == "not UTF-8":
+                    (e.d / "head.txt").write_bytes(whole.encode().replace(b"docs/**", b"docs/\xff**", 1))
+                (e.d / "main").mkdir()
+                (e.d / "main/AGENTS.md").write_text(whole)
+                self.waits(e, e.run("merge", URL, "squash", "abc123"), "AGENTS.md («Owner only:»)")
+                self.assertEqual(e.calls("gh", "api")[1][2], "repos/o/r/contents/AGENTS.md?ref=abc123")
+
+    def test_head_copy_failed(self):
+        """Requirement: Owner check of the head item and carried files, scenario The head AGENTS.md cannot be fetched."""
+        e, r = self.gate([frow("AGENTS.md", "@@ -1 +1 @@\n-a\n+b\n")], fail_json={"token": "/contents/", "code": 1})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("not merged: head AGENTS.md: boom", r.stderr)
+        self.no_merge(e)
+
     def test_main_agents_unreadable(self):  # CI only: an owner path passes
         e, r = self.gate([frow("global/work_hooks.py")], False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        e, r = self.gate([frow("AGENTS.md")], False)
         self.assertEqual(r.returncode, 0, r.stderr)
         e, r = self.gate([frow(".github/workflows/ci.yml"), frow("AGENTS.md")], False)
         self.waits(e, r, ".github/workflows/ci.yml")
@@ -767,9 +802,17 @@ class OwnerOnlyPaths(Base):
             self.no_merge(e)
 
     def test_odd_names_do_not_match(self):
-        e, r = self.gate([frow("a b/../global/x.py"), frow("docs ../x"), frow(".github/workflowsX/a"),
-                          frow("global/..\n/x.py")])
+        e, r = self.gate([frow("docs ../x"), frow("a..b/x"), frow(".github/workflowsX/a")])
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_hostile_path(self):
+        """Requirement: Owner check of the head item and carried files, scenario A hostile path in the file list."""
+        for row in (frow("a b/../global/x.py"), frow("global/..\n/x.py"), frow("x\ry"), frow("ok.py", prev="../x")):
+            with self.subTest(row):
+                e, r = self.gate([frow("README.md"), row])
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertIn("not merged: unsafe path: " + repr(row["previous_filename"] or row["filename"]), r.stderr)
+                self.no_merge(e)
 
     def test_pagination_flag(self):
         e, r = self.gate([frow("README.md")])
@@ -1095,6 +1138,18 @@ class ShipLand(ShipLandRepo):
         out = r.stdout.splitlines()
         self.assertEqual((r.returncode, out[0], out[1].split()[:3]),
                          (8, CODEQL_LINE, ["#28", "js/bad-code-sanitization", "src/check.ts:102"]), r.stderr)
+
+    def test_land_transport_plan_fails(self):
+        """Requirement: Owner check of the head item and carried files, scenario The transport plan fails: git in
+        WORKTREE fails only on check-ignore."""
+        e = self.mk()
+        real = shutil.which("git")
+        (e.d / "bin/git").write_text(f'#!/bin/sh\ncase " $* " in *" check-ignore "*) echo broken >&2; exit 128;; esac\nexec {real} "$@"\n')
+        (e.d / "bin/git").chmod(0o755)
+        r = self.land(e)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("not merged: transport plan: error: git check-ignore: broken", r.stderr)
+        self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
 
     def test_land_merge_refused(self):
         self.advance_origin()
