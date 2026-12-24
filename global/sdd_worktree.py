@@ -703,6 +703,21 @@ def split_linked(wt, files):
     return set(files) - set(skipped), skipped
 
 
+def new_links(wt, rels, skipped):
+    """Symlinks git ignores under the artifact roots of WORKTREE that skipped does not name yet, itself or by a file
+    under it: files_under leaves them out, so nothing else tells of them. The links setup made are not artifacts."""
+    found, made = set(), listed_links(wt)
+    for r in rels:
+        p = os.path.join(wt, r)
+        if through_link(wt, r):
+            found.update([r] if not through_link(wt, os.path.dirname(r)) else [])  # git refuses a path beyond a link
+            continue
+        for d, dirs, fs in os.walk(p):
+            found.update(os.path.relpath(os.path.join(d, n), wt) for n in dirs + fs if os.path.islink(os.path.join(d, n)))
+    return [f for f in ignored(wt, sorted(found)) if not any(f == x or f.startswith(x + "/") for x in made)
+            and not any(k == f or k.startswith(f + "/") for k in skipped)]
+
+
 def name_linked(skipped):
     if skipped:
         print("skipped, a symlink in WORKTREE: " + ", ".join(skipped), file=sys.stderr)
@@ -860,7 +875,8 @@ def plan(main, wt):
     rels = roots(main, wt)
     in_base, linked = split_linked(wt, files_under(base, rels) if os.path.isdir(base) else [])
     here, more = split_linked(wt, files_under(wt, rels))  # git check-ignore fails on a path beyond a symlink
-    linked = sorted({*linked, *more})
+    linked = {*linked, *more}
+    linked = sorted({*linked, *new_links(wt, rels, linked)})
     in_wt = set(ignored(wt, sorted(here))) | (in_base & here)
     put, drop, bad, kept = {}, [], [], False
     history = process_root(main) + "/changes/archive/"  # the archive only grows: a file gone from WORKTREE stays
@@ -938,7 +954,7 @@ def refresh(main, wt):
     rels = roots(main, wt)
     in_base = set(files_under(base, rels))
     names, linked = split_linked(wt, set(ignored(main, files_under(main, rels))) | in_base)
-    name_linked(linked)
+    name_linked(sorted(linked + new_links(wt, rels, linked)))
     copied = merged = deleted = 0
     bad, keep = [], set()  # keep: a conflict without markers, the snapshot stays old so transport does not carry the file silently
     for f in sorted(names):

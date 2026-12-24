@@ -954,7 +954,8 @@ def settings_hits(main, files):
 def carried_config(main, wt):
     """True when sdd-worktree.py transport would carry the worktree's settings file into main: its bytes differ from
     the setup snapshot <wt>.base (a copy deleted from the worktree is carried as a deletion), and git ignores it in main (a tracked file comes with the merge, not the transfer);
-    a check-ignore that fails counts as ignored. An owner edit of the main copy alone is no hit."""
+    a check-ignore that fails counts as ignored. A symlinked copy is read through, so the owner is asked though transport
+    skips it. An owner edit of the main copy alone is no hit."""
     def raw(path):
         try:
             with open(path, "rb") as f:

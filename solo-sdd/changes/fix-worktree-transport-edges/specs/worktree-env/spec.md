@@ -26,6 +26,10 @@
 - **WHEN** a folder on the path of an artifact is a symlink in `WORKTREE`
 - **THEN** `transport` and `refresh` treat every artifact under it as a symlinked file
 
+#### Scenario: A symlink outside the snapshot
+- **WHEN** a symlink that git ignores appears in `WORKTREE` under an artifact root after `setup`, whether or not `MAIN` has a file at its path
+- **THEN** `refresh` and `transport` name it the same way, a link of a folder by the folder's path, code 0; the links `setup` made are not named
+
 #### Scenario: Only a symlink differs
 - **WHEN** a symlinked artifact that git ignores is the only difference in `WORKTREE`
 - **THEN** `transport` prints `not transported: <path> (symlink)`, then `transported: nothing changed`, code 0; `remove` then prints no `kept:` line for it and removes the worktree

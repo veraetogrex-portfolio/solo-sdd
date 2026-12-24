@@ -599,13 +599,26 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual((r.main / SPEC).read_text(), "decision\n")
 
-    def test_symlink_named(self):
-        """Requirement: Symlinked artifacts, A symlinked file on refresh; the property test covers the files."""
-        r = self.make()
-        link_out(r, SPEC)
-        put(r.main, SPEC, "M\n")
-        res = run("refresh", r.main, r.wt)
-        self.assertEqual((res.returncode, res.stderr), (0, "skipped, a symlink in WORKTREE: %s\n" % SPEC))
+    def test_symlinks_outside_the_snapshot_named(self):
+        """Requirement: Symlinked artifacts, scenario A symlink outside the snapshot: MAIN's new file whose place in
+        WORKTREE is a link, a new file link, a new folder link; the links setup made are not named."""
+        r = Repo()
+        self.addCleanup(r.close)
+        put(r.main, SPEC, "s\n")
+        put(r.main, "openspec/node_modules/p/i.js", "1\n")
+        self.assertEqual(run("setup", r.main, r.wt).returncode, 0)
+        put(r.root, "outside/a.md", "outside\n")
+        names = ["openspec/changes/newdir", "openspec/changes/x/new.md", "openspec/changes/x/notes.md"]
+        (r.wt / "openspec/changes/x").mkdir(parents=True)
+        for name in names:
+            os.symlink(r.root / ("outside" if name.endswith("newdir") else "outside/a.md"), r.wt / name)
+        put(r.main, names[1], "n\n")
+        for cmd in ("refresh", "transport"):
+            res = run(cmd, r.main, r.wt)
+            self.assertEqual((res.returncode, res.stderr), (0, "skipped, a symlink in WORKTREE: %s\n" % ", ".join(names)))
+        self.assertEqual(res.stdout, "not transported: %s\ntransported: nothing changed\n"
+                         % ", ".join(n + " (symlink)" for n in names))
+        self.assertEqual(((r.main / names[1]).read_text(), (r.root / "outside/a.md").read_text()), ("n\n", "outside\n"))
 
     def test_new_file_copied(self):
         r = self.make()
