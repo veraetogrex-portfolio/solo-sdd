@@ -64,7 +64,7 @@ A measured change's diff SHALL join, oldest first, the diffs of all its commits,
 
 #### Scenario: A merge commit that names no id
 - **WHEN** the branch commit `x: part` is merged by `Merge pull request #2 from o/x`
-- **THEN** the diff holds the code of `x: part`, which gives no PR
+- **THEN** the diff holds the code of `x: part`, which gives no PR, also when a later `x: follow-up (#3)` is on the main branch
 
 #### Scenario: Left-out files and messages
 - **WHEN** the commits of `x` write the owner's remark into the root `AGENTS.md`, `LESSONS.md` and `REVIEW.md` and into a commit message

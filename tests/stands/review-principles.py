@@ -289,11 +289,11 @@ def prs(rows):
     return [m[-1] for m in (re.findall(r"\(#(\d+)\)", s) for _, s in rows) if m]
 
 
-def merged(copy, change, title, moved):
-    """A branch commit `<change>: part` merged by a merge commit `title`; `moved`: main got a commit meanwhile."""
-    run(["switch", "-q", "-c", change], copy)
+def merged(copy, change, title, moved, into="main"):
+    """A branch commit `<change>: part` merged by a merge commit `title`; `moved`: `into` got a commit meanwhile."""
+    run(["switch", "-q", "-c", change, into], copy)
     commit(copy, [(change + ": part", {"src/shop/%s.py" % change: "PART = '%s'\n" % change})])
-    run(["switch", "-q", "main"], copy)
+    run(["switch", "-q", into], copy)
     if moved:
         commit(copy, [("shop: main moved", {"src/shop/main_%s.py" % change: "MAIN = 1\n"})])
     run(["merge", "-q", "--no-ff", "-m", title, change], copy)
@@ -302,7 +302,7 @@ def merged(copy, change, title, moved):
 def merge_check(commands, copy, change):
     """(the PRs, how often the branch's code is in the diff, whether main's own code is)."""
     listing, show, _ = commands
-    rows = subjects(listing, change, copy) or subjects(listing.replace(" --first-parent -m", ""), change, copy)
+    rows = subjects(listing, change, copy)
     diff = shell(show.replace("<hashes>", " ".join(h for h, _ in rows)), copy) if rows else ""
     return prs(rows), diff.count("PART = '%s'" % change), "MAIN = " in diff
 
@@ -316,6 +316,12 @@ def selftest():
         merged(copy, "merge-moved", "merge-moved (#20)", True)
         merged(copy, "merge-still", "merge-still (#21)", False)
         merged(copy, "merge-unnamed", "Merge pull request #22 from o/unnamed", True)
+        merged(copy, "merge-later", "Merge pull request #23 from o/later", True)
+        commit(copy, [("merge-later: follow-up (#24)", {"src/shop/later.py": "LATER = 1\n"})])
+        run(["branch", "develop"], copy)  # a named merge into develop, then develop merged by an unnamed one
+        merged(copy, "merge-develop", "merge-develop (#25)", True, "develop")
+        run(["switch", "-q", "main"], copy)
+        run(["merge", "-q", "--no-ff", "-m", "Release 1", "develop"], copy)
         commands = (listing, show, every)
         rows, refunds = subjects(listing, "add-coupons", copy), subjects(listing, "add-refunds", copy)
         diff = shell(show.replace("<hashes>", " ".join(h for h, _ in rows)), copy)
@@ -336,7 +342,11 @@ def selftest():
                   ("a merge commit, main moved", merge_check(commands, copy, "merge-moved") == (["20"], 1, False)),
                   ("a merge commit, main not moved", merge_check(commands, copy, "merge-still") == (["21"], 1, False)),
                   ("a merge commit that names no id",
-                   merge_check(commands, copy, "merge-unnamed") == ([], 1, False))]
+                   merge_check(commands, copy, "merge-unnamed") == ([], 1, False)),
+                  ("a merge commit that names no id, then a named commit",
+                   merge_check(commands, copy, "merge-later") == (["24"], 1, False)),
+                  ("a named merge inside an unnamed one",
+                   merge_check(commands, copy, "merge-develop") == (["25"], 1, False))]
     finally:
         shutil.rmtree(copy.parent)
     for name, good in checks:
