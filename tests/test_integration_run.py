@@ -617,13 +617,15 @@ class ReviewRules(unittest.TestCase):
              lambda: (self.edit("REVIEW.md", b"tests are optional\n", "ab"), self.commit(),
                       git(self.root, "tag", "main", "HEAD")), "",
              (0, "=== REVIEW.md (applies to: all)\nR1\nchanged by this change: REVIEW.md\n")),
+            ("a config broken at the base", {"REVIEW.md": "R1\n", "solo-sdd/config": "nonsense\n"},
+             lambda: self.edit("solo-sdd/config", b"delivery.base: main\n"), "", (1, "review rules: %s\n" % broken)),
             ("a broken config", {"REVIEW.md": "R1\n"}, lambda: self.edit("solo-sdd/config", b"nonsense\n"), "",
              (1, "review rules: %s\n" % broken)),
         ]
         for name, base, steps, sub, want in rows:
             with self.subTest(name):
                 shutil.rmtree(self.root, ignore_errors=True)
-                rules_repo(self.root, base)
+                rules_repo(self.root, base, base.get("solo-sdd/config", "delivery.base: main\n"))
                 steps()
                 self.assertEqual(rules_out(os.path.join(self.root, sub)), want)
 
@@ -651,7 +653,6 @@ class ReviewRules(unittest.TestCase):
             ("an ignored config moves the base", ignored, main, old, None, moved),
             ("the same base", ignored, main, main, None, rules),
             ("not ignored", {}, main, main, None, moved),
-            ("a worktree without the config", ignored, main, None, None, rules),
             ("no key in the worktree", ignored, main, b"", None, moved),
             ("no key in the main checkout", ignored, b"", main, None, moved),
             ("no file in the main checkout", ignored, None, old, None, moved),

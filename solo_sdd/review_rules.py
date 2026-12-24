@@ -101,7 +101,10 @@ def base_value(top, ref):
     if not git(top, "ls-tree", "-z", "--name-only", ref, "--", settings.SETTINGS_FILE):
         return ""
     text = git(top, "cat-file", "blob", "%s:%s" % (ref, settings.SETTINGS_FILE)).decode("utf-8", "replace")
-    return settings.parse_settings(text).get("delivery.base", "")
+    try:
+        return settings.parse_settings(text).get("delivery.base", "")
+    except settings.SettingsError as e:
+        raise Refused(str(e))
 
 
 def lines(cwd):
