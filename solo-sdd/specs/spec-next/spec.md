@@ -144,3 +144,7 @@ In step 7a the `Review:` reviewer SHALL get the output of `solo-sdd review-rules
 #### Scenario: No root rules at the base
 - **WHEN** `solo-sdd review-rules` exits 2 and the diff's base has no root `REVIEW.md`
 - **THEN** the `Review:` task holds no rules text and no `git show` command, and the report holds `review rules: failed (exit 2)`
+
+#### Scenario: A lead that skips the step file
+- **WHEN** a lead reads the step-7a line of `skills/spec-next/SKILL.md` and not `acceptance.md`
+- **THEN** that line names the call of `solo-sdd review-rules` every round, the text, never a command, of the root `REVIEW.md` at the base without `## Unconfirmed` up to the next heading of level one or two when it fails, and the report line `review rules: failed (exit <code>)`
