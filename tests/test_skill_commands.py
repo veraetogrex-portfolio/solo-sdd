@@ -769,8 +769,16 @@ class SkillCommandsTest(unittest.TestCase):
         self.assertIn("`solo-sdd config get process.review-rounds` in the project (default 5; no `solo-sdd` command: 5)",
                       rounds)
         self.assertNotIn("Every later one is only the diff", rounds)
-        self.assertIn("Every later round's task or message holds the rules of the changed folders, or their fallback "
-                      "text, as the first round's does.", rounds)
+        self.assertIn("Every new `Review:` task of a later round or of a rerun holds the rules of the changed folders, "
+                      "or their fallback text, as the first round's does.", rounds)
+        self.assertIn("A later round sent to the same reviewer by `SendMessage` need not repeat the rules that reviewer "
+                      "already got; it holds the rules that differ: added, changed or no longer applying.", rounds)
+        self.assertIn("A rerun started as a new `Review:` task holds the same task plus the rules of the changed folders "
+                      "or their fallback text.", nxt.split("- A reviewer failure (", 1)[1].split(" - ", 1)[0])
+        step = self.flat((REPO / "skills/spec-next/SKILL.md").read_text(encoding="utf-8").split("\n7a. ", 1)[1]
+                         .split("\n8. ", 1)[0])
+        self.assertIn("In every round a new `Review:` task holds the output of `solo-sdd review-rules`, a `SendMessage` "
+                      "round the rules that differ", step)
         extra = nxt.split("- Extra round. ", 1)[1].split(" - ", 1)[0]
         for w in ("the last round is the second or later", "every `Important` open after it has all its places in "
                   "lines the rework before that round changed", "`git diff` of that rework", "without asking the owner",

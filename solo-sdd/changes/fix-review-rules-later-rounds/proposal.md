@@ -8,7 +8,9 @@ Cause: the Rounds item of `skills/spec-next/acceptance.md:19` says "Every later 
 
 ## What Changes
 
-- The Rounds item of `acceptance.md` drops "only" and gets the sentence of its own "Every later round's task or message holds the rules of the changed folders, or their fallback text, as the first round's does."
+- The Rounds item of `acceptance.md` drops "only" and gets two sentences of their own: "Every new `Review:` task of a later round or of a rerun holds the rules of the changed folders, or their fallback text, as the first round's does." and "A later round sent to the same reviewer by `SendMessage` need not repeat the rules that reviewer already got; it holds the rules that differ: added, changed or no longer applying."
+- The Reviewer failure item of `acceptance.md` gets the sentence of its own "A rerun started as a new `Review:` task holds the same task plus the rules of the changed folders or their fallback text."
+- The step-7a line of `skills/spec-next/SKILL.md` says: "In every round a new `Review:` task holds the output of `solo-sdd review-rules`, a `SendMessage` round the rules that differ".
 - Step 5 of `ALGORITHM.md` drops "only" from "Later rounds read only the new diff and the list of findings already given" and says later rounds keep the rules of the changed folders.
 
 ## Capabilities
@@ -16,7 +18,7 @@ Cause: the Rounds item of `skills/spec-next/acceptance.md:19` says "Every later 
 ### New Capabilities
 
 ### Modified Capabilities
-- `spec-next`: Requirement Review rounds says every round's task holds the rules of the changed folders or their fallback text, with a scenario for a later round.
+- `spec-next`: Requirement Review rounds says every new `Review:` task holds the rules of the changed folders or their fallback text, with scenarios for a later round as a new task and by `SendMessage`; Requirement Reviewer failure gets a scenario for a rerun of a `SendMessage` round as a new task.
 
 ## Impact
 
@@ -24,7 +26,7 @@ Cause: the Rounds item of `skills/spec-next/acceptance.md:19` says "Every later 
 
 ## Out of Scope
 
-- Whether a later round goes to a new `Review:` subagent or to the same one by `SendMessage`: the rule covers both, the choice stays as it is.
+- Whether a later round goes to a new `Review:` subagent or to the same one by `SendMessage`: the lead's choice stays as it is.
 - Folder `REVIEW.md` files in the fallback text.
 - The other inputs of a later round (delta specs, Live Scenario, check commands): no run showed them missing.
 
@@ -34,4 +36,4 @@ none
 
 ## Source
 
-"Yes, do it here" (2026-12-24, translated from Russian), answering "Make the bug fix here for the rules text in the second review round?"
+"Yes, do it here" (2026-12-24, translated from Russian), answering "Make the bug fix here for the rules text in the second review round?"; then "Yes, narrow it" (2026-12-24, translated from Russian), answering "Narrow the rule to a new Review: task and accept SendMessage to the same reviewer?" after a live run failed against the first wording
