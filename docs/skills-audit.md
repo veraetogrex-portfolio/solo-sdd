@@ -315,7 +315,7 @@ not run: 0; leaked: 0; unreadable: 0; not made: 0
 | Order | 3. Claim | gate (code) |  | the CLAIM guard writes and checks CLAIM by the session id |
 | Order | 4. Context | method |  |  |
 | Order | 4a. Check before code | gate (text) | hook: yes | a write guard refusing the first code edit of a change when no `Analyze:` or `Judge:` subagent ran and `process.analyze` is on |
-| Order | 5. Implementation | gate (code) |  | the Agent guard allows a subagent only the role tags and their models |
+| Order | 5. Implementation | gate (text) | hook: yes | the Agent guard could refuse an untagged subagent of the main session while it holds a CLAIM and `agents.executor` is not `codex`; under the dispatcher it already refuses one from the orchestrator |
 | Order | 6. Checks | gate (text) | hook: no | which run is the module's and which the suite's is read from the project's command table |
 | Order | 7. Live test | gate (text) | hook: no | whether a run is the live scenario is a judgement |
 | Order | 7a. Independent acceptance | gate (code) |  | the archive guard refuses `solo-sdd archive` without a `Review:` agent after the first code edit |
@@ -390,6 +390,7 @@ The `hook: yes` rows above, for the owner to plan as changes.
 | `spec-dispatch` | Order | 1. Subagent depth | the Agent guard could refuse an `Orchestrator` launch while the spawn depth is below 2 |
 | `spec-next` | Order | 0. Legacy tree | a write guard refusing change edits in a project with `openspec/` and no `solo-sdd/` |
 | `spec-next` | Order | 4a. Check before code | a write guard refusing the first code edit of a change when no `Analyze:` or `Judge:` subagent ran and `process.analyze` is on |
+| `spec-next` | Order | 5. Implementation | the Agent guard could refuse an untagged subagent of the main session while it holds a CLAIM and `agents.executor` is not `codex` |
 | `spec-plan` | Order | 0. Legacy tree | a write guard refusing change edits in a project with `openspec/` and no `solo-sdd/` |
 | `spec-plan` | Order | 7a. Cross-check | a Bash guard refusing the plan commit when no `Analyze:` or `Judge:` subagent ran after the changes were created |
 | `spec-plan` | Bug fix | 5. tasks.md | `solo-sdd validate` could check `process.bugfix-max-tasks` for a change whose name holds `fix` |

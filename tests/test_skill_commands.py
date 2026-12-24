@@ -974,6 +974,19 @@ class SkillCommandsTest(unittest.TestCase):
                          .split("\n", 1)[0])
         self.assertIn("the printed lines of the last `solo-sdd check` (it runs no integration)", algo)
 
+    def test_review_rules_reach_the_reviewer_in_the_algorithm(self):
+        """Stage 7 of the algorithm names the rules spec-next step 7a hands the reviewer, and their fallback."""
+        stage = self.flat((REPO / "ALGORITHM.md").read_text(encoding="utf-8").split("\n7. Independent acceptance", 1)[1]
+                          .split("\nSeveral ready changes", 1)[0])
+        for w in ("the output of `solo-sdd review-rules`", "when that call fails, the text of the root `REVIEW.md` at the "
+                  "base without its `## Unconfirmed` section"):
+            self.assertIn(w, stage)
+
+    def test_audit_report_form_has_the_rules_off_line(self):
+        """Step 4a of spec-audit prescribes the line, so the report form offers it."""
+        report = skill_text.skill("spec-audit").split("## Report", 1)[1].split("```", 2)[1]
+        self.assertIn("\nSecurity: rules off in this project\n", report)
+
     def test_material_reaches_the_reviewer_and_the_auditor_in_the_algorithm(self):
         """The algorithm states what the requirement Material reaches the reviewer and the auditor asks of the skills,
         whose texts stand step 6 of integration-rules reads in the laid-out copies."""
@@ -1224,6 +1237,14 @@ class SkillsAudit(unittest.TestCase):
         self.assertEqual(len(row), 1, row)
         self.assertEqual([c.strip() for c in row[0].split("|")[3:5]], ["gate (code)", ""])
         self.assertNotIn("| `ship` | Order | 6. Push |", doc.split("## Gates a hook could hold", 1)[1])
+
+    def test_spec_next_implementation_is_a_text_gate(self):
+        """The Agent guard refuses an untagged subagent only from a subagent: outside the dispatcher the text holds it."""
+        doc = (REPO / "docs/skills-audit.md").read_text(encoding="utf-8")
+        section = doc.split("\n## spec-next\n", 1)[1].split("\n## ", 1)[0]
+        row = [l for l in section.splitlines() if l.startswith("| Order | 5. Implementation |")]
+        self.assertEqual(len(row), 1, row)
+        self.assertEqual([c.strip() for c in row[0].split("|")[3:5]], ["gate (text)", "hook: yes"])
 
     def test_step_reader(self):
         text = ("---\nname: x\n---\n# x\n\nIntro.\n\n## Order\n\n1. **Look.** Text.\n   - nested\n   3. nested item\n"

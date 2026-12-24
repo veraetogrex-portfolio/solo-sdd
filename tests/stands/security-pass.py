@@ -48,6 +48,15 @@ try:
               % (root, len(os.listdir(sec)) if os.path.isdir(sec) else 0),
               os.path.isfile(os.path.join(sec, "METHOD.md")) and not nested
               and not os.path.exists(os.path.join(home, root, "security-audit")))
+    forms = []
+    for root in (".claude/skills", ".codex/skills", ".agents/skills"):
+        with open(os.path.join(home, root, "spec-audit", "SKILL.md"), encoding="utf-8") as f:
+            forms.append(f.read().split("## Report", 1)[1].split("```", 2)[1])
+    check("step 2: the report form of every laid-out spec-audit offers `Security: rules off in this project`",
+          all("\nSecurity: rules off in this project\n" in form for form in forms))
+    with open(os.path.join(home, ".local", "share", "solo-sdd", "ALGORITHM.md"), encoding="utf-8") as f:
+        stage = f.read().split("\n7. Independent acceptance", 1)[1].split("\nSeveral ready changes", 1)[0]
+    check("step 2: stage 7 of the laid-out ALGORITHM.md names `solo-sdd review-rules`", "`solo-sdd review-rules`" in stage)
 
     with open(os.path.join(STAND, "bad", "notes.py")) as f:
         bad = f.read().splitlines()
