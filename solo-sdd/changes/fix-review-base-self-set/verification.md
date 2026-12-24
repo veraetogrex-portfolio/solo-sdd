@@ -26,3 +26,7 @@ none needed
 - A source without the file or key counts as an empty value for an indexed config, else a project with no config on its default branch keeps the hole; for an unindexed one only a file at the tip is compared, since projects may keep the config ignored.
 - A pushed base branch is no confirmation: an agent can push a branch as easily as it makes a local one.
 - A project that sets `delivery.base` only on its integration branch and reviews in the only checkout is refused, and the reviewer falls back to the root `REVIEW.md` at the base: a wrong refusal is safer than rules the change wrote; `docs/cli.md` says how to avoid it.
+- analyze: one checkout with no `origin/HEAD` -> the change's own `delivery.base` still counts, so there a change can still choose its own base: no second copy exists, and a refusal would stop every review in such a project; rejected: refusing it.
+- analyze: a missing file at the tip for an unindexed config -> its own requirement, where only an existing file is compared; rejected: one sentence in the first requirement, which read as a refusal of every project that ignores the config.
+- analyze: a config at the tip that is not UTF-8 -> refused like a local one; rejected: replacing the bytes, which could hide a broken file.
+- analyze: one source agrees and the other cannot be read -> refused, since a broken config is a defect to fix, not a missing one; rejected: stopping at the first source that agrees, whose answer would depend on the reading order.
