@@ -457,6 +457,7 @@ def log_error(cmd, e):
 
 def reply_language(root):
     """reply.language of solo-sdd/config, else SOLO_SDD_REPLY_LANG, else the default; a broken file: the defaults and a log line."""
+    root = config_folder(root)
     try:
         value, source = read_settings(root)["reply.language"]
     except Exception as e:
@@ -468,6 +469,7 @@ def reply_language(root):
 def gate_settings(root):
     """The settings in effect of the project at root; no root, or a broken file (with a log line): the defaults, so
     every gate stays on."""
+    root = config_folder(root)
     try:
         return read_settings(root) if root else effective({})
     except Exception as e:
@@ -1195,8 +1197,9 @@ def main_checkout(root, run=sh):
 
 
 def config_folder(folder):
-    """The folder whose settings a gate checking folder reads: folder itself, or the same folder of its main checkout
-    when folder lacks a git-ignored config, which then is kept only there."""
+    """The folder whose settings gate_settings, reply_language and project_model read for folder: folder itself, or the
+    same folder of its main checkout when folder lacks a git-ignored config, which then is kept only there. The keys
+    integrations and delivery.base do not go through it: `solo-sdd check` reads them from the worktree."""
     if not folder or os.path.lexists(os.path.join(folder, SETTINGS_FILE)) \
             or not sh(["git", "check-ignore", SETTINGS_FILE], cwd=folder):
         return folder
@@ -1828,11 +1831,11 @@ JUDGEMENT_ROLES = ("review", "analyze", "judge", "check")  # judgement: no model
 
 
 def project_model(role, cwd):
-    """(key, value) of the role's model set in the solo-sdd/config of the event folder; None when unset or broken."""
+    """(key, value) of the role's model set in the solo-sdd/config in effect for the event folder; None when unset or broken."""
     if role not in ROLE_KEYS or not cwd:
         return None
     key = ROLE_KEYS[role][0]
-    root = git_root(cwd) or cwd
+    root = config_folder(git_root(cwd) or cwd)
     try:
         value, source = read_settings(root)[key]
     except Exception as e:
@@ -3288,7 +3291,7 @@ def integration_reasons(by_root):
 
 def ui_file(path):
     """The edited file counts as interface by ui.extensions of its repository, and its ui-check gate is on."""
-    s = gate_settings(config_folder(git_root(path)))
+    s = gate_settings(git_root(path))
     exts = tuple(e.strip() for e in s["ui.extensions"][0].split(",") if e.strip())
     return path.endswith(exts) and s["hooks.stop.ui-check"][0] == "on"
 
@@ -3316,7 +3319,7 @@ def cmd_stop(inp):
         if r:
             by_root.setdefault(r, set()).add(p)
     for root, files in sorted(by_root.items()):
-        if gate_setting(config_folder(root), "hooks.stop.uncommitted") == "off":
+        if gate_setting(root, "hooks.stop.uncommitted") == "off":
             continue
         dirty = sorted(files & dirty_paths(root))
         if dirty:
@@ -3327,13 +3330,12 @@ def cmd_stop(inp):
     for cdir in sorted({c[0] for c in map(change_file, edited) if c and c[1] != "archive"}):
         tasks = read_head(os.path.join(cdir, "tasks.md"), 200000)
         if tasks and os.path.isdir(cdir) and re.search(r"^\s*- \[[xX]\]", tasks, re.M) and not re.search(r"^\s*- \[ \]", tasks, re.M) \
-                and gate_setting(config_folder(change_project(cdir)), "hooks.stop.unarchived") == "on":
+                and gate_setting(change_project(cdir), "hooks.stop.unarchived") == "on":
             reasons.append("Change %s: every task is checked but it is not archived. Run verify, sync, archive and remove the CLAIM, "
                            "or say what is missing." % os.path.basename(cdir))
 
     root = git_root(cwd)
-    cfg = config_folder(root) if pushed and root else None
-    if cfg and gate_setting(cfg, "hooks.stop.open-pr") == "on" and gate_setting(cfg, "delivery.merge-by") != "human":
+    if pushed and root and gate_setting(root, "hooks.stop.open-pr") == "on" and gate_setting(root, "delivery.merge-by") != "human":
         # a person merges: an open PR is the expected end, whatever the switch says
         pr = sh(["gh", "pr", "view", "--json", "state,url"], cwd=root, timeout=10)
         try:
