@@ -2408,16 +2408,16 @@ class Keywords(unittest.TestCase):
         d = self.project(OLD_AGENTS)
         err = io.StringIO()
         with mock.patch.object(pr, "pr_files", return_value=(["x/a.py"], {})), contextlib.redirect_stderr(err):
-            hits = pr.owner_gate("o/r", 1, d, None)
+            hits = pr.owner_gate("o/r", 1, d, None, "abc")
         self.assertEqual(hits, [pr.OLD_OWNER_HIT], "the old item is not read, but the merge waits for the owner")
         self.assertIn("solo-sdd migrate-agents", err.getvalue())
         with open(os.path.join(d, "AGENTS.md"), "w", encoding="utf-8") as f:
             f.write("## %s\n\n- %s 2\n" % (old("Working copy"), old("Orchestrators:")))
         with mock.patch.object(pr, "pr_files", return_value=(["x/a.py"], {})), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(pr.owner_gate("o/r", 1, d, None), [], "no old Owner only item: nothing to wait for")
+            self.assertEqual(pr.owner_gate("o/r", 1, d, None, "abc"), [], "no old Owner only item: nothing to wait for")
         self.project(NEW_AGENTS)
         with mock.patch.object(pr, "pr_files", return_value=(["x/a.py"], {})):
-            self.assertEqual(pr.owner_gate("o/r", 1, d, None), ["x/a.py"])
+            self.assertEqual(pr.owner_gate("o/r", 1, d, None, "abc"), ["x/a.py"])
 
     def test_eval_replay_migrates_copy(self):
         ev = load("global/sdd_eval.py", "sdd_eval_kw")
