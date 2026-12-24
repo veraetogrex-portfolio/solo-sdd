@@ -1200,6 +1200,34 @@ class ShipLand(ShipLandRepo):
         self.assertIn("not transported: notes.md", r.stdout)  # the dispatcher reads this line
         self.assertEqual(r.stdout.splitlines()[-1], f"PR #7 {URL} land: done")
 
+    def test_skipped_symlink_passed_on(self):
+        """Requirement: Worktree script messages: ship passes on the stderr of refresh, land that of transport."""
+        out = self.root / "outside.md"
+        out.write_text("outside\n")
+        (self.wt / "openspec/a.md").unlink()
+        (self.wt / "openspec/a.md").symlink_to(out)
+        line = "skipped, a symlink in WORKTREE: openspec/a.md"
+        r = self.ship(self.mk())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(line, r.stderr.splitlines())
+        r = self.land(self.mk())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(line, r.stderr.splitlines())
+        self.assertIn("not transported: openspec/a.md (symlink)", r.stdout.splitlines())
+        self.assertEqual((self.main / "openspec/a.md").read_text(), "a\nb\nc\n")
+
+    def test_land_unopenable_main_agents(self):
+        """Requirement: Owner check of the head item and carried files, scenario An unopenable main AGENTS.md with a
+        WORKTREE."""
+        self.put(self.main, ".git/info/exclude", "AGENTS.md\n")
+        (self.main / "AGENTS.md").symlink_to("missing.md")
+        e = self.mk()
+        r = self.land(e)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("not merged: transport plan: error: settings: AGENTS.md cannot be opened", r.stderr)
+        self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
+        self.assertTrue(self.wt.is_dir())
+
     def test_land_passes_kept_line(self):
         """Requirement Land passes the kept line: after a done land and after remove failed on a locked worktree."""
         self.put(self.main, ".git/info/exclude", "notes.md\n")

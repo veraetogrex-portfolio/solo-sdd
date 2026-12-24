@@ -33,7 +33,7 @@ One function of `global/sdd_pr.py` SHALL hold the owner check of `merge`, `land`
 - **THEN** code 1, no merge request, the PR open
 
 #### Scenario: The main AGENTS.md is unreadable
-- **WHEN** the main folder's `AGENTS.md` cannot be read, the PR changes `AGENTS.md`, and `merge` runs (without a WORKTREE)
+- **WHEN** the main folder's `AGENTS.md` is not UTF-8, or cannot be opened while `merge` runs without a WORKTREE, and the PR changes `AGENTS.md`
 - **THEN** the item comparison is skipped (the main item is dropped), the other paths are still checked: a green PR without other owner paths merges
 
 #### Scenario: A head AGENTS.md that is not UTF-8
@@ -53,5 +53,5 @@ One function of `global/sdd_pr.py` SHALL hold the owner check of `merge`, `land`
 - **THEN** `land` gives code 1, no merge request, the PR open
 
 #### Scenario: An unopenable main AGENTS.md with a WORKTREE
-- **WHEN** the main folder's `AGENTS.md` exists but cannot be opened, and `land` or `land-local` runs
+- **WHEN** the main folder's `AGENTS.md` is ignored by git, exists but cannot be opened, `delivery.merge-by` is `agent`, and `land` of an open PR or `land-local` runs
 - **THEN** the transport plan fails: code 1 naming `AGENTS.md`, no merge request, nothing is merged or carried

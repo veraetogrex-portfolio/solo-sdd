@@ -24,7 +24,7 @@ Cause: (1) `global/sdd_worktree.py:843-844` skips the archived folder, then `:97
 
 ## Impact
 
-`global/sdd_worktree.py`, `global/sdd_pr.py`, `tests/test_sdd_worktree.py`, `tests/test_sdd_pr.py`, `tests/stands/worktree_edges.py`
+`global/sdd_worktree.py`, `global/sdd_pr.py`, `tests/test_sdd_worktree.py`, `tests/test_sdd_pr.py`, `tests/test_sdd_dispatch.py`, `tests/stands/worktree_edges.py`
 
 ## Out of Scope
 

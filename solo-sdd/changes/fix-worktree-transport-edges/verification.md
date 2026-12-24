@@ -1,7 +1,7 @@
 ## Live Scenario
 
 1. `/usr/bin/python3 tests/stands/worktree_edges.py` builds its own temporary repository, runs the real `global/sdd_worktree.py` as a command through the four cases (an archived folder gone, a symlinked file and folder, an unopenable `AGENTS.md`, `vendor/notes.md`), prints one `PASS <case>` line each with the command's own output line, then `worktree edges: 4/4`, and removes the repository.
-2. `python3 tests/test_sdd_worktree.py` and `python3 tests/test_sdd_pr.py` pass, their new rows included.
+2. `python3 tests/test_sdd_worktree.py`, `python3 tests/test_sdd_pr.py` and `python3 tests/test_sdd_dispatch.py` pass, their new rows included.
 
 ## Needs
 
@@ -28,3 +28,5 @@ Not needed: the scenario needs nothing external.
 - analyze: `plan` with code 1 stops `land` and `land-local` before the merge, while `pr-tool` let a PR merge with an unreadable main `AGENTS.md` → the scenario now speaks of `merge` without a WORKTREE, and a new one gives code 1 with a WORKTREE; rejected: `plan` going on with the defaults, then `transport` failing after the merge.
 - analyze: what `remove` does with a skipped symlink → no copy, the `not transported:` line is its trace; rejected: copying the target, which can lie outside the project.
 - analyze: "Ignored artifacts transport" and "Worktree refresh" have no cross-reference to "Symlinked artifacts", kept by the judge as MEDIUM, not fixed → the first is over the 500-character limit, the narrower rule names both commands itself.
+- analyze: an unopenable main `AGENTS.md` that git tracks, a merged PR and `merge-by: human` have their own codes (2, 7, 8) → the new `pr-tool` scenario is narrowed to the open case, those requirements stay.
+- analyze: the owner check reads `solo-sdd/config` and `AGENTS.md` of WORKTREE itself, through a symlink too → unchanged: code 8 for a differing target is the cautious answer.

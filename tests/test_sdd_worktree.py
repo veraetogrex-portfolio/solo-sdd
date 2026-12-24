@@ -342,6 +342,20 @@ class ArchiveOutsideGitTests(unittest.TestCase):
         self.assertIn("deleted 0", res.stdout)
         self.assertEqual((r.main / self.OLD).read_text(), "old\n")
 
+    def test_result_line_without_transfer(self):
+        """Requirement: Transport result line, both scenarios."""
+        r = self.make()
+        self.assertEqual(run("transport", r.main, r.wt).returncode, 0)  # carries NEW, leaves .undo
+        self.assertEqual(run("refresh", r.main, r.wt).returncode, 0)
+        undo = tree(str(r.wt) + ".undo")
+        res = run("transport", r.main, r.wt)
+        self.assertEqual((res.returncode, res.stdout), (0, "transported: nothing changed\n"))
+        shutil.rmtree(r.wt / "solo-sdd/changes/archive/2026-11-01-old")
+        res = run("transport", r.main, r.wt)
+        self.assertEqual((res.returncode, res.stdout), (0, "transported: copied 0, merged 0, deleted 0\n"))
+        self.assertEqual((r.main / self.OLD).read_text(), "old\n")
+        self.assertEqual(tree(str(r.wt) + ".undo"), undo)
+
     def test_folder_missing_in_worktree_changed_in_main_stays(self):
         r = self.make()
         shutil.rmtree(r.wt / "solo-sdd/changes/archive/2026-11-01-old")
@@ -405,6 +419,18 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(tree(r.main), before)
         self.assertFalse(os.path.exists(str(r.wt) + ".undo"))
 
+    def test_only_a_symlink_differs(self):
+        """Requirement: Symlinked artifacts, scenario Only a symlink differs."""
+        r = self.make()
+        out = link_out(r, SPEC)
+        res = run("transport", r.main, r.wt)
+        self.assertEqual((res.returncode, res.stdout),
+                         (0, "not transported: %s (symlink)\ntransported: nothing changed\n" % SPEC))
+        self.assertEqual(res.stderr, "skipped, a symlink in WORKTREE: %s\n" % SPEC)
+        res = run("remove", r.main, r.wt)
+        self.assertEqual((res.returncode, res.stdout), (0, "worktree removed\n"), res.stderr)
+        self.assertEqual((out.read_text(), (r.main / SPEC).read_text()), ("outside\n", "s\n"))
+
     def test_undo_and_repeat(self):
         r = self.make()
         before = tree(r.main)
@@ -440,6 +466,64 @@ class TransportTests(unittest.TestCase):
         put(r.wt, "AGENTS.md", "W\nb\nc\nd\n")
         self.assertEqual(run("transport", r.main, r.wt).returncode, 3)
         self.assertEqual(tree(str(r.wt) + ".undo"), undo)
+
+
+def link_out(r, rel):
+    """WORKTREE's rel becomes a symlink to a file outside the worktree with other text; that file."""
+    out = r.root / "outside.md"
+    out.write_text("outside\n")
+    (r.wt / rel).unlink()
+    os.symlink(out, r.wt / rel)
+    return out
+
+
+class UnopenableAgentsTests(unittest.TestCase):
+    """Requirement: Unopenable AGENTS.md; remove: Kept list without settings, An AGENTS.md that cannot be opened."""
+
+    @staticmethod
+    def spoil(main, form):
+        p = main / "AGENTS.md"
+        p.unlink()
+        if form == "no permission":
+            p.write_text("a\n")
+            p.chmod(0)
+        elif form == "a folder":
+            p.mkdir()
+        else:
+            p.symlink_to("missing.md")
+
+    def test_refused_and_removed(self):
+        for form, why in (("no permission", "Permission denied"), ("a folder", "Is a directory"),
+                          ("a broken link", "No such file")):
+            with self.subTest(form):
+                r = Repo(ignore=GITIGNORE + ".env\n")
+                self.addCleanup(r.close)
+                put(r.main, "AGENTS.md", "a\n")
+                put(r.main, SPEC, "s\n")
+                put(r.main, ".env", "A=1\n")
+                self.assertEqual(run("setup", r.main, r.wt).returncode, 0)
+                put(r.wt, SPEC, "s2\n")
+                put(r.wt, ".env", "C=3\n")
+                put(r.main, TASKS, "t\n")
+                self.spoil(r.main, form)
+                fresh = r.root / "fresh"
+                git(r.main, "worktree", "add", "-q", "-b", "fresh", str(fresh))
+
+                def state():
+                    return [tree(d) for d in (r.main / "openspec", r.wt, str(r.wt) + ".base", fresh)]
+                before = state()
+                for cmd, wt in (("setup", fresh), ("refresh", r.wt), ("plan", r.wt), ("transport", r.wt)):
+                    res = run(cmd, r.main, wt)
+                    self.assertEqual((res.returncode, res.stdout), (1, ""), cmd)
+                    self.assertIn("AGENTS.md cannot be opened", res.stderr, cmd)
+                    self.assertIn(why, res.stderr, cmd)
+                    self.assertEqual(state(), before, cmd)
+                res = run("remove", r.main, r.wt)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertIn("AGENTS.md cannot be opened", res.stderr)
+                self.assertIn(why, res.stderr)
+                self.assertRegex(res.stdout, r"kept: .*: \.env\n")
+                self.assertFalse(r.wt.exists())
 
 
 class RefreshTests(unittest.TestCase):
@@ -514,6 +598,14 @@ class RefreshTests(unittest.TestCase):
         res = run("transport", r.main, r.wt)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual((r.main / SPEC).read_text(), "decision\n")
+
+    def test_symlink_named(self):
+        """Requirement: Symlinked artifacts, A symlinked file on refresh; the property test covers the files."""
+        r = self.make()
+        link_out(r, SPEC)
+        put(r.main, SPEC, "M\n")
+        res = run("refresh", r.main, r.wt)
+        self.assertEqual((res.returncode, res.stderr), (0, "skipped, a symlink in WORKTREE: %s\n" % SPEC))
 
     def test_new_file_copied(self):
         r = self.make()
@@ -1134,6 +1226,17 @@ class IndividuallyIgnoredTests(unittest.TestCase):
         self.assertIn("not transported: docs/dump.md", res.stdout)
         self.assertEqual((r.main / "docs/dump.md").read_text(), "x\n" * (3 * MIB))
 
+    def test_linked_folder_from_the_setting(self):
+        """Requirement: Individually ignored files, scenario Linked folders from the setting."""
+        r = Repo(ignore=GITIGNORE + "vendor/notes.md\nsolo-sdd/\n")
+        self.addCleanup(r.close)
+        put(r.main, "solo-sdd/config", "worktree.links: node_modules, vendor\n")
+        put(r.main, "vendor/notes.md", "v\n")
+        self.setup_ok(r)
+        self.assertTrue((r.wt / "vendor").is_symlink())
+        self.assertEqual(os.path.realpath(r.wt / "vendor"), os.path.realpath(r.main / "vendor"))
+        self.assertNotIn("vendor/notes.md", tree(str(r.wt) + ".base"))
+
     def test_equal_or_wt_only_not_named(self):
         r = self.make()
         put(r.main, "tsconfig.tsbuildinfo", "t\n")
@@ -1339,6 +1442,51 @@ class PropertyTests(unittest.TestCase):
         if tree(r.main) != before:
             self.assertEqual(sw.undo(str(r.main), str(r.wt)), 0)
             self.assertEqual(tree(r.main), before, "undo did not restore MAIN")
+
+    @marks.slow
+    @settings(max_examples=marks.examples(60), deadline=None)
+    @example("transport", "file", "same")
+    @example("transport", "folder", "deleted")
+    @example("refresh", "file", "changed")
+    @example("refresh", "broken", "changed")
+    @example("refresh", "folder", "new")
+    @given(st.sampled_from(["transport", "refresh"]), st.sampled_from(["file", "broken", "into_main", "folder"]),
+           st.sampled_from(["same", "changed", "deleted", "new"]))
+    def test_symlinked_artifacts_property(self, cmd, kind, in_main):
+        """Requirement: Symlinked artifacts. MAIN's copy, the snapshot, the link and its target stay, the other
+        artifact is carried. Fails without the symlink check in plan, and without it in refresh."""
+        r = self.r
+        self.reset(["s"])
+        out = r.root / "outside"
+        shutil.rmtree(out, ignore_errors=True)
+        put(out, "cap/spec.md", "outside\n")
+        link, target = {"file": (r.wt / SPEC, out / "cap/spec.md"), "broken": (r.wt / SPEC, out / "gone.md"),
+                        "into_main": (r.wt / SPEC, r.main / SPEC), "folder": (r.wt / "openspec/specs", out)}[kind]
+        if kind == "folder":
+            shutil.rmtree(link)
+        else:
+            link.unlink()
+        os.symlink(target, link)
+        if in_main == "changed":
+            put(r.main, SPEC, "M\n")
+        elif in_main == "deleted":
+            (r.main / SPEC).unlink()
+        elif in_main == "new" and kind == "folder":
+            put(r.main, "openspec/specs/cap/new.md", "n\n")
+        src, dst = (r.wt, r.main) if cmd == "transport" else (r.main, r.wt)
+        put(src, "AGENTS.md", "a\nmore\n")
+        base = pathlib.Path(str(r.wt) + ".base")
+
+        def state():
+            return tree(r.main / "openspec"), tree(base / "openspec"), tree(out), os.readlink(link)
+        before, err = state(), io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, text = call(getattr(sw, cmd), str(r.main), str(r.wt))
+        self.assertEqual(code, 0, text)
+        self.assertEqual(state(), before)
+        self.assertEqual((dst / "AGENTS.md").read_text(), "a\nmore\n")
+        self.assertIn(SPEC, err.getvalue())
+        self.assertEqual("not transported: %s (symlink)" % SPEC in text, cmd == "transport")
 
     @marks.slow
     @settings(max_examples=marks.examples(40), deadline=None)

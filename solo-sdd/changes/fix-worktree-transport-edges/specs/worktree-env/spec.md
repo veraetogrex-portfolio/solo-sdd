@@ -27,7 +27,7 @@
 - **THEN** `transport` and `refresh` treat every artifact under it as a symlinked file
 
 #### Scenario: Only a symlink differs
-- **WHEN** a symlinked artifact is the only difference in `WORKTREE`
+- **WHEN** a symlinked artifact that git ignores is the only difference in `WORKTREE`
 - **THEN** `transport` prints `not transported: <path> (symlink)`, then `transported: nothing changed`, code 0; `remove` then prints no `kept:` line for it and removes the worktree
 
 ### Requirement: Unopenable AGENTS.md

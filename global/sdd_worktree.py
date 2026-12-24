@@ -34,12 +34,15 @@ refresh    brings MAIN edits made after setup into WORKTREE (three-way merge: ba
            code or a timeout prints at most the last 20 lines of its output, then a line with the command and
            the code or «timeout», code 4. The transfer and the snapshot are already updated by then. No item or
            a conflict (code 3): the command does not run.
+           An artifact that is a symlink in WORKTREE, or lies under a symlinked folder there, is skipped by refresh,
+           plan and transport and named on stderr: MAIN, the snapshot, the link and its target stay.
 plan       prints the paths transport would write, delete or refuse as a conflict, each ended by \\0; changes nothing
            (the owner check of sdd-pr.py and sdd-dispatch.py reads it before a merge).
 transport  brings artifact edits into MAIN (three-way merge: base = snapshot);
            on conflict MAIN is not changed (code 3). The previous state lives in <WORKTREE>.undo/.
            Files ignored one by one outside the set that differ between MAIN and WORKTREE are named
-           in the line «not transported: ...»; the exit code does not change because of them.
+           in the line «not transported: ...», a skipped symlink as «<path> (symlink)»; the exit code does not
+           change because of them.
 undo       returns MAIN to the state before the last transport.
 remove     removes the links (by the <WORKTREE>.links record setup writes, never by the settings), the snapshot,
            .undo, the .start and .links records and the worktree itself.
@@ -597,11 +600,14 @@ class BrokenSettings(RuntimeError):
 def section(main):
     """(paths, the prepare command or None, the after-refresh command or None, linked folders) of the worktree.* keys:
     solo-sdd/config, else the «Working copy» items of AGENTS.md, else the defaults. An item value the key refuses is
-    named on stderr once; broken settings raise BrokenSettings naming the line: never a silent fall back."""
+    named on stderr once; broken settings, and an AGENTS.md that exists but cannot be opened, raise BrokenSettings with
+    the reason: never a silent fall back."""
     agents = os.path.join(main, "AGENTS.md")
     try:
         found = migrate_agents(read(agents).decode("utf-8", "replace"))[1]
-    except OSError:
+    except OSError as e:
+        if os.path.lexists(agents):  # read_settings below takes any unopenable file as absent
+            raise BrokenSettings("settings: AGENTS.md cannot be opened: %s" % e)
         found = []
     try:
         values, bad = read_settings(main), working_items(main)[1]
@@ -682,6 +688,24 @@ def not_carried(main, wt, paths=None, links=None):
         if f not in known and regular(w) and not filecmp.cmp(os.path.join(main, f), w, shallow=False):
             out.append(f)
     return out
+
+
+def through_link(base, f):
+    """f, or a folder on its path, is a symlink under base."""
+    parts = f.split("/")
+    return any(os.path.islink(os.path.join(base, *parts[:i + 1])) for i in range(len(parts)))
+
+
+def split_linked(wt, files):
+    """(files to carry, files skipped): an artifact that is or lies under a symlink of WORKTREE is never read, written
+    or taken as deleted. The one place transport, plan and refresh ask."""
+    skipped = sorted(f for f in files if through_link(wt, f))
+    return set(files) - set(skipped), skipped
+
+
+def name_linked(skipped):
+    if skipped:
+        print("skipped, a symlink in WORKTREE: " + ", ".join(skipped), file=sys.stderr)
 
 
 def files_under(base, rels):
@@ -830,17 +854,21 @@ def merge3(mine, base, theirs):
 
 
 def plan(main, wt):
-    """What to do with MAIN: (create/write {rel: bytes}, delete [rel], conflicts [rel])."""
+    """What to do with MAIN: (create/write {rel: bytes}, delete [rel], conflicts [rel], skipped symlinks [rel],
+    whether an archived file gone from WORKTREE was kept)."""
     base = wt + ".base"
     rels = roots(main, wt)
-    in_base = set(files_under(base, rels)) if os.path.isdir(base) else set()
-    in_wt = set(ignored(wt, files_under(wt, rels))) | (in_base & set(files_under(wt, rels)))
-    put, drop, bad = {}, [], []
+    in_base, linked = split_linked(wt, files_under(base, rels) if os.path.isdir(base) else [])
+    here, more = split_linked(wt, files_under(wt, rels))  # git check-ignore fails on a path beyond a symlink
+    linked = sorted({*linked, *more})
+    in_wt = set(ignored(wt, sorted(here))) | (in_base & here)
+    put, drop, bad, kept = {}, [], [], False
     history = process_root(main) + "/changes/archive/"  # the archive only grows: a file gone from WORKTREE stays
     for f in sorted(in_base | in_wt):
         m, b, w = (os.path.join(x, f) for x in (main, base, wt))
         wd = read(w) if f in in_wt else None
         if wd is None and f.startswith(history):
+            kept = kept or os.path.isfile(m)
             continue
         bd = read(b) if f in in_base else None
         md = read(m) if os.path.isfile(m) else None
@@ -862,7 +890,7 @@ def plan(main, wt):
                 drop.append(f)
             else:
                 bad.append(f)
-    return put, drop, bad
+    return put, drop, bad, linked, kept
 
 
 def merge_marked(mine, base, theirs):
@@ -909,10 +937,11 @@ def refresh(main, wt):
         raise RuntimeError("no snapshot %s: run setup first" % base)
     rels = roots(main, wt)
     in_base = set(files_under(base, rels))
-    names = sorted(set(ignored(main, files_under(main, rels))) | in_base)
+    names, linked = split_linked(wt, set(ignored(main, files_under(main, rels))) | in_base)
+    name_linked(linked)
     copied = merged = deleted = 0
     bad, keep = [], set()  # keep: a conflict without markers, the snapshot stays old so transport does not carry the file silently
-    for f in names:
+    for f in sorted(names):
         m, b, w = (os.path.join(x, f) for x in (main, base, wt))
         md = read(m) if os.path.isfile(m) else None
         bd = read(b) if f in in_base else None
@@ -961,21 +990,22 @@ def refresh(main, wt):
 
 
 def show_plan(main, wt):
-    put, drop, bad = plan(main, wt)
+    put, drop, bad, _, _ = plan(main, wt)
     sys.stdout.buffer.write("".join(f + "\0" for f in sorted({*put, *drop, *bad})).encode("utf-8"))
     return 0
 
 
 def transport(main, wt):
     skipped = not_carried(main, wt)
-    if skipped:
-        print("not transported: " + ", ".join(skipped))
-    put, drop, bad = plan(main, wt)
+    put, drop, bad, linked, kept = plan(main, wt)
+    name_linked(linked)
+    if skipped or linked:
+        print("not transported: " + ", ".join(skipped + [f + " (symlink)" for f in linked]))
     if bad:
         print("conflict, MAIN not changed: " + ", ".join(bad))
         return 3
     if not (put or drop):
-        print("transported: nothing changed")
+        print("transported: copied 0, merged 0, deleted 0" if kept else "transported: nothing changed")
         return 0
     undo = wt + ".undo"
     shutil.rmtree(undo, ignore_errors=True)
