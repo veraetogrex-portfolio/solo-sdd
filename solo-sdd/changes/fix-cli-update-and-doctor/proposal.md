@@ -9,9 +9,9 @@ Cause: (1) `solo_sdd/cli.py:297-298` prints the hint after `layout.push`, which 
 ## What Changes
 
 - `update` prints the upgrade line also when the deployment raises.
-- The fallback TOML reader of `doctor` reports a line it cannot classify as `config.toml unreadable`.
-- The `hooks` row compares only the hook entries; the other settings keep their own rows.
-- An unreadable errors log gives `warn hook errors: unreadable`; only a missing file gives `none`.
+- The fallback TOML reader of `doctor` reports a line it cannot classify as `config.toml unreadable` and reads valid multi-line values and tables as `tomllib` does.
+- The `hooks` row compares only the hook entries, the process guard's included; a removed depth variable is named by the `depth` row alone, a removed status line, process deny rule or merge rule by no row.
+- An unreadable errors log gives `warn hook errors: unreadable`; only a missing file or one without recent lines gives `none`. The `context` hook, which shares the reader, stays silent on it.
 - The process guard command and its documented form exit 0 when the script is missing.
 
 ## Capabilities
@@ -23,11 +23,15 @@ Cause: (1) `solo_sdd/cli.py:297-298` prints the hint after `layout.push`, which 
 
 ## Impact
 
-`solo_sdd/cli.py`, `solo_sdd/doctor.py`, `solo_sdd/hooks.py`, `global/work_hooks.py`, `docs/hooks.md`, `tests/test_cli.py`
+`solo_sdd/cli.py`, `solo_sdd/doctor.py`, `solo_sdd/hooks.py`, `global/work_hooks.py`, `docs/hooks.md`, `docs/cli.md`, `tests/test_cli.py`, `tests/stands/update-and-doctor.py`
 
 ## Out of Scope
 
 - The `PowerShell` tool and Codex hook entries: not in the audit's findings.
+
+- The `guard` entry's matcher and the entries of `hooks._need`: the change `fix-guard-bypass-forms`.
+- The settings folder of the hooks' readers: the change `fix-hook-settings-copy`.
+- A process guard entry already connected with the old command: neither `install` nor `doctor` rewrites or names it; `docs/hooks.md` says how to replace it.
 
 ## Depends On
 

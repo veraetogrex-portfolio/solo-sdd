@@ -70,6 +70,10 @@
 - **WHEN** Python has no `tomllib`, `config.toml` sets `project_doc_max_bytes = 65536` and has the line `foo = [broken`, and the project files sum to 33,000 bytes
 - **THEN** the limit is 32768, the line names `config.toml unreadable`, and it starts with `fail rules-size:`
 
+#### Scenario: Valid TOML without tomllib
+- **WHEN** Python has no `tomllib` and every line of `config.toml` is blank, a comment, a table header or part of a `key = value` whose quotes and brackets close on the same or a later line, such as a nested array over several lines before `project_doc_max_bytes = 65536`, with a table after it that holds a key of the same name
+- **THEN** the limit is the top-level 65536, the key inside the table is ignored, and the line does not say `config.toml unreadable`
+
 ### Requirement: Doctor setup checks
 `solo-sdd doctor` SHALL also check and print one line `ok|warn|fail <what>: <detail>` each: if `_hooks` exists, the hook entries other than the `PreSkillShellCommand` one are in place (otherwise `fail`), if not, `ok hooks: not connected`; `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` at least 2 (lower or unset: `warn` with `solo-sdd install --hooks`); `_source` matches the current `ROOT` (otherwise or if missing: `warn`); `gh` (missing: `warn`: needed for `ship` and `spec-dispatch`).
 
@@ -91,7 +95,11 @@
 
 #### Scenario: Settings that are not hook entries
 - **WHEN** the hooks are connected and the owner removed `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, the status line or one deny rule
-- **THEN** the `hooks` line is `ok`, and the depth line is `warn`
+- **THEN** the `hooks` line is `ok hooks: in place`, and when the depth variable was the one removed, the depth line is `warn`
+
+#### Scenario: The process guard entry removed
+- **WHEN** the hooks are connected and the owner removed the `process-guard.py` entry from `~/.claude/settings.json`
+- **THEN** the `hooks` line is `fail`, as for any other missing hook entry, and the `process guard` line is `warn process guard: not connected`
 
 ### Requirement: Doctor hook errors
 When `_hooks` is in the state, `solo-sdd doctor` SHALL print `ok model policy` or `fail model policy: <reason>` when the deployed `~/.claude/hooks/model-policy.json` is missing or cannot be parsed. It SHALL always print `warn hook errors: <n> in the last 7 days, last: <line>` when `~/.claude/hook-state/errors.log` has lines dated within the last 7 days, `warn hook errors: unreadable` if it cannot be read, else `ok hook errors: none`; a line without a leading ISO time is not counted.
@@ -110,7 +118,7 @@ When `_hooks` is in the state, `solo-sdd doctor` SHALL print `ok model policy` o
 
 #### Scenario: An unreadable log
 - **WHEN** `~/.claude/hook-state/errors.log` is a folder
-- **THEN** doctor prints a line starting with `warn hook errors: unreadable`
+- **THEN** `doctor` prints a line starting with `warn hook errors: unreadable`, and the `context` hook adds no `hook errors:` line and does not fail
 
 ### Requirement: Process guard connected
 `solo-sdd install --hooks` SHALL connect `process-guard.py` as a PreToolUse hook on `Bash|Monitor` as `docs/hooks.md` names it, with deny rules for `pkill`, `killall`, `kill`, `osascript`, `launchctl`, `shutdown`, recording in `_hooks` only what it added and never duplicating an entry connected by hand. `uninstall` SHALL remove only the recorded entries. `doctor` SHALL print `ok process guard: connected` or `warn process guard: not connected`.
@@ -124,5 +132,5 @@ When `_hooks` is in the state, `solo-sdd doctor` SHALL print `ok model policy` o
 - **THEN** after install the hook and the six deny rules are there, after uninstall none of them
 
 #### Scenario: A missing script
-- **WHEN** a process guard entry connected by hand stays after `uninstall` removed `~/.claude/hooks/process-guard.py`
-- **THEN** the entry's command exits 0 and a Bash call passes
+- **WHEN** a process guard entry connected by hand with the command `docs/hooks.md` names stays after `uninstall` removed `~/.claude/hooks/process-guard.py`
+- **THEN** the entry's command exits 0 with no output, so a Bash call passes
