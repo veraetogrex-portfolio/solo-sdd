@@ -73,9 +73,10 @@ def build(tmp):
             put(c, "AGENTS.md", AGENTS)
             put(c, "solo-sdd/changes/archive/2026-11-20-%s/verification.md" % cid,
                 (SIG / cid / "verification.md").read_text(encoding="utf-8"))
-            put(c, ".sdd-eval", json.dumps({"config": "cfg", "id": cid, "oracle": oracle[cid], "base": base[cid],
-                                            "main": "main", "project": str(proj), "spec_notes": [],
-                                            "tests": ["*.test.sh"]}))
+            graded = {"oracle": oracle[cid], "main": "main", "project": str(proj), "spec_notes": [],
+                      "tests": ["*.test.sh"], "oracle_prepare": None}
+            put(c, ".sdd-eval", json.dumps(dict(graded, config="cfg", id=cid, base=base[cid])))
+            put(f, "runs/%s.setup.json" % cid, json.dumps(dict(graded, test_command="sh run-tests.sh")))
             with open(c / ".git/info/exclude", "a") as fh:
                 fh.write(".sdd-eval\nAGENTS.md\nsolo-sdd/\n")
             copies[cid] = {"session": cid, "start": "", "end": "", "exit": 0, "status": "merged"}
