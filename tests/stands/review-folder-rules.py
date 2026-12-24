@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Steps 1-4 of the review-folder-rules Live Scenario, without models.
+"""Steps 1-4 of the review-folder-rules Live Scenario and the ignored config of a worktree (step 5), without models.
 
 The branch's `sync.py push` into a temporary HOME lays out step 7a with the `solo-sdd review-rules` call; a temporary
 git repository with `delivery.base: main` gets root, api/ and web/ rules on main, a probe branch edits api/ and its
@@ -49,8 +49,8 @@ try:
     os.chmod(os.path.join(bin_dir, "solo-sdd"), 0o755)
     env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ.get("PATH", ""), HOME=home)
 
-    def rules():
-        p = subprocess.run(["solo-sdd", "review-rules"], cwd=repo, env=env, capture_output=True, text=True,
+    def rules(cwd=repo):
+        p = subprocess.run(["solo-sdd", "review-rules"], cwd=cwd, env=env, capture_output=True, text=True,
                            stdin=subprocess.DEVNULL)
         return p.returncode, p.stdout + p.stderr
 
@@ -88,6 +88,26 @@ try:
     check("step 4: a web/ edit gets R1 and W1, not A1",
           code == 0 and "R1" in out and "W1" in out and "A1" not in out, out)
     print(out, end="")
+    # step 5
+    repo5, wt = os.path.join(tmp, "repo5"), os.path.join(tmp, "wt5")
+    write(repo5, ".gitignore", "solo-sdd/config\n")
+    git(repo5, "init", "-q", "-b", "main")
+    git(repo5, "add", "-A")
+    git(repo5, "commit", "-q", "-m", "no rules yet")
+    git(repo5, "branch", "old")
+    write(repo5, "REVIEW.md", "- R1 every public function has a docstring\n")
+    git(repo5, "add", "-A")
+    git(repo5, "commit", "-q", "-m", "rules")
+    write(repo5, "solo-sdd/config", "delivery.base: main\n")
+    git(repo5, "worktree", "add", "-q", "-b", "probe", wt)
+    write(wt, "solo-sdd/config", "delivery.base: old\n")
+    code, out = rules(wt)
+    check("step 5: an ignored config that moves the base in a worktree is refused",
+          (code, out) == (1, "review rules: delivery.base changed by this change\n"), out)
+    os.remove(os.path.join(wt, "solo-sdd", "config"))
+    code, out = rules(wt)
+    check("step 5: a worktree without the config gets the rules at the main checkout's base",
+          (code, out) == (0, "=== REVIEW.md (applies to: all)\n- R1 every public function has a docstring\n"), out)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 print("%d of %d checks passed" % (sum(checks), len(checks)))
