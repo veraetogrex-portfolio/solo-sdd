@@ -467,6 +467,55 @@ class LandTest(LandBase):
         head = g(self.main, "rev-parse", "HEAD")
         self.assert_waits(self.land(), "deploy/prod.yml", head)
 
+    def test_transport_plan_failure_and_timeout(self):
+        # Requirement: Owner check of the head item and carried files, scenario The transport plan fails (the stand
+        # proves A transported owner-only path); Requirement: Command timeouts: a hanging plan is a failed step
+        self.make_change()
+        head = g(self.main, "rev-parse", "HEAD")
+        for body, why in (("print('error: broken')\n    sys.exit(1)", "error: broken"),
+                          ("import time; time.sleep(100)", "timeout after 2 s")):
+            with self.subTest(why):
+                self.env["SDD_DISPATCH_TIMEOUT"] = "2"
+                r = self.land(script=self.fake_worktree("if sub == 'plan':\n    " + body))
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertIn("not merged: transport plan: ", r.stdout)
+                self.assertIn(why, r.stdout)
+                self.assert_rolled_back(head)
+
+    def test_head_agents_unread_in_land_local(self):
+        # Requirement: Owner check of the head item and carried files, scenario The head AGENTS.md cannot be fetched
+        self.owner_main()
+        self.make_change(rel="AGENTS.md", text=self.OWNER_RULE + "more\n")
+        head = g(self.main, "rev-parse", "HEAD")
+        fake = pathlib.Path(self.bin, "git")
+        fake.write_text('#!/bin/sh\ncase " $* " in *" ls-tree "*) echo broken >&2; exit 128;; esac\nexec %s "$@"\n' % shutil.which("git"))
+        fake.chmod(0o755)
+        r = self.land()
+        self.assertEqual((r.returncode, r.stdout.strip()), (1, "not merged: head AGENTS.md: broken"), r.stderr)
+        self.assert_rolled_back(head)
+
+    def test_plan_fails_after_the_merge(self):
+        # Requirement: Owner check right before the transfer: a failed check undoes the merge, code 1, nothing carried
+        self.make_change()
+        head = g(self.main, "rev-parse", "HEAD")
+        merged = "os.path.exists(os.path.join(sys.argv[2], 'feature.txt'))"
+        r = self.land(script=self.fake_worktree("if sub == 'plan' and %s:\n    print('error: broken')\n    sys.exit(1)" % merged))
+        self.assertEqual((r.returncode, r.stdout.strip()), (1, "not merged: transport plan: error: broken"), r.stderr)
+        self.assert_rolled_back(head)
+        self.assertFalse(os.path.exists(os.path.join(self.main, "feature.txt")))
+
+    def test_config_ignored_only_in_the_worktree_waits(self):
+        # Requirement: Owner check of the head item and carried files: the transfer asks WORKTREE's ignore state, not main's
+        self.put(self.main, "solo-sdd/project.md", "# p\n")
+        g(self.main, "add", "-A")
+        g(self.main, "commit", "-q", "-m", "p")
+        self.make_change()
+        self.put(self.wt, "solo-sdd/.gitignore", "*\n")
+        self.put(self.wt, "solo-sdd/config", "delivery.owner-only: nothing\n")
+        self.assertEqual(g(self.wt, "status", "--porcelain"), "")
+        self.assert_waits(self.land(), "solo-sdd/config", g(self.main, "rev-parse", "HEAD"))
+        self.assertFalse(os.path.exists(os.path.join(self.main, "solo-sdd/config")))
+
     def test_config_outside_git_waits(self):
         # Requirement: Owner-only paths gate, scenario The config outside git (land-local): the transfer would carry an
         # ignored WORKTREE copy edited after setup; an owner edit of the main copy alone merges

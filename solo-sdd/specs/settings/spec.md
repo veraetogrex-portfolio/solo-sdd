@@ -380,6 +380,10 @@ A `git.ignore` value SHALL be refused with exit 1 and the file unchanged (by `co
 - **WHEN** the file has `lessons.write: off`
 - **THEN** the laid-out global rules send a lesson to the report as `Lesson (not written): <sentence>` for this setting
 
+#### Scenario: The mode of a plan
+- **WHEN** `solo-sdd/config` has `project.stage: demo` and `solo-sdd/project.md` has `Mode: prod`
+- **THEN** the laid-out `spec-plan` text takes the mode from `solo-sdd config get project.stage`, which prints `demo`; empty, or without the command or the tree, it takes the mode by section 11 of the global rules
+
 ### Requirement: Project lines as the old source
 Without a file value `project.stage` and `artifacts.language` SHALL take the `Mode:` and `Language:` lines of `solo-sdd/project.md`, a final dot dropped, source `project.md`; a line value outside the allowed ones SHALL be left out, and `config get`, `list` and `describe` SHALL name it on stderr. A file value SHALL win over the line, and the global rules SHALL say so; `config set` SHALL leave `project.md` unchanged.
 
@@ -496,3 +500,29 @@ Without a file value, `dispatch.limit` and each key of Working copy settings exc
 #### Scenario: A negative value
 - **WHEN** `config set process.analyze-attackers -1` runs
 - **THEN** exit 1 with `process.analyze-attackers takes a whole number from 0`, the file is unchanged
+
+### Requirement: Default only without the command or the tree
+A skill or algorithm text that says when a setting read through `solo-sdd config get` takes its default SHALL name only a missing `solo-sdd` command or a missing `solo-sdd/` tree. After any other failed call the step SHALL stop and the report SHALL quote the command's error. This holds for `ui.widths` in `ui-check`, `spec-plan` and `ALGORITHM.md`, for `project.stage` in `spec-plan`, and for `ui.extensions` and `dispatch.limit` in `project-init`.
+
+#### Scenario: A broken settings file
+- **WHEN** `ui-check` reads `ui.widths` and `solo-sdd config get ui.widths` exits 1 with `solo-sdd/config:1: …`
+- **THEN** the laid-out text stops the step and has the report quote that error, and does not use `1280, 390`
+
+#### Scenario: No tree
+- **WHEN** `ui-check` runs in a project without a `solo-sdd/` tree, or without the `solo-sdd` command
+- **THEN** the laid-out text uses the default `1280, 390`
+
+### Requirement: Light count after a failed call
+The command by which `spec-plan`, `report` and `work-status` count light commits SHALL count by `light:` when the `solo-sdd` command or the `solo-sdd/` tree is missing. After any other failed read of `commit.light-prefix` it SHALL print `commit.light-prefix not read: <error>` on stderr, list no commit and exit with a code other than 0; `report` and `work-status` SHALL then give the error in place of the count, and `spec-plan` SHALL stop at its light path step, creating no change.
+
+#### Scenario: A broken settings file in the count
+- **WHEN** `solo-sdd/config` does not parse, the log has the commit `light: old`, and the count command of `report` runs
+- **THEN** stdout is empty, stderr has `commit.light-prefix not read: solo-sdd/config:1:` with the reason, and the exit code is not 0
+
+#### Scenario: A plan after a failed count
+- **WHEN** the count command of `spec-plan` exits with a code other than 0
+- **THEN** the laid-out text stops the step with the error quoted in the report and creates no change, so an item a light commit already closed gets no second change
+
+#### Scenario: The count without a tree
+- **WHEN** the project has no `solo-sdd/` tree and the log has the commit `light: old`
+- **THEN** the count command lists `light: old`
