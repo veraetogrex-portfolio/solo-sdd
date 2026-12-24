@@ -62,6 +62,10 @@ A measured change's diff SHALL join, oldest first, the diffs of all its commits,
 - **WHEN** the branch commit `x: part` is merged by the merge commit `x (#2)`, whether or not the main branch moved meanwhile
 - **THEN** the diff holds the branch's code once, and the PR is #2
 
+#### Scenario: A branch synced with the main branch
+- **WHEN** `x (#2)` is on the main branch, the branch of `x` takes it in by `x: merge main` and is then merged by `x (#5)`
+- **THEN** the diff holds the code of `x (#2)` and of the branch, each once, and the PRs are #2 and #5
+
 #### Scenario: A merge commit that names no id
 - **WHEN** the branch commit `x: part` is merged by `Merge pull request #2 from o/x`
 - **THEN** the diff holds the code of `x: part`, which gives no PR, also when a later `x: follow-up (#3)` is on the main branch

@@ -26,7 +26,7 @@ BODY = st.sampled_from(["", "\n\n{0}: a line of the body\n{0} (#5)"])
 @marks.slow
 class Commands(unittest.TestCase):
     def test_diff_of_a_measured_change(self):
-        for argument, last in (("selftest", "selftest: 15 of 15 checks passed"), ("--references", "as expected")):
+        for argument, last in (("selftest", "selftest: 16 of 16 checks passed"), ("--references", "as expected")):
             p = subprocess.run([sys.executable, str(STAND), argument], capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertTrue(p.stdout.rstrip().endswith(last), p.stdout)

@@ -1,6 +1,6 @@
 ## Live Scenario
 
-1. `python3 tests/stands/review-principles.py selftest` -> `selftest: 15 of 15 checks passed`: the commands of the skill text, run on a real git repository with plan, code and archive commits, give the code diff and its PRs.
+1. `python3 tests/stands/review-principles.py selftest` -> `selftest: 16 of 16 checks passed`: the commands of the skill text, run on a real git repository with plan, code and archive commits, give the code diff and its PRs.
 2. The same commands on this repository's own archived changes with plan, code and archive commits (`fix-review-rules-later-rounds`): the diff holds `skills/spec-next/acceptance.md`, not an empty text.
 3. `python3 tests/stands/review-principles.py prepare held-out`, then a subagent runs its `prompt.md` (steps 6.1-6.3): `--grade-held-out` on its answer prints `held out: yes`, `set add-coupons and add-refunds: yes`, `skipped change named: yes`, `change without remarks named: no` and `remarks not scored: 1`.
 
@@ -40,4 +40,4 @@ Step 3 without consent: steps 1 and 2 run the commands the skill text prescribes
 - review round 1: a grant of a step read as a golden answer → the review remarks of step 3 are named in 6.1, 6.2 and the delta.
 - review round 1, Nit: an owner comment on the shared PR #9 has no fixture data → left as text, one clause of 6.2; `live-held-out.md` stays the record of the 2026-11-22 run, a new one needs the paid step 3.
 - review round 2: the fallback on an empty list lost the branch code when a later commit named the id → no fallback: every commit of the change counts, except those a merge commit of the change already holds.
-- review round 2, Nit: a branch commit `x: merge main` brings main's code into the diff → left, git's own subject `Merge branch 'main' into x` names no id at its start.
+- review round 3: a branch synced by `x: merge main` hid the change's earlier commit on main → merges are walked newest first and one already held adds nothing; the same edit closes the Nits on octopus merges, a hash inside a subject and the exit code.

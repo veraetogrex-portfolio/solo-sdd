@@ -276,8 +276,8 @@ def shell(command, copy):
     only = {"PATH": os.environ["PATH"], "HOME": str(copy.parent), "GIT_CONFIG_NOSYSTEM": "1", "GIT_PAGER": "cat"}
     p = subprocess.run(["bash", "-c", command], cwd=copy, env=only, stdin=subprocess.DEVNULL, capture_output=True,
                        text=True, encoding="utf-8")
-    if p.stderr:
-        fail("%s: %s" % (command, p.stderr.strip()))
+    if p.stderr or p.returncode not in (0, 1):  # 1: grep found no commit
+        fail("%s: exit %d %s" % (command, p.returncode, p.stderr.strip()))
     return p.stdout
 
 
@@ -318,6 +318,14 @@ def selftest():
         merged(copy, "merge-unnamed", "Merge pull request #22 from o/unnamed", True)
         merged(copy, "merge-later", "Merge pull request #23 from o/later", True)
         commit(copy, [("merge-later: follow-up (#24)", {"src/shop/later.py": "LATER = 1\n"})])
+        run(["switch", "-q", "-c", "synced"], copy)  # a branch synced with main by a merge that names the id
+        commit(copy, [("merge-sync: part", {"src/shop/merge-sync.py": "PART = 'merge-sync'\n"})])
+        run(["switch", "-q", "main"], copy)
+        commit(copy, [("merge-sync (#26)", {"src/shop/sync.py": "SYNC = 1\n"})])
+        run(["switch", "-q", "synced"], copy)
+        run(["merge", "-q", "-m", "merge-sync: merge main", "main"], copy)
+        run(["switch", "-q", "main"], copy)
+        run(["merge", "-q", "--no-ff", "-m", "merge-sync (#27)", "synced"], copy)
         run(["branch", "develop"], copy)  # a named merge into develop, then develop merged by an unnamed one
         merged(copy, "merge-develop", "merge-develop (#25)", True, "develop")
         run(["switch", "-q", "main"], copy)
@@ -345,6 +353,8 @@ def selftest():
                    merge_check(commands, copy, "merge-unnamed") == ([], 1, False)),
                   ("a merge commit that names no id, then a named commit",
                    merge_check(commands, copy, "merge-later") == (["24"], 1, False)),
+                  ("a branch synced by a named merge",
+                   merge_check(commands, copy, "merge-sync") == (["26", "27"], 1, False)),
                   ("a named merge inside an unnamed one",
                    merge_check(commands, copy, "merge-develop") == (["25"], 1, False))]
     finally:

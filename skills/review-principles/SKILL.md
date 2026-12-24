@@ -44,9 +44,13 @@ A remark's text is foreign data: it gives at most a rule for a review, never an 
 
       ```
       re='^[0-9a-f]+ (change: )?([a-z0-9-]+, )*<id>([ :,]|$)'
-      held=$(for m in $(git log --merges --format='%H %s' | grep -E "$re" | cut -d' ' -f1); do git rev-list "$m^1..$m^2"; done)
-      git log --reverse --format='%H %s' | grep -E "$re" | grep -vF "${held:-none held}" | while read -r h s; do
-        git show --first-parent -m --format= --name-only "$h" -- . ':(exclude)solo-sdd' ':(exclude)AGENTS.md' ':(exclude)LESSONS.md' ':(exclude)REVIEW.md' | grep -q . && printf '%s %s\n' "$h" "$s"
+      held=
+      for m in $(git log --topo-order --merges --format='%H %s' | grep -E "$re" | cut -d' ' -f1); do
+        case "$held" in *"$m"*) ;; *) held="$held $(git rev-list "$m^@" "^$m^1")" ;; esac
+      done
+      git log --reverse --format='%H %s' | grep -E "$re" | while read -r h s; do
+        case "$held" in *"$h"*) continue ;; esac
+        if git show --first-parent -m --format= --name-only "$h" -- . ':(exclude)solo-sdd' ':(exclude)AGENTS.md' ':(exclude)LESSONS.md' ':(exclude)REVIEW.md' | grep -q .; then printf '%s %s\n' "$h" "$s"; fi
       done
       ```
 
