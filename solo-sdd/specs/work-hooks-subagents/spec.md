@@ -197,7 +197,7 @@ The `stop` hook SHALL NOT return the agent for an open unmerged PR when the proj
 - **THEN** the command is refused, the reason names `sdd-pr.py merge`; in a repository without `solo-sdd/` the same commands pass
 
 ### Requirement: Known bypasses of the merge guard
-These direct merge forms SHALL pass `guard` as outside it, each pinned by a test that it passes: `xargs`, `find -exec`, `sudo -u`, `env -u`, a shell function, `bash -c`, `eval` or a quoted assignment after `A=(…)` or in `=(…)`, substitutions nested deeper than 3, a `)` in a pattern or quoted text that ends a substitution early, a quoted `(` that keeps one open, a backslash-newline between `$` and `(`. Branch protection is the boundary.
+These direct merge forms SHALL pass `guard`, each pinned by a test: `xargs`, `find -exec`, `sudo -u`, `env -u`, a shell function, `bash -c`, `eval` or a quoted assignment after `A=(…)` or in `=(…)`, substitutions nested deeper than 3, a `)` in a pattern or quoted text that ends a substitution early, a quoted `(` that keeps one open, a backslash-newline between `$` and `(`, a GraphQL `mergePullRequest` mutation. Branch protection is the boundary.
 
 #### Scenario: A known bypass closed
 - **WHEN** a change makes `guard` refuse one of these forms
@@ -214,6 +214,10 @@ These direct merge forms SHALL pass `guard` as outside it, each pinned by a test
 #### Scenario: A quote inside a word after an array assignment
 - **WHEN** the agent runs `A=(1 2) 'g'h pr merge 5` or `cat =(gh p''r merge 5)` in a project with a `solo-sdd/` tree
 - **THEN** `guard` lets it through: a quote inside a word after `A=(…)` or in `=(…)` is a known bypass, pinned by a test that it passes
+
+#### Scenario: A GraphQL merge
+- **WHEN** an agent runs `gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "X"}) { clientMutationId } }'` in a process tree
+- **THEN** the command passes, and `docs/hooks.md` names it as a known bypass
 
 ### Requirement: Archive run behind runners and options
 `guard` SHALL recognise `solo-sdd archive <id>` (also `openspec`, `python -m solo_sdd`) for the CLAIM refusal and Review before archive: after a runner (`uv run`, `uvx`, `npx`, `pipx run`, `npm exec`), behind the values of options of the runner, of the wrappers `sudo`, `env`, `caffeinate`, `exec`, `npx` and `time` (also in a short cluster such as `-Hu` and in a subshell) and of Python (`-W`, `-X`), with a joined `-msolo_sdd`, and in a `-c` string after `--`.

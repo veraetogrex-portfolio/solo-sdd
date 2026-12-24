@@ -967,6 +967,14 @@ class Hooks(unittest.TestCase):
         self.assertEqual(inproc(self.home, "install", "--hooks")[0], 0)
         m = [g["matcher"] for g in json.loads(self.get())["hooks"]["PreToolUse"] if g["hooks"][0]["command"].endswith('"$f" guard')]
         self.assertTrue(m and {"Read", "Grep", "Bash"} <= set(m[0].split("|")), m)
+        self.assertEqual(m[0].split("|").count("Monitor"), 1, m)
+        s = json.loads(self.get())  # an upgrade from the previous release's entry
+        old = "Bash|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|Agent|EnterWorktree|SubagentHandback|AskUserQuestion"
+        next(g for g in s["hooks"]["PreToolUse"] if g["matcher"] == m[0])["matcher"] = old
+        self.put(json.dumps(s))
+        self.assertEqual(inproc(self.home, "install", "--hooks")[0], 0)
+        m = [g["matcher"] for g in json.loads(self.get())["hooks"]["PreToolUse"] if g["hooks"][0]["command"].endswith('"$f" guard')]
+        self.assertEqual([sorted(x.split("|")) for x in m], [sorted(old.split("|") + ["Monitor"])])
 
     def test_depth_changed_by_human_is_not_ours(self):
         self.put(json.dumps(MINE))

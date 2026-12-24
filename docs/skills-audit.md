@@ -243,7 +243,7 @@ not run: 0; leaked: 0; unreadable: 0; not made: 0
 | Order | 3. Inventory | gate (code) |  | the `stop` hook returns the agent on uncommitted edits; `solo-sdd check --point ship` holds a gate FAIL |
 | Order | 4. Secrets | gate (code) |  | the guard refuses `git add` of `.env` and secret files |
 | Order | 5. Commits | method |  |  |
-| Order | 6. Push | gate (code) |  | the history guard of `guard` refuses a forced push (`--force`, `-f`, `--force-with-lease`, a `+` refspec) and `git reset --hard` |
+| Order | 6. Push | gate (code) |  | the history guard of `guard` refuses a forced push (`--force`, `-f`, `--force-with-lease`, `--mirror`, a `+` refspec) and `git reset --hard` |
 | Order | 7. PR | gate (code) |  | the merge guard sends merges through `sdd-pr.py`, whose gates hold |
 | Order | 8. Sync | method |  |  |
 | Order | 9. Check | gate (text) | hook: no | the agent's own comparison; the open PR gate of `stop` covers part of it |
