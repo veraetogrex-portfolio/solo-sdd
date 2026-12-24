@@ -466,6 +466,67 @@ class SkillCommandsTest(unittest.TestCase):
                       "no `## Closed`: create it there with the first table's columns plus `Evidence` and `Closed`"):
             self.assertIn(words, init)
 
+    def test_next_up_queue_cells(self):
+        """Requirement: Table cells escaped: step 5 escapes the queue cells, and the report's template row has the
+        header's cells."""
+        text = skill_text.skill("next-up")
+        step = " ".join(text.split("5. **Queue.**", 1)[1].split("6. **Stop.**", 1)[0].split())
+        self.assertIn("In every cell of the queue table write a `|` as `\\|` and a line break as a space", step)
+        self.assertIn("already writes as `\\|` stays", step)
+        cells = [len(re.split(r"(?<!\\)\|", l)) for l in text.split("Queue:\n", 1)[1].split("Left out:", 1)[0].splitlines()]
+        self.assertEqual(cells, [7, 7, 7])
+
+    def test_plan_input_plan_line(self):
+        """Requirement: Only letter sections planned: a step outside the per-section one asks for the line in every
+        input, and the report counts the four other sections."""
+        order, rest = skill_text.skill("plan-input").split("## File form", 1)
+        steps = " ".join(re.sub(r"(?ms)^6\. .*?(?=^7\. )", "", order).split())
+        for words in ("once, right under the launch lines and before the first letter section, write the plan line",
+                      "only the letter sections are planned", "Every input has it"):
+            self.assertIn(words, steps)
+        self.assertIn("how many went under `Already done`, `Already planned`, `Not checked` and `Not decided`",
+                      rest.split("## Report", 1)[1])
+
+    def test_plan_input_listed_with_the_skills(self):
+        """Requirement: Skill deployed and listed: with the skills an agent starts, not with the manual commands."""
+        rules = (REPO / "global/AGENTS.md").read_text(encoding="utf-8").split("## 14. Skills", 1)[1]
+        skills, manual = rules.split("Manual commands, only when the user calls them:", 1)
+        self.assertIn("`/plan-input`:", skills)
+        self.assertNotIn("`/plan-input`", manual.split("\n", 1)[0])
+        rows = {l.split("|")[1].strip(): l for l in (REPO / "README.md").read_text(encoding="utf-8").splitlines()
+                if l.startswith("| ")}
+        self.assertIn("`/plan-input`", rows["Plan"])
+        self.assertNotIn("`/plan-input`", rows["Manual"])
+        layout = (REPO / "docs/layout.md").read_text(encoding="utf-8")
+        total, auto, manual, names = re.search(
+            r"There are (\d+) skills: (\d+) of the algorithm and (\d+) manual commands \(([^)]*)\)", layout).groups()
+        self.assertNotIn("plan-input", names)
+        self.assertEqual((int(total), int(manual)), (int(auto) + int(manual), len(names.split(","))))
+
+    def test_plan_input_line_search(self):
+        """Requirements: Quoted lines searched whole, Paths outside the target: the skill's own grep command, run by sh,
+        finds a line with `'` in a file whose name holds shell text, runs none of it and exits 1 on an absent line."""
+        text = " ".join(skill_text.skill("plan-input").split())
+        step4, step5 = text.split("4. **Done or planned.**", 1)[1].split("5. **Checks of a decided item.**", 1)
+        step5 = step5.split("6. **Each letter section:**", 1)[0]
+        for words in ("a deployed copy already replaced by its source", "resolves outside the target",
+                      "no command runs on it", "an inner `'` written `'\\''`", "`git log --oneline -- '<file>'`"):
+            self.assertIn(words, step4)
+        for words in ("Check the lines one by one", "`mktemp` file outside the target", "a quoted heredoc",
+                      "remove the line file whatever the result", "One absent line fails the quote",
+                      "the missing path", "`check could not run: <command>`", "the line file cannot be written"):
+            self.assertIn(words, step5)
+        command = re.search(r"`(grep [^`]*)`", step5).group(1)
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as out:
+            name, line = "it's $(touch x).py", pathlib.Path(out, "line")
+            pathlib.Path(tmp, name).write_text("y = 1\nx = 'a'\n", encoding="utf-8")
+            run = command.replace("<line file>", str(line)).replace("<file>", name.replace("'", "'\\''"))
+            for quote, code, found in (("x = 'a'", 0, "2:x = 'a'\n"), ("x = 'b'", 1, "")):
+                line.write_text(quote + "\n", encoding="utf-8")
+                p = subprocess.run(["sh", "-c", run], cwd=tmp, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                self.assertEqual((p.returncode, p.stdout), (code, found), p.stderr)
+            self.assertEqual(os.listdir(tmp), [name])
+
     def test_review_principles(self):
         """Requirements: Review rules from the owner's feedback, Sources read whole or named unread, Only the owner's
         remarks, Review rounds: only what the stand `tests/stands/review-principles.py` does not reach (the

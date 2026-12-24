@@ -1,12 +1,16 @@
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: Work queue with sources
-`next-up` SHALL read the open changes (`solo-sdd list --json`), `docs/waiting.md`, `docs/backlog.md`, the `hook errors` line of `solo-sdd doctor` (the last 7 days), and, through `gh` when the project has a GitHub remote, at most 20 open PRs, 20 open issues and the last CI run. It SHALL propose at most five items, each with its source, why now and an estimate (light path, one change, a plan through `/spec-plan`), and SHALL start no change.
-
-#### Scenario: An issue and hook errors
-- **WHEN** the project has one open issue and `doctor` reports `hook errors` with 3 in the last 7 days
-- **THEN** the queue names the issue by number and title and the hook errors with their count and last line, each item with its source, why now and an estimate
+### Requirement: Table cells escaped
+In every cell of every table `next-up` writes, the queue of the report and `## Closed` alike, a `|` of the source text SHALL be written `\|` and a line break as one space, so each row keeps the cells of its header; a pipe the source table already writes as `\|` SHALL stay `\|`.
 
 #### Scenario: A title with a pipe
 - **WHEN** an open issue is titled `a | b`
-- **THEN** the queue cell reads `a \| b` and the table keeps its columns
+- **THEN** its queue cell reads `a \| b` and the row has the header's five cells
+
+#### Scenario: A pipe escaped in the source
+- **WHEN** a row of the backlog table holds `a \| b`
+- **THEN** its queue cell reads `a \| b`
+
+#### Scenario: A backlog item with a line break
+- **WHEN** a queue item's source text holds a line break
+- **THEN** its queue cell holds a space in place of the break and the item is one table row
