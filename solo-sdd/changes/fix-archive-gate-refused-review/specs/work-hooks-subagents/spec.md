@@ -1,10 +1,10 @@
 ## MODIFIED Requirements
 
 ### Requirement: Review before archive
-`guard` SHALL refuse a Bash command that runs `solo-sdd archive <id>` when the actor's transcript (the session's, or for a subagent call its own `subagents/agent-<id>.jsonl`) has an edit (a file tool or a Bash edit) of a file of the working copy outside `solo-sdd/` and `docs/`, and no `Agent` call whose description starts with `Review:` and whose result is not an error comes after the first such edit; the reason SHALL name that file. Otherwise the command SHALL pass.
+`guard` SHALL refuse a Bash command that runs `solo-sdd archive <id>` when the actor's transcript (the session's, or for a subagent call its own `subagents/agent-<id>.jsonl`) has an edit (a file tool or a Bash edit) of a file of the working copy outside `solo-sdd/` and `docs/`, and after the first such edit no `Agent` call whose description starts with `Review:` has a tool result (paired by `tool_use_id`) that is not an error; the reason SHALL name that file. Otherwise the command SHALL pass.
 
 #### Scenario: No review
-- **WHEN** the session edited `src/app.py` and ran no `Review:` agent, then runs `solo-sdd archive add-words --yes`
+- **WHEN** the session edited `src/app.py` (with `Write`, `Edit`, `MultiEdit` or `NotebookEdit`) and ran no `Review:` agent, then runs `solo-sdd archive add-words --yes`
 - **THEN** the command is refused, the reason names `src/app.py`
 
 #### Scenario: A review only before the code
@@ -38,3 +38,11 @@
 #### Scenario: A refused review launch
 - **WHEN** after an edit of `src/app.py` the transcript has an `Agent` call `Review: x` whose tool result is an error (the model guard refused it)
 - **THEN** `solo-sdd archive x --yes` is refused, naming `src/app.py`
+
+#### Scenario: A review with no result
+- **WHEN** after an edit of `src/app.py` the transcript has an `Agent` call `Review: x` and no tool result with its `tool_use_id` (a foreground review still running, or one launched in the same message as the archive)
+- **THEN** `solo-sdd archive x --yes` is refused, naming `src/app.py`
+
+#### Scenario: A review launched before the edit
+- **WHEN** a `Review:` call comes before the first edit of `src/app.py` and its non-error tool result after that edit
+- **THEN** the archive is refused: the call itself must come after the first edit

@@ -8,7 +8,7 @@ Cause: `unreviewed_edit` in `global/work_hooks.py:1301` counts any `Agent` tool 
 
 ## What Changes
 
-- A `Review:` call counts for the archive gate only when its tool result is not an error (paired by `tool_use_id`).
+- A `Review:` call counts for the archive gate only when its tool result is in the transcript and is not an error (paired by `tool_use_id`); a call with no result does not count.
 
 ## Capabilities
 
@@ -19,11 +19,14 @@ Cause: `unreviewed_edit` in `global/work_hooks.py:1301` counts any `Agent` tool 
 
 ## Impact
 
-`global/work_hooks.py`, `tests/test_work_hooks.py`, `global/sdd_eval.py`, `tests/test_sync_blocks.py`
+`global/work_hooks.py`, `global/sdd_eval.py`, `tests/test_work_hooks.py`, `tests/stands/acceptance-evidence.py`, `tests/stands/subagent-check-roles.py`
 
 ## Out of Scope
 
 - Other ways a review could be faked (a `Review:` subagent that returns nothing useful): judged by the lead, not the hook.
+- A `Review:` launched with `run_in_background`: its immediate launch result still counts; `spec-next` step 7a runs the reviewer in the foreground.
+- An actor that archives after another actor's edit (the actor's own transcript decides, as the main spec states).
+- An archive run through a tool other than Bash (`Monitor`): change `fix-guard-bypass-forms`.
 
 ## Depends On
 
