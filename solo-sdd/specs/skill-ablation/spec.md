@@ -121,3 +121,34 @@ The task set test SHALL report `task set <skill>/<task>: fixture file not tracke
 - **GIVEN** the repository's `.gitignore`
 - **WHEN** `git check-ignore` asks about `tests/stands/x/fixture/.env`, `tests/stands/x/fixture/logs/.env.prod.log`, `tests/stands/x/fixture/.DS_Store` and `tests/stands/x/fixture/logs/a.log`
 - **THEN** the first three are ignored and `logs/a.log` is not
+
+### Requirement: Tool results that hold the skill
+`grade` SHALL also mark a row `leaked` when a tool result of its transcript holds the skill's `name: <skill>` line or the path `skills/<skill>` not followed by a name character. A line matches when, its leading whitespace and a line number with the tab after it removed, then its whitespace collapsed, it is `name: <skill>`. Only `tool_result` blocks are read, as a string or the text blocks of a list; other content is neither a leak nor a failure.
+
+#### Scenario: A glob read
+- **WHEN** a cut variant runs `cat ~/.claude/skills/debug-*/SKILL.md` and the result holds `name: debug-profile`
+- **THEN** `grade` marks the row `leaked`
+
+#### Scenario: A cd read
+- **WHEN** a no-skill variant runs `cd ~/.claude/skills && cat debug-profile/SKILL.md` and the result holds `name: debug-profile`
+- **THEN** `grade` marks the row `leaked`
+
+#### Scenario: A Grep read
+- **WHEN** a cut variant runs Grep with `path: ~/.claude/skills` and `glob: 'debug-profile/*'`, and the result lists `/Users/x/.claude/skills/debug-profile/SKILL.md`
+- **THEN** `grade` marks the row `leaked`
+
+#### Scenario: A Read result with line numbers
+- **WHEN** a tool result holds the line `2<tab>name: debug-profile` or `     2<tab>name: debug-profile`
+- **THEN** `grade` marks the row `leaked`
+
+#### Scenario: Another skill's name
+- **WHEN** the only tool results near the skill hold `name: debug-profile-old` or `skills/debug-profile-old/SKILL.md`
+- **THEN** the row is not `leaked`
+
+#### Scenario: The full prompt holds the name line
+- **WHEN** a full row's prompt holds `name: debug-profile` and its tool results hold neither the line nor the path
+- **THEN** the row is graded `pass` or `fail` by its check, not `leaked`
+
+#### Scenario: Content of another shape
+- **WHEN** a tool result's content is an image block, a number or `null`
+- **THEN** `grade` exits 0 and that result marks no leak

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """What a skill gives the current main model, measured by switching it off (Requirements: Skills audit table, Ablation
-runner, Ablation grade, Grade outcomes, Runner input refused, Full skill out of reach in the cut variants).
+runner, Ablation grade, Grade outcomes, Runner input refused, Full skill out of reach in the cut variants,
+Tool results that hold the skill).
 
   prepare <skill> --budget <calls> [--out <dir>]   one prompt per variant, task by task, in a new run folder
   grade <run> [--from <subagents dir>]             the table of a run whose prompts the lead ran as subagents
@@ -32,6 +33,7 @@ LIMIT = 64 * 1024 * 1024
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 ITEM = re.compile(r"^(\*\*)?(\d+[a-z]?)\.(?:\*\*)?\s+(.*)$")
 HEAD = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
+NUMBERED = re.compile(r"\d+\t")
 COMPARE = re.compile(r"compare: full (\d+) of (\d+), cut (?:\d+|-) of \d+, none (\d+) of \d+")
 
 
@@ -284,11 +286,27 @@ def by_description(folder):
     return out
 
 
+def tool_results(content):
+    """The texts of the `tool_result` blocks of a user line's content: a string, or the text blocks of a list; any
+    other shape gives nothing."""
+    for b in content if isinstance(content, list) else ():
+        if not isinstance(b, dict) or b.get("type") != "tool_result":
+            continue
+        c = b.get("content")
+        if isinstance(c, str):
+            yield c
+        elif isinstance(c, list):
+            for x in c:
+                if isinstance(x, dict) and x.get("type") == "text" and isinstance(x.get("text"), str):
+                    yield x["text"]
+
+
 def read_transcript(path):
-    """(calls [(tool, input)], answer or None, models, tokens or None, error or None) of a Claude Code transcript."""
+    """(calls [(tool, input)], answer or None, models, tokens or None, error or None, tool result texts) of a Claude
+    Code transcript."""
     if path.stat().st_size > LIMIT:
-        return [], None, set(), None, "over %d bytes" % LIMIT
-    calls, answer, models, tokens, last_text = [], None, set(), None, None
+        return [], None, set(), None, "over %d bytes" % LIMIT, []
+    calls, answer, models, tokens, last_text, results = [], None, set(), None, None, []
     with path.open(encoding="utf-8", errors="replace") as f:
         for n, line in enumerate(f, 1):
             if not line.strip():
@@ -296,10 +314,14 @@ def read_transcript(path):
             try:
                 d = json.loads(line)
             except ValueError:
-                return [], None, set(), None, "line %d is not JSON" % n
-            if not isinstance(d, dict) or d.get("type") != "assistant" or not isinstance(d.get("message"), dict):
+                return [], None, set(), None, "line %d is not JSON" % n, []
+            if not isinstance(d, dict) or not isinstance(d.get("message"), dict):
                 continue
             msg = d["message"]
+            if d.get("type") == "user":
+                results.extend(tool_results(msg.get("content")))
+            if d.get("type") != "assistant":
+                continue
             if isinstance(msg.get("model"), str):
                 models.add(msg["model"])
             u = msg.get("usage")
@@ -317,12 +339,26 @@ def read_transcript(path):
                         answer = inp["message"]
                 elif b.get("type") == "text" and isinstance(b.get("text"), str) and b["text"].strip():
                     last_text = b["text"]
-    return calls, answer if answer is not None else last_text, models, tokens, None
+    return calls, answer if answer is not None else last_text, models, tokens, None, results
 
 
-def leaked(skill, calls, run=None):
+def name_line(line):
+    """A result line with its leading whitespace and a Read line number with its tab removed, then its whitespace
+    collapsed."""
+    line = line.lstrip()
+    m = NUMBERED.match(line)
+    return " ".join((line[m.end():] if m else line).split())
+
+
+def leaked(skill, calls, run=None, results=()):
     """True when a call loads the skill, names its folder (`skills/<skill>`, any copy), the task sets or the run
-    folder that holds the prompts with the full text and the checks."""
+    folder that holds the prompts with the full text and the checks, or a tool result holds the skill's
+    `name: <skill>` line or its folder."""
+    folder = r"%s(?![A-Za-z0-9_.-])" % re.escape("skills/" + skill)
+    for text in results:
+        if re.search(folder, text) or any("name:" in l and name_line(l) == "name: " + skill
+                                          for l in text.splitlines()):
+            return True
     near = [re.escape("skills/" + skill), re.escape("tests/stands/skill-ablation")]
     if run is not None:
         near += [re.escape(str(run)), re.escape(re.sub(r"^/private(?=/)", "", str(run)))]
@@ -338,7 +374,7 @@ def leaked(skill, calls, run=None):
 def judge(skill, path, checks, ans, run=None):
     """(outcome, path, tokens, note, models) of one transcript, first match wins: unreadable, not run, leaked, pass
     (the check exits 0 on the answer file and every required call is there), fail. The answer goes to ans."""
-    calls, answer, models, tok, err = read_transcript(path)
+    calls, answer, models, tok, err, results = read_transcript(path)
     tokens = "-" if tok is None else str(tok)
     required = [l.strip() for l in (checks / "required.txt").read_text(encoding="utf-8").splitlines()
                 if l.strip() and not l.strip().startswith("#")]
@@ -349,7 +385,7 @@ def judge(skill, path, checks, ans, run=None):
         return "unreadable", "-", tokens, err, models
     if not answer or not answer.strip():
         return "not run", req, tokens, "", models
-    if leaked(skill, calls, run):
+    if leaked(skill, calls, run, results):
         return "leaked", req, tokens, "", models
     if ans.is_symlink():
         ans.unlink()

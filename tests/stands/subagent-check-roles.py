@@ -93,7 +93,10 @@ with tempfile.TemporaryDirectory() as t:
     transcript = pathlib.Path(t, "session.jsonl")
     transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
     d1, r1 = run(hook, env, dict(archive, transcript_path=str(transcript)))
-    transcript.write_text("".join(json.dumps(line) + "\n" for line in lines + [tool("Agent", description="Review: a", prompt="x")]))
+    review = tool("Agent", description="Review: a", prompt="x")
+    review["message"]["content"][0]["id"] = "rv1"
+    result = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "rv1", "content": "Important: 0"}]}}
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in lines + [review, result]))
     d2, r2 = run(hook, env, dict(archive, transcript_path=str(transcript)))
     checks.append(("4 archive after only outside checks: deny naming src/app.py, after a Review: agent: allowed",
                    d1 == "deny" and "src/app.py" in r1 and d2 == "allow", "%s %s / %s %s" % (d1, r1, d2, r2)))
