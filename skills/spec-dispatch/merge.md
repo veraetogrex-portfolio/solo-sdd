@@ -5,7 +5,7 @@
 
      Carry the line `not transported: <files>` and the line `kept: <folder>: <files>` (where `remove` copied those files before deleting the worktree) from the output, with any code, into the report and continue.
    - Code 0: `merged <hash>`, the worktree and branch removed; recalculate by step 2.
-   - Code 2: "not merged: main folder not clean" with the files from the output: changed tracked files in `MAIN` are someone else's work.
+   - Code 2: "not merged: main folder not clean" with the files from the output: changed tracked files in `MAIN` are someone else's work. Under `delivery.merge-by: human` code 8 comes first, whatever the state of `MAIN`.
    - Code 6: a merge or transfer conflict (the merge is already undone): "Return on conflict" with the files from the output.
    - Code 3: a check is red only with the change: one return to the orchestrator with the command, the failure lines from the output and the same branch update as in "Return on conflict"; a repeated code 3 means "not merged: checks" with the command.
    - Code 4: `main red: <command>`: do not launch or merge new changes, ask the user (step 9) with the command and the failure lines.
