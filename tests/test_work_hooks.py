@@ -573,6 +573,9 @@ class Models(HookCase):
             assert bash("A=(1 2) %s <<< %s=1" % (c, wh.OVERRIDE_VAR)), "after an array assignment: " + c
         for c in ("grep %s ~/.zshrc | tee --append /tmp/out", "echo %s | tee --append /tmp/out; cat ~/.zshrc", "tee --append /tmp/%s < ~/.zshrc"):
             assert not bash(c % wh.OVERRIDE_VAR), "tee writes no carrier file: " + c
+        # known false refusals: a line read with quotes ignored, a process substitution's words
+        for c in ("echo %s | tee /tmp/${X} < ~/.zshrc", "echo %s | tee --append /tmp/out # ~/.zshrc", "tee /tmp/q <(grep %s ~/.zshrc)"):
+            assert bash(c % wh.OVERRIDE_VAR), "a known false refusal passes now, move it to the passing rows: " + c
 
     @marks.slow
     def test_agent_cannot_enable_override_broken_input_around_tee(self):

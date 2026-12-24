@@ -16,5 +16,5 @@
 - **THEN** the edit is refused as another session's change
 
 #### Scenario: Installed matcher
-- **WHEN** `solo-sdd install --hooks` runs on settings whose `guard` matcher has no `Monitor`
-- **THEN** the matcher holds `Monitor` once and keeps the tools it held
+- **WHEN** `solo-sdd install --hooks` runs on settings with the `guard` entry of the previous release, whose matcher has no `Monitor`
+- **THEN** there is one `guard` entry, its matcher holds `Monitor` once and every tool the previous release's matcher held

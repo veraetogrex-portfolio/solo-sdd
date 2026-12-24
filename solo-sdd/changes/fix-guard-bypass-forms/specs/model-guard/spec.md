@@ -27,6 +27,10 @@ The guard SHALL refuse agent actions that carry `SOLO_SDD_EXPENSIVE_OK` into the
 - **WHEN** the agent runs `grep SOLO_SDD_EXPENSIVE_OK ~/.zshrc | tee --append /tmp/out`, `echo SOLO_SDD_EXPENSIVE_OK | tee --append /tmp/out; cat ~/.zshrc` or `tee --append /tmp/SOLO_SDD_EXPENSIVE_OK < ~/.zshrc`
 - **THEN** each command passes: `tee` writes no carrier file
 
+#### Scenario: A known false refusal
+- **WHEN** a command that holds `SOLO_SDD_EXPENSIVE_OK` runs `tee /tmp/${X} < ~/.zshrc`, `tee --append /tmp/out # ~/.zshrc` or `tee /tmp/q <(grep SOLO_SDD_EXPENSIVE_OK ~/.zshrc)`
+- **THEN** it is refused: a line with `${` or a `#` word is read with quotes ignored, the words of `<(…)` are read as words of `tee`, and the test pins it
+
 #### Scenario: Tee behind a runner or with a heredoc
 - **WHEN** a command that holds `SOLO_SDD_EXPENSIVE_OK` runs `xargs tee --append ~/.zshrc`, `sudo -u me tee --append ~/.zshrc`, `A=(1 2) tee --append ~/.zshrc` or `tee --append ~/.zshrc <<'EOF'` with the name in the body
 - **THEN** each command is refused, as its `tee -a` form is
