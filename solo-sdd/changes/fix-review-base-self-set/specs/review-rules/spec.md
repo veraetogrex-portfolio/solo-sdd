@@ -35,6 +35,10 @@ A non-empty `delivery.base` of an indexed config SHALL count only when a source 
 - **WHEN** `delivery.base: dev` is set only on `dev`, the config at the tip of `origin/HEAD` has no `delivery.base`, and the change branch is cut from `dev` in the only checkout
 - **THEN** the command prints `review rules: delivery.base changed by this change` and exits 1, since nothing outside the change names `dev`
 
+#### Scenario: The remote's default branch is gone
+- **WHEN** `origin/HEAD` names a remote branch that `git fetch --prune` removed, and the tracked or ignored config of a linked worktree and the main checkout's both say `delivery.base: main`
+- **THEN** the command run in the worktree prints the rules at the merge base with `main` and exits 0, as with no `origin/HEAD`
+
 ### Requirement: An unindexed config without a main checkout
 An unindexed `solo-sdd/config` whose base is not taken from a main checkout (the only checkout, or a linked worktree that reads its own config) SHALL be compared with the config at the tip of `origin/HEAD` when both files exist: with another `delivery.base`, a missing key being empty, `review-rules` SHALL print `review rules: delivery.base changed by this change` and exit 1. With no `origin/HEAD` or no config at its tip, its own value SHALL count.
 

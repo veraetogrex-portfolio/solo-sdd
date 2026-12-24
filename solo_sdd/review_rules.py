@@ -61,7 +61,7 @@ def base_setting(top):
     change of an unindexed config, so there the main checkout's value counts and another one of the worktree is
     refused; without a main checkout to read, the file at the tip, if any, stands for it."""
     main, tip = main_checkout(top), "refs/remotes/origin/HEAD"
-    if found(top, "rev-parse", "--verify", "-q", tip + "^{commit}") is None:
+    if not git(top, "for-each-ref", "--format=%(refname)", tip):  # none, or one whose branch is gone
         tip = None
     if git(top, "ls-files", "-z", "--", settings.SETTINGS_FILE):
         value = own_base(top)

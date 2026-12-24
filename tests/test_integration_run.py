@@ -789,6 +789,20 @@ class ReviewRules(unittest.TestCase):
             tip_branch(root, files)
             return step()
 
+        def default_branch_gone(ignore):
+            """origin/HEAD names a branch the remote renamed and a prune removed; ignored or tracked config."""
+            if ignore:
+                self.edit(".gitignore", cfg.encode() + b"\n")
+                git(root, "rm", "-q", "--cached", cfg)
+                self.commit()
+                git(root, "branch", "-q", "-f", "main", "work")
+            tip_branch(root, {cfg: main})
+            linked()
+            git(root, "update-ref", "-d", "refs/remotes/origin/main")
+            write(os.path.join(root, cfg), main)
+            write(os.path.join(wt, cfg), main)
+            return wt
+
         rows = [  # name, the config on main (None: no file), steps, (exit, output)
             ("a base branch made at the change's own commit", main,
              lambda: with_tip({cfg: main}, lambda: own_branch(root)), moved),
@@ -799,6 +813,8 @@ class ReviewRules(unittest.TestCase):
             ("an integration branch the default branch names", None, lambda: dev_only_checkout(dev), rules),
             ("one checkout and no remote", main, edit_rules, edited),
             ("only the integration branch names itself", None, lambda: dev_only_checkout("mode: solo\n"), moved),
+            ("the remote's default branch is gone, tracked", main, lambda: default_branch_gone(False), rules),
+            ("the remote's default branch is gone, ignored", main, lambda: default_branch_gone(True), rules),
             ("a worktree of a bare clone drops the config", main, bare_clone, moved),
             ("the only checkout drops the config from the index", main,
              lambda: with_tip({cfg: main}, lambda: self_set(root, x, ignore=True)), moved),

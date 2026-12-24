@@ -30,3 +30,8 @@ none needed
 - analyze: a missing file at the tip for an unindexed config -> its own requirement, where only an existing file is compared; rejected: one sentence in the first requirement, which read as a refusal of every project that ignores the config.
 - analyze: a config at the tip that is not UTF-8 -> refused like a local one; rejected: replacing the bytes, which could hide a broken file.
 - analyze: one source agrees and the other cannot be read -> refused, since a broken config is a defect to fix, not a missing one; rejected: stopping at the first source that agrees, whose answer would depend on the reading order.
+- Review, dropped: a linked worktree of a separate git folder that is itself named `.git` is refused for a tracked `delivery.base`: git names its parent folder as the main checkout, and nothing tells the two apart; `docs/cli.md` now says "not named `.git`".
+- Review, dropped: a tracked config in other letter case or behind a linked folder counts as unindexed: it gives no more than ignoring the config, which is Out of Scope.
+- Review, dropped: a config that is not UTF-8 at the merge base refuses too: one reader for every ref, the same answer as for a local file.
+- Review, Pre-existing, for a separate change: a linked worktree that empties `delivery.base` set only on the integration branch is judged against `origin/HEAD`; and a confirmed base name with no `origin/<name>` can be a local branch the change makes.
+- The table rows that the stand repeats stay: they are the bug's own scenarios and task 1.1 names a row for each.
