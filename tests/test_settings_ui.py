@@ -158,6 +158,18 @@ class SaveOnlyEditedLines(Base):
         self.assertEqual(press(s, "q", "s"), "exit")
         self.assertEqual(config(s.root), "delivery.merge: merge\n", "save and quit")
 
+    def test_save_through_a_symlink_refused(self):
+        s = self.open("")
+        path = os.path.join(s.root, settings.SETTINGS_FILE)
+        target = os.path.join(s.root, "elsewhere")
+        os.replace(path, target)
+        os.symlink(target, path)
+        select(s, "dispatch.limit")
+        press(s, "enter", "backspace", "4", "enter", "s", "y")
+        self.assertIn("solo-sdd/config is a symlink", s.message)
+        self.assertTrue(s.edits, "the edit stays unsaved")
+        self.assertEqual((os.readlink(path), config(s.root)), (target, ""))
+
 
 def sorted_save(screen):
     """A mutant save: rewrites the whole file sorted. The property must reject it."""

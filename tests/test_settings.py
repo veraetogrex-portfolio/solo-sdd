@@ -1,6 +1,7 @@
 """solo_sdd/settings.py and `solo-sdd config`: the settings file, defaults by mode, the command, the copies in the scripts."""
 import contextlib
 import io
+import json
 import os
 import re
 import shutil
@@ -8,12 +9,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from hypothesis import given, settings as hsettings, strategies as st
 
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
-from solo_sdd import settings  # noqa: E402
+from solo_sdd import cli, integrations, settings  # noqa: E402
 import marks
 
 # a test registry entry: no registered key takes a list yet
@@ -949,6 +951,156 @@ class ConfigCommandProperty(unittest.TestCase):
             check_config_command(sorted_rewrite, text, key, data.draw(VALUES[key]))
         with self.assertRaises(AssertionError):
             mutant()
+
+
+class ValueTheFileCannotHold(ConfigDir):
+    """Requirement: Config command, scenario A value the file cannot hold."""
+
+    def test_line_separators_and_not_utf8(self):
+        self.write("# c\ndispatch.limit: 3\n")
+        before = self.read()
+        breaks = [c for c in map(chr, range(0x3000)) if len(("a" + c + "b").splitlines()) > 1]
+        self.assertGreater(len(breaks), 8)
+        rows = [("delivery.base", "main%sx" % c, "line separator") for c in breaks]
+        rows += [("delivery.owner-only", "a\x0bdelivery.mode:pr", "line separator"), ("delivery.base", "main\udcff", "not UTF-8")]
+        for key, value, reason in rows:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = settings.run(["set", key, value], self.dir)
+            self.assertEqual((code, self.read()), (1, before), repr(value))
+            self.assertIn(key, out.getvalue(), repr(value))
+            self.assertIn(reason, out.getvalue(), repr(value))
+
+
+class SettingsFileWrites(ConfigDir):
+    """Requirement: Settings file writes; tests/test_settings_ui.py and tests/test_init.py hold the other commands."""
+
+    def link(self, target_text):
+        """solo-sdd/config as a link to a file outside the tree: with that text, None: dangling. The target's path."""
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        target = os.path.join(outside, "config")
+        if target_text is not None:
+            with open(target, "w", encoding="utf-8") as f:
+                f.write(target_text)
+        os.symlink(target, self.cfg)
+        self.addCleanup(lambda: os.path.lexists(self.cfg) and os.unlink(self.cfg))
+        return target
+
+    def target_text(self, target):
+        try:
+            with open(target, encoding="utf-8") as f:
+                return f.read()
+        except FileNotFoundError:
+            return None
+
+    def test_a_symlink_refused(self):
+        agents = os.path.join(self.dir, "AGENTS.md")
+        for text in (None, "dispatch.limit: 2\n"):
+            target = self.link(text)
+            with open(agents, "w", encoding="utf-8") as f:
+                f.write("own\n\n# solo-sdd:begin 0\nrules\n# solo-sdd:end\n")
+            with open(agents, encoding="utf-8") as f:
+                rules = f.read()
+            for call in (lambda: settings.run(["set", "dispatch.limit", "3"], self.dir),
+                         lambda: integrations.toggle(self.dir, "disable", "antislop", self.dir)):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = call()
+                self.assertEqual(code, 1, out.getvalue())
+                self.assertIn("solo-sdd/config is a symlink", out.getvalue())
+                self.assertEqual((os.readlink(self.cfg), self.target_text(target)), (target, text))
+                with open(agents, encoding="utf-8") as f:
+                    self.assertEqual(f.read(), rules)
+            os.unlink(self.cfg)
+
+    def test_a_symlink_and_nothing_to_change(self):
+        target = self.link("dispatch.limit: 2\n")
+        self.assertEqual(self.cli("set", "dispatch.limit", "2")[0], 0)
+        self.assertEqual((os.readlink(self.cfg), self.target_text(target)), (target, "dispatch.limit: 2\n"))
+
+    def test_a_failed_write(self):
+        self.write("dispatch.limit: 2\n")
+        names = sorted(os.listdir(os.path.dirname(self.cfg)))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch("os.replace", side_effect=OSError(28, "No space left on device")):
+            code = settings.run(["set", "dispatch.limit", "3"], self.dir)
+        self.assertEqual((code, self.read()), (1, "dispatch.limit: 2\n"))
+        self.assertEqual(out.getvalue(), "cannot write solo-sdd/config: No space left on device\n")
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.cfg))), names)
+
+
+ODD = st.characters(blacklist_categories=("Cs",)) | st.sampled_from("\n\r\x00\x07\x0b\x1b\x7f\x85\x9b\u200b\u2028\u202e\U000e0001\\")
+
+
+def check_escaped_output(value, line):
+    """No `config` call prints a character that is not printable, the line ends aside; list --json gives the value back."""
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "solo-sdd", "changes"))
+
+        def run(*args):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = settings.run(list(args), d)
+            for text in (out.getvalue(), err.getvalue()):
+                assert all(c.isprintable() or c == "\n" for c in text), (args, text)
+            return code, out.getvalue()
+
+        def write(text):
+            with open(os.path.join(d, settings.SETTINGS_FILE), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+
+        write("delivery.base: %s\n" % value)
+        for args in (("list",), ("get", "delivery.base"), ("describe", "delivery.base"), ("describe",)):
+            run(*args)
+        code, out = run("list", "--json")
+        if code == 0:
+            held = settings.parse_settings("delivery.base: %s\n" % value)["delivery.base"]
+            assert [r["value"] for r in json.loads(out) if r["key"] == "delivery.base"] == [held], out
+        assert run("get", line)[1].count("\n") == 1, line  # a line break in an argument is data, not a line end
+        write("")
+        for key in ("delivery.base", "delivery.mode"):
+            assert run("set", key, value)[1].count("\n") == 1, value
+        run("unset", "delivery.base")
+        write(line + "\n")
+        run("list")
+
+
+class EscapedSettingOutputProperty(unittest.TestCase):
+    """Requirement: Escaped setting output (property)."""
+    ARGS = (st.text(ODD, max_size=6).map(lambda s: "a" + s + "b"), st.text(ODD, min_size=1, max_size=6))
+
+    @hsettings(max_examples=150, deadline=None)
+    @given(*ARGS)
+    def test_escaped_setting_output_property(self, value, line):
+        check_escaped_output(value, line)
+
+    def test_raw_output_fails_the_property(self):
+        for name in ("shown", "json_shown"):
+            @hsettings(max_examples=150, deadline=None, database=None, report_multiple_bugs=False)
+            @given(*self.ARGS)
+            def mutant(value, line):
+                check_escaped_output(value, line)
+            with self.subTest(name), mock.patch.object(settings, name, lambda text: text), \
+                    self.assertRaises(AssertionError):
+                mutant()
+
+    def test_escape_forms(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "solo-sdd", "changes"))
+            with open(os.path.join(d, settings.SETTINGS_FILE), "w", encoding="utf-8") as f:
+                f.write("delivery.base: main\x1bx\n")
+            for args, form in ((["list"], "delivery.base main\\x1bx file\n"), (["get", "delivery.base"], "main\\x1bx\n"),
+                               (["describe", "delivery.base"], "  value: main\\x1bx (file)\n"),
+                               (["list", "--json"], '"value": "main\\u001bx"')):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(settings.run(args, d), 0)
+                self.assertIn(form, out.getvalue())
+        err = io.StringIO()  # a wrong number of arguments: the usage error of cli.main names them
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(["config", "set", "delivery.deploy", "a", "b\x1b\n"]), 2)
+        self.assertEqual(err.getvalue(), "solo-sdd: wrong command or arguments: config set delivery.deploy a b\\x1b\\x0a\n")
 
 
 if __name__ == "__main__":

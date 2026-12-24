@@ -349,16 +349,19 @@ def toggle(root, action, name, home=None):
         return 1
     changed = settings.set_text(text, key, ", ".join(new) or None) if new != names else text
     cfg = os.path.join(root, settings.SETTINGS_FILE)
-    if changed != text and not os.access(cfg if os.path.lexists(cfg) else os.path.dirname(cfg), os.W_OK):
-        print("cannot write %s: not writable; nothing changed" % settings.SETTINGS_FILE)
-        return 1
+    if changed != text:  # refused before the rules block is written; the replace needs the folder writable too
+        why = settings.link_refusal(root) or (
+            None if all(os.access(p, os.W_OK) for p in (cfg, os.path.dirname(cfg)) if os.path.lexists(p))
+            else "cannot write %s: not writable" % settings.SETTINGS_FILE)
+        if why:
+            print("%s; nothing changed" % why)
+            return 1
     if init.project_rules(root, scope, sections, create=False):  # a block it cannot read or write: config unchanged
         return 1
     if changed != text:
         try:
-            with open(cfg, "w", encoding="utf-8", newline="") as f:
-                f.write(changed)
-        except OSError as e:
+            settings.write_settings(root, changed)
+        except settings.SettingsError as e:
             print(e)
             return 1
     print("%s: %s" % (key, ", ".join(new) or "none"))

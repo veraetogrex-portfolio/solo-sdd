@@ -525,7 +525,15 @@ def describe_text(row):
 
 def set_text(text, key, value):
     """The text with the line of key replaced by `key: value` (appended when missing); value None removes it.
-    Every other line keeps its bytes and place. The text must parse: a key has at most one line."""
+    Every other line keeps its bytes and place. The text must parse: a key has at most one line. SettingsError for a
+    value one line of the file cannot hold: every line of the file is built here."""
+    if value is not None and len((value + ".").splitlines()) > 1:
+        raise SettingsError("%s: the value holds a line separator, %s takes one line per setting: %r"
+                            % (key, SETTINGS_FILE, value))
+    try:
+        (value or "").encode("utf-8")
+    except UnicodeEncodeError:
+        raise SettingsError("%s: the value is not UTF-8 text: %r" % (key, value))
     lines = text.splitlines(True)
     for i, ln in enumerate(lines):
         s = ln.strip()
@@ -539,6 +547,42 @@ def set_text(text, key, value):
         return text
     end = "\r\n" if "\r\n" in text else "\n"
     return text + ("" if not text or text.endswith(("\n", "\r")) else end) + "%s: %s%s" % (key, value, end)
+
+
+def link_refusal(root):
+    """Why solo-sdd/config at root is not written, or None: a symlink, wherever it leads."""
+    path = os.path.join(root, SETTINGS_FILE)
+    return "%s is a symlink to %s: not written, put the file itself in its place" % (
+        SETTINGS_FILE, os.readlink(path)) if os.path.islink(path) else None
+
+
+def write_settings(root, text):
+    """The one writer of solo-sdd/config: replaces it whole or leaves the old bytes; SettingsError with the reason."""
+    from solo_sdd import layout  # layout imports this module through integrations
+    why = link_refusal(root)
+    if why:
+        raise SettingsError(why)
+    try:
+        layout.write_raw(os.path.join(root, SETTINGS_FILE), text)
+    except OSError as e:
+        raise SettingsError("cannot write %s: %s" % (SETTINGS_FILE, e.strerror or e))
+
+
+def shown(text):
+    """Text with every character a terminal would act on written as an escape: ESC is `\\x1b`."""
+    return "".join(c if c.isprintable() else "\\x%02x" % ord(c) if ord(c) < 256 else "\\u%04x" % ord(c)
+                   for c in text)
+
+
+def json_shown(text):
+    """JSON text with every such character but the line ends as its JSON escape: it parses to the same value."""
+    return "".join(c if c.isprintable() or c == "\n" else json.dumps(c)[1:-1] for c in text)
+
+
+def say(*lines, file=None):
+    """The print of the `config` command: each argument is one output line, a line break inside it is escaped too."""
+    for line in lines:
+        print(shown(str(line)), file=file)
 
 
 IGNORE_HINT = "run: solo-sdd ignore --write"
@@ -616,7 +660,7 @@ def run(args, cwd=".", registry=REGISTRY):
         return None
     tree = pf.find_tree(cwd)
     if tree is None:
-        print("no solo-sdd/ tree")
+        say("no solo-sdd/ tree")
         return 1
     root = str(tree.parent)
     try:
@@ -624,58 +668,58 @@ def run(args, cwd=".", registry=REGISTRY):
         agents = agents_delivery(root, registry)
         values = effective(parse_settings(text, registry), registry, agents)
     except (OSError, ValueError) as e:
-        print(e)
+        say(e)
         return 1
     for line in project_lines(root, registry)[1]:
-        print("%s: %s" % (PROJECT_FILE, line), file=sys.stderr)
+        say("%s: %s" % (PROJECT_FILE, line), file=sys.stderr)
     for line in working_items(root, registry)[1]:
-        print(line, file=sys.stderr)
+        say(line, file=sys.stderr)
     if args == ["list"]:
         for key, (value, source) in values.items():
-            print("%s %s %s" % (key, value, source))
+            say("%s %s %s" % (key, value, source))
         return 0
     if args == ["list", "--json"]:
-        print(json.dumps([describe(key, values, registry) for key in values], indent=2, ensure_ascii=False))
+        print(json_shown(json.dumps([describe(key, values, registry) for key in values], indent=2, ensure_ascii=False)))
         return 0
     if args == ["describe"]:
         keys = list(registry) + list(PATTERNS) + [k for k in values if k not in registry]
-        print("\n".join(describe_text(describe(key, values, registry)) for key in keys))
+        for key in keys:
+            say(*describe_text(describe(key, values, registry)).split("\n"))
         return 0
     bad = None if args[0] == "describe" and args[1] in PATTERNS else unknown_key(args[1], registry)
     if bad:
-        print(bad)
+        say(bad)
         return 1
     if args[0] == "describe":
-        print(describe_text(describe(args[1], values, registry)))
+        say(*describe_text(describe(args[1], values, registry)).split("\n"))
         return 0
     if args[0] == "get":
         value, source = values.get(args[1], ("", "default"))  # a pattern key not set reads as empty
-        print(value)
-        print("source: " + source, file=sys.stderr)
+        say(value)
+        say("source: " + source, file=sys.stderr)
         return 0
     value = None
-    if args[0] == "set":
-        try:
+    try:
+        if args[0] == "set":
             value = check_value(args[1], args[2], registry)
-        except SettingsError as e:
-            print(e)
-            return 1
-    new = set_text(text, args[1], value)
+        new = set_text(text, args[1], value)
+    except SettingsError as e:
+        say(e)
+        return 1
     why = prefix_refusal(root, values, effective(parse_settings(new, registry), registry, agents)) or (
         tree_refusal(root, value) if args[1] == IGNORE_KEY and value else None)
     if why:
-        print(why)
+        say(why)
         return 1
     if new != text:
         try:
-            with open(os.path.join(root, SETTINGS_FILE), "w", encoding="utf-8", newline="") as f:
-                f.write(new)
-        except OSError as e:
-            print(e)
+            write_settings(root, new)
+        except SettingsError as e:
+            say(e)
             return 1
-    print("%s: %s" % (args[1], value) if value is not None else "%s: removed, in effect %s" % (
+    say("%s: %s" % (args[1], value) if value is not None else "%s: removed, in effect %s" % (
         args[1], effective(parse_settings(new, registry), registry, agents).get(args[1], ("",))[0]))
     if args[1] == IGNORE_KEY:
-        print(IGNORE_HINT)
+        say(IGNORE_HINT)
     return 0
 

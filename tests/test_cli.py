@@ -2685,6 +2685,67 @@ class IgnoreCommand(IgnoreRepo):
             self.assertEqual(cli.main(["ignore", "--write", "--write"]), 2)
 
 
+class IgnoreProjectFolder(IgnoreRepo):
+    """Requirement: Project folder of the ignore command."""
+
+    def app(self, items):
+        self.put("app/solo-sdd/project.md", "# Project\n")
+        self.put("app/solo-sdd/config", "git.ignore: %s\n" % items)
+        return os.path.join(self.repo, "app")
+
+    def ignore_in(self, folder, *flags):
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(folder)
+        return self.ignore(*flags, folder=".")
+
+    def block(self):
+        with open(os.path.join(self.repo, "app", ".gitignore"), encoding="utf-8") as f:
+            return f.read()
+
+    def test_a_tree_in_a_subfolder(self):
+        app = self.app("docs/waiting.md")
+        self.put("app/docs/waiting.md", "a\n")
+        self.put("docs/waiting.md", "root\n")
+        self.put(".gitignore", "x\n")
+        self.git("add", "-A")
+        code, out = self.ignore_in(app, "--write")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.block(), "# solo-sdd:begin\ndocs/waiting.md\n# solo-sdd:end\n")
+        self.assertEqual(out.count("git rm --cached -r -- docs/waiting.md\n"), 1, out)
+        self.assertNotIn("run git rm in", out)
+        self.assertEqual(self.gitignore(), "x\n")
+        self.assertEqual(self.ignore_in(app, "--write")[1].splitlines()[-1], "no change")
+        code, out = self.ignore_in(os.path.join(app, "docs"))
+        self.assertIn("git rm --cached -r -- docs/waiting.md\n", out)
+        self.assertIn("run git rm in " + os.path.realpath(app), out)
+
+    def test_items_without_a_slash_and_kept_ones(self):
+        app = self.app("*.log, !keep.log, !/top.log")
+        for rel in ("a.log", "app/a.log", "app/deep/b.log", "app/deep/keep.log", "app/top.log"):
+            self.put(rel, "x\n")
+        self.git("add", "-A")
+        out = self.ignore_in(app)[1]
+        self.assertEqual([ln.split(" -- ")[1] for ln in out.splitlines() if " -- " in ln], ["a.log", "deep/b.log"])
+
+    def test_a_root_rule_already_hides_it(self):
+        app = self.app("*.log, notes/")
+        self.put(".gitignore", "*.log\n")
+        code, out = self.ignore_in(app, "--write")
+        self.assertEqual((code, self.block()), (0, "# solo-sdd:begin\nnotes/\n# solo-sdd:end\n"))
+        self.assertIn("*.log: already hidden by .gitignore:1: *.log", out)
+        self.put("app/.gitignore", "x\n# solo-sdd:begin\n")
+        code, out = self.ignore_in(app, "--write")
+        self.assertEqual((code, self.block()), (1, "x\n# solo-sdd:begin\n"))
+        self.assertIn("app/.gitignore:2: ", out)
+
+    def test_a_tree_outside_the_repository(self):
+        app = self.app("notes/")
+        inner = os.path.join(app, "inner")
+        subprocess.run(["git", "init", "-q", inner], check=True, capture_output=True, stdin=subprocess.DEVNULL)
+        code, out = self.ignore_in(inner)
+        self.assertEqual((code, out.splitlines()[:4]), (0, DEFAULT_BLOCK.splitlines()[1:-1]))
+
 
 IGNORE_LINES = st.lists(st.text(st.sampled_from("ab#*!/. \r"), max_size=6).filter(
     lambda ln: ln not in (cli.IGNORE_BEGIN, cli.IGNORE_END)), max_size=4)
