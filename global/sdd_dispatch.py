@@ -327,8 +327,18 @@ def load_pr():
     return None
 
 
+def plan_run(main, wt):
+    """`sdd-worktree.py plan` with the timeout, its output as text."""
+    try:
+        r = call([sys.executable, worktree_script(), "plan", main, wt], name="sdd-worktree.py plan")
+    except Timeout as t:
+        raise ValueError("transport plan: %s" % t)
+    return subprocess.CompletedProcess(r.args, r.returncode, r.stdout.decode("utf-8", "replace"),
+                                       r.stderr.decode("utf-8", "replace"))
+
+
 def owner_wait(pr, main, wt, branch):
-    """(code, message): 1 on diff failure, 8 on owner paths, else (0, '')."""
+    """(code, message): 1 when a check fails, 8 on owner paths, else (0, '')."""
     try:
         r = call(["git", "-C", main, "diff", "--name-only", "-z", "--no-renames", "HEAD..." + branch],
                  name="git diff HEAD..." + branch)
@@ -337,23 +347,19 @@ def owner_wait(pr, main, wt, branch):
     if r.returncode:
         return 1, "not merged: diff: " + r.stderr.decode("utf-8", "replace").strip()
     files = [f for f in r.stdout.decode("utf-8", "replace").split("\0") if f]
-    text = pr.read_text(os.path.join(main, "AGENTS.md"))
-    found = pr.migrate_agents(text or "")[1]
-    if found:
-        print(pr.migrate_hint(os.path.join(main, "AGENTS.md"), found), file=sys.stderr)
-    rule = pr.owner_rule(text)
+
+    def head():
+        r = git(main, "ls-tree", "-z", branch, "--", "AGENTS.md")
+        if r.returncode == 0 and not r.stdout:  # the branch has none
+            return None
+        r = r if r.returncode else git(main, "show", branch + ":AGENTS.md")
+        if r.returncode:
+            raise ValueError("head AGENTS.md: " + r.stderr.strip())
+        return r.stdout
     try:
-        hits = pr.settings_hits(main, files, wt)
-    except (OSError, ValueError) as e:
-        return 1, "not merged: settings: %s" % e
-    if pr.OWNER in found:  # old item: not read, paths not opened silently
-        hits.append(pr.OLD_OWNER_HIT)
-    if text is not None:
-        shown = git(main, "show", branch + ":AGENTS.md")
-        theirs = pr.owner_rule(shown.stdout) if "AGENTS.md" in files and not shown.returncode else None
-        changed = ("AGENTS.md" in files and theirs != rule) or pr.owner_rule(pr.read_text(os.path.join(wt, "AGENTS.md"))) != rule
-        if changed:
-            hits.append("AGENTS.md («%s»)" % pr.OWNER)
+        hits = pr.owner_paths(main, files, wt, head, lambda: plan_run(main, wt))
+    except (OSError, ValueError, AttributeError) as e:  # AttributeError: an older sdd-pr.py next to the script
+        return 1, "not merged: %s" % e
     if hits:
         return 8, "not merged: waits for the owner: " + ", ".join(hits)
     return 0, ""
@@ -577,6 +583,14 @@ def land_local(main, wt, cid, checks):
     code = merge_branch(main, wt, branch, how, prev)
     if code:
         return code
+    try:  # again after the merge: it may have widened what the transfer carries
+        hits, why = pr.transfer_hits(main, wt, lambda: plan_run(main, wt)), ""
+    except (OSError, ValueError) as e:
+        hits, why = [], str(e)
+    if hits or why:
+        r = git(main, "reset", "--keep", prev)  # nothing is transported yet
+        print("not merged: " + (why or "waits for the owner: " + ", ".join(hits)))
+        return stuck(main, "reset: " + r.stderr.strip()) if r.returncode else 1 if why else 8
     code, out = wt_run("transport", main, wt)
     if code:
         if code == 3:
