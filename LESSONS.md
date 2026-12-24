@@ -179,7 +179,13 @@ A gate that a person's marks open counts the expected items from its own source 
 
 Refined 2026-12-19 by review-folder-rules: `solo-sdd review-rules` read each `REVIEW.md` at the base ref, but the base ref came from `delivery.base` in the working copy, so four review rounds found a change naming its own commit as the base (`@`, `HEAD`, its own branch name in another case, a detached HEAD, `work@{0}`); the source written before the work is located by a pointer the work cannot edit, or the pointer is taken only as an exact ref name that is not the work's own.
 
+Line in `AGENTS.md` until 2026-12-24 (fix-owner-gate-paths): A gate a person's marks open takes the confirmation from a record the agent cannot produce, and evidence the agent writes is matched against a source written before the work, located by a pointer the work cannot edit.
+
+Refined 2026-12-24 by fix-owner-gate-paths: the owner gate of `sdd-pr.py merge` looked for the text `Owner only:` on the changed lines of the patch, so a renamed `## Delivery` heading, a heading added above the item or a renamed `AGENTS.md` switched the rule off unseen; and `land` and `land-local` checked the branch diff only, while the transfer after the merge carried an ignored owner-only file into the main folder. The gate compares the rule as it will stand with the rule as it stands, and checks every route by which a file reaches main.
+
 Refined 2026-12-24 by fix-archive-gate-refused-review: the archive gate counted every `Agent` call described `Review:` without reading its result, so a launch the model guard had refused opened the archive; the call is paired with its tool result by `tool_use_id`, and an error or a missing result does not count.
+
+Line in `AGENTS.md` until 2026-12-24 (fix-archive-gate-refused-review, merged with fix-owner-gate-paths): A gate a person's marks open takes the confirmation from a record the agent cannot produce, a gate an agent or tool run opens reads the run's result, never its launch, and evidence the agent writes is matched against a source written before the work, located by a pointer the work cannot edit.
 
 ### shell-guards
 
@@ -206,6 +212,10 @@ An ignore rule also skips a file the repository needs: the logs of the `dp-servi
 Line in `AGENTS.md` until 2026-11-23: Git overwrites or removes an ignored file without asking, so every step that moves the tree (merge, rebase, reset, abort, mirror) is checked for a deletion of an ignored copy, a guard using git's own untracked list.
 
 Refined 2026-12-19 (`fix-remove-untransported`): `git worktree remove` without `--force` deletes ignored files too, and `remove` ran it right after `transport` had named the individually ignored files that differ from MAIN as not transported, so their worktree text was lost with the folder; a removal of a worktree now copies the files its own transfer step names into the git common folder first, deletes the snapshot and records only after the worktree is gone, so a repeat builds the same list, and replaces an earlier copy by unlinking it, since a copy that keeps mode bits cannot be reopened for writing when the source was read-only.
+
+Line in `AGENTS.md` until 2026-12-24: Git skips, overwrites or removes an ignored file without asking, so every step that moves or drops the tree (merge, rebase, reset, abort, mirror, removal) is checked for a deletion of an ignored copy, a guard using git's own untracked list, and every file a test fixture needs is checked as tracked.
+
+Refined 2026-12-24 (`fix-review-rules-base-source`): `review-rules` refused a moved `delivery.base` only when git listed `solo-sdd/config` as changed, and git lists neither an ignored file nor one the change drops from the index, so an ignored worktree copy moved the base of its own review unseen. A gate over a file git may not track compares the copy with one outside the change (here the main checkout's), and decides "tracked" by the index, which is what git's listings use.
 
 ### work-bounds-in-cpu-time
 

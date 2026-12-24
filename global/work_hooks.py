@@ -926,14 +926,16 @@ GIT_TIMEOUT = 10  # the hook's own bound for the block's git calls: a stop never
 
 # errors:begin
 def recent_errors(path, days=7):
-    """(count, last line) of the hooks' errors.log lines dated within `days`; a line without a leading ISO time is not
-    counted. The source is solo_sdd/doctor.py, the copy in work_hooks.py (deployed alone) is written by
+    """(count, last line) of the hooks' errors.log lines dated within `days`, (None, reason) for a log that cannot be
+    read; a line without a leading ISO time is not counted. The source is solo_sdd/doctor.py, the copy in work_hooks.py (deployed alone) is written by
     scripts/sync_blocks.py."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             lines = f.read().splitlines()
-    except OSError:
+    except FileNotFoundError:
         return 0, None
+    except OSError as e:
+        return None, e.strerror or str(e)
     since, found = datetime.datetime.now() - datetime.timedelta(days=days), []
     for line in lines:
         try:

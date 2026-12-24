@@ -296,8 +296,12 @@ def uninstall_hooks():
 
 
 def update(replace_foreign=False):
-    problems = layout.push(replace_foreign=replace_foreign)
-    print(upgrade_hint(sys.prefix, layout.REPO))
+    try:
+        problems = layout.push(replace_foreign=replace_foreign)
+    except (layout.BrokenState, layout.BadTargets) as e:
+        problems = _failed(e)
+    finally:  # the last line for every outcome: a newer package may be the fix
+        print(upgrade_hint(sys.prefix, layout.REPO))
     return 1 if problems else 0
 
 
@@ -331,15 +335,16 @@ def migrate_agents(folder=".", write=False):
     return 0
 
 
+def _failed(e):
+    print(f"fail state: {e}" if isinstance(e, layout.BrokenState) else f"fail {e}")
+    return 1
+
+
 def main(argv=None):
     try:
         return _main(argv)
-    except layout.BrokenState as e:
-        print(f"fail state: {e}")
-        return 1
-    except layout.BadTargets as e:
-        print(f"fail {e}")
-        return 1
+    except (layout.BrokenState, layout.BadTargets) as e:
+        return _failed(e)
 
 
 def _main(argv=None):

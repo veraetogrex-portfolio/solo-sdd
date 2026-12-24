@@ -14,8 +14,8 @@ RULE = (P + ": Claude merges its own verified pull requests in the owner's repos
         "when the merge or push triggers a production deploy, which still needs the owner's consent. This rule does not approve a raw "
         "gh api -X PUT .../merge call, nor gh pr merge in a repository with a solo-sdd/ tree: they skip the sdd-pr.py gates.")
 STATUS = {"type": "command", "command": G + "status", "refreshInterval": 5}
-GUARD = {"matcher": "Bash|Monitor", "hooks": [{"type": "command", "command": 'exec /usr/bin/python3 "$HOME/.claude/hooks/process-guard.py"',
-                                               "timeout": 5, "onFailure": "block"}]}
+GUARD = {"matcher": "Bash|Monitor", "hooks": [{"type": "command", "timeout": 5, "onFailure": "block",
+                                               "command": 'f="$HOME/.claude/hooks/process-guard.py"; [ -f "$f" ] || exit 0; exec /usr/bin/python3 "$f"'}]}
 DENY = ["Bash(%s *)" % n for n in ("pkill", "killall", "kill", "osascript", "launchctl", "shutdown")] + ["Read(**/.env)"]  # holds when the guard hook passes: no work_hooks.py, no interpreter, or an error outside its secret checks
 
 

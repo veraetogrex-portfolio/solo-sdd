@@ -9,6 +9,12 @@ A. local mode: land-local, a change edits the protected src/core.py -> code 8; a
 B. pr mode: land, a change edits .github/workflows/ci.yml -> code 8, no PUT merge; a neighbouring one -> 0.
 C. sdd-pr.py merge from WORKTREE finds the main folder itself and reads its AGENTS.md; AGENTS.md outside git:
    the item removed in WORKTREE -> land code 8.
+D. land and land-local: WORKTREE edits the ignored notes/plan.md of worktree.paths, delivery.owner-only names notes/**
+   -> code 8, main unchanged; without that owner-only path the same change lands and carries the file.
+   The branch itself adds notes to «Paths:» of a tracked AGENTS.md -> land-local code 8, land code 7, nothing carried.
+   A merged PR that stops ignoring solo-sdd/config, WORKTREE's copy edited -> land code 7, main's copy kept.
+   land of an already merged PR -> code 7, nothing carried; --after-merge carries notes/plan.md and names it.
+E. merge: a PR renames the heading `## Delivery` of a tracked AGENTS.md -> code 8 with AGENTS.md, no PUT merge.
 
 Usage: python3 tests/stands/owner-paths.py (from the repository root)
 The last line is "total: N of N"; code 0 only if every scenario matched. The stand creates and removes its temporary folder itself."""
@@ -61,6 +67,12 @@ elif a[:2] == ["pr", "checks"]:
 elif a[:1] == ["api"] and "/compare/" in a[1]:
     sha = a[1].split("...")[1]
     print(git("--git-dir", bare, "rev-list", "--count", sha + "..main").stdout.strip())
+elif a[:1] == ["api"] and "/contents/AGENTS.md?ref=" in a[1]:
+    r = git("--git-dir", bare, "show", a[1].split("?ref=")[1] + ":AGENTS.md")
+    if r.returncode:
+        sys.stderr.write("gh: Not Found (HTTP 404)\\n")
+        sys.exit(1)
+    sys.stdout.write(r.stdout)
 elif a[:2] == ["api", "--paginate"] and a[2].endswith("/files"):
     p = find(a[2])
     rng = "main...refs/heads/" + p["head"]
@@ -223,6 +235,107 @@ def run(tmp):
     check("AGENTS.md outside git, item removed in WORKTREE: land code 8 with AGENTS.md",
           ignored and p.returncode == 8 and "AGENTS.md («Owner only:»)" in p.stdout and state("change/sneaky")["puts"] == 0,
           f"ignored={ignored} code {p.returncode} {p.stdout!r} {p.stderr!r}")
+
+    # D. a transported owner-only path, both modes
+    def carried(main, land):
+        """The same change against notes/** and then without it: the codes, texts and main's copy of the file."""
+        with open(main / ".git/info/exclude", "a") as f:
+            f.write("notes/\nsolo-sdd/\n")
+        write(main, "notes/plan.md", "old\n")
+        write(main, "solo-sdd/config", "worktree.paths: notes\ndelivery.owner-only: notes/**\n")
+        run_land = land(main)
+        p, before = run_land(), (main / "notes/plan.md").read_text()
+        write(main, "solo-sdd/config", "worktree.paths: notes\n")
+        return p, before, run_land(), (main / "notes/plan.md").read_text()
+
+    def local_land(main):
+        wt = change(main, "notes", "docs/a.md", "a4\n", setup=True)
+        write(wt, "notes/plan.md", "new\n")
+        return lambda: tool(DISP, "land-local", main, wt, "notes")
+
+    def pr_land(main):
+        wt, url = shipped("notes", "docs/a.md", "a4\n")
+        write(wt, "notes/plan.md", "new\n")
+        return lambda: tool(PR, "land", main, wt, url, "squash")
+
+    for name, main, land in (("land-local", tmp / "local", local_land), ("land", m, pr_land)):
+        p, before, p2, after = carried(main, land)
+        check(f"{name}: a transported notes/plan.md waits for the owner (code 8, path named, nothing carried)",
+              p.returncode == 8 and "waits for the owner: notes/plan.md" in p.stdout and before == "old\n",
+              f"code {p.returncode} {p.stdout!r} {p.stderr!r} {before!r}")
+        check(f"{name}: without the owner-only path the same change lands and carries notes/plan.md",
+              p2.returncode == 0 and after == "new\n", f"code {p2.returncode} {p2.stdout!r} {p2.stderr!r} {after!r}")
+
+    # E. the heading above the item renamed, AGENTS.md under git
+    shutil.rmtree(tmp / "origin.git")
+    shutil.rmtree(tmp / "helper", ignore_errors=True)
+    m = repo("tracked", "pr", True, remote=True)
+    wh, uh = shipped("heading", "AGENTS.md", (AGENTS % "pr").replace("## Delivery", "## Shipping"))
+    p = tool(PR, "merge", uh, "squash", g(wh, "rev-parse", "HEAD"), cwd=wh)
+    check("merge: a renamed Delivery heading waits for the owner (code 8 with AGENTS.md, PUT not sent)",
+          p.returncode == 8 and "waits for the owner: AGENTS.md («Owner only:»)" in p.stdout
+          and state("change/heading")["puts"] == 0, f"code {p.returncode} {p.stdout!r} {p.stderr!r}")
+
+
+    # D, continued: the transfer is checked again after the merge
+    widened = (AGENTS % "pr").replace("## Other", "## Working copy\n\n- Paths: `notes`\n\n## Other")
+
+    def owned(main, config):
+        with open(main / ".git/info/exclude", "a") as f:
+            f.write("notes/\nsolo-sdd/\n")
+        write(main, "solo-sdd/config", config)
+
+    ml = repo("widen", "local", True)
+    owned(ml, "delivery.owner-only: notes/**\n")
+    wl = change(ml, "widen", "AGENTS.md", widened, setup=True)
+    write(wl, "notes/new.md", "agent\n")
+    head = g(ml, "rev-parse", "HEAD")
+    p = tool(DISP, "land-local", ml, wl, "widen")
+    check("land-local: a branch that widens Paths: waits for the owner (code 8, merge undone, nothing carried)",
+          p.returncode == 8 and "waits for the owner: notes/new.md" in p.stdout and g(ml, "rev-parse", "HEAD") == head
+          and not (ml / "notes/new.md").exists() and wl.is_dir(), f"code {p.returncode} {p.stdout!r} {p.stderr!r}")
+
+    owned(m, "delivery.owner-only: notes/**\n")
+    ww, uw = shipped("widen", "AGENTS.md", widened)
+    write(ww, "notes/new.md", "agent\n")
+    p = tool(PR, "land", m, ww, uw, "squash")
+    check("land: a PR that widens Paths: stops before the transfer (code 7, path named, nothing carried)",
+          p.returncode == 7 and "transport waits for the owner: notes/new.md" in p.stderr
+          and not (m / "notes/new.md").exists() and ww.is_dir(), f"code {p.returncode} {p.stdout!r} {p.stderr!r}")
+
+    write(m, "notes/plan.md", "old\n")
+    wm, um = shipped("merged", "docs/a.md", "a5\n")
+    write(wm, "notes/plan.md", "new\n")
+    first = tool(PR, "merge", um, "squash", g(wm, "rev-parse", "HEAD"), cwd=wm)
+    p = tool(PR, "land", m, wm, um, "squash")
+    check("land of a merged PR stops before the transfer (code 7, path named, nothing carried)",
+          first.returncode == 0 and p.returncode == 7 and "transport waits for the owner: notes/plan.md" in p.stderr
+          and (m / "notes/plan.md").read_text() == "old\n", f"code {first.returncode} {p.returncode} {p.stdout!r} {p.stderr!r}")
+    p = tool(PR, "land", m, wm, um, "--after-merge")
+    check("land --after-merge carries notes/plan.md and names it (code 0)",
+          p.returncode == 0 and "transport carries owner paths: notes/plan.md" in p.stdout
+          and (m / "notes/plan.md").read_text() == "new\n", f"code {p.returncode} {p.stdout!r} {p.stderr!r}")
+
+    # D, continued: the PR takes solo-sdd/config out of .gitignore, so only WORKTREE's snapshot still knows it as carried
+    ignoring = (m / ".gitignore").read_text()
+    text = (m / ".git/info/exclude").read_text()
+    (m / ".git/info/exclude").write_text(text.replace("solo-sdd/\n", ""))
+    write(m, ".gitignore", ignoring + "solo-sdd/\n")
+    g(m, "commit", "-qam", "ignore solo-sdd")
+    g(m, "push", "-q", "origin", "main")
+    write(m, "solo-sdd/project.md", "# p\n")  # the process root: transport carries solo-sdd/
+    wc = change(m, "unignore", "docs/a.md", "a6\n", setup=True)
+    write(wc, ".gitignore", ignoring)
+    g(wc, "commit", "-qam", "stop ignoring")  # only the tracked file: the config itself stays out of the commit
+    p = tool(PR, "ship", m, wc, "main", "feat unignore")
+    uc = p.stdout.split("PR #")[1].split()[1]
+    owners = (m / "solo-sdd/config").read_text()
+    write(wc, "solo-sdd/config", "delivery.owner-only: nothing\n")
+    first = tool(PR, "merge", uc, "squash", g(wc, "rev-parse", "HEAD"), cwd=wc)
+    p = tool(PR, "land", m, wc, uc, "squash")
+    check("land of a merged PR that stops ignoring solo-sdd/config (code 7, path named, main's copy kept)",
+          first.returncode == 0 and p.returncode == 7 and "transport waits for the owner: solo-sdd/config" in p.stderr
+          and (m / "solo-sdd/config").read_text() == owners, f"code {first.returncode} {p.returncode} {p.stdout!r} {p.stderr!r}")
 
     n = sum(results)
     print(f"total: {n} of {len(results)}")
