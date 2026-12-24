@@ -26,7 +26,8 @@ Cause: `oracle_run` (`global/sdd_eval.py:1106`) and `cmd_compare` (`global/sdd_e
 
 - The metrics of the run itself: no finding; only the main branch name its time is counted by comes from the setup record, as `compare` runs the same code. `run` reads `.sdd-eval` before the launch.
 - A run that edits the setup record itself or the project outside its copy: the record is out of the copy's reach by its instructions, not by a sandbox.
-- Three inputs of the oracle run the replayed run still writes: the ignored `prepare` results linked from the copy, runner configuration outside the `tests` patterns (`conftest.py`, `package.json`), and the worktree settings `sdd-worktree.py setup` reads from the copy (`solo-sdd/config`, the "Working copy" section of `AGENTS.md`).
+- Three more inputs of the oracle run the replayed run still writes: the ignored `prepare` results linked from the copy, runner configuration outside the `tests` patterns (`conftest.py`, `package.json`), and the worktree settings `sdd-worktree.py setup` reads from the copy (`solo-sdd/config`, the "Working copy" section of `AGENTS.md`).
+- Four older ways an edit in the copy turns a red oracle green, found at acceptance, for a later change: a tag named as the main branch, a `post-checkout` hook in the copy's `.git/hooks`, a committed link in place of an oracle test file, a test runner or helper script the oracle commit does not change.
 - The other open changes of the same audit, none of which touches `dispatch-eval`: `fix-cli-update-and-doctor`, `fix-guard-bypass-forms`, `fix-hook-settings-copy`, `fix-owner-gate-paths`, `fix-plan-input-and-next-up`, `fix-planner-git-reads`, `fix-pr-tool-edges`, `fix-process-docs-drift`, `fix-review-principles-diff`, `fix-review-rules-base-source`, `fix-setting-fallback-texts`, `fix-settings-command-edges`, `fix-worktree-transport-edges`.
 
 ## Depends On

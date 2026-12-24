@@ -1149,8 +1149,9 @@ class CompareTests(unittest.TestCase):
         put(other, "c1.test.sh", "exit 0\n")
         git(other, "commit", "-qam", "green")
         green = git(other, "rev-parse", "HEAD")
-        marks_edited = [{"project": str(other), "oracle": green}, {"oracle": e.oracle["c2"]}, {"tests": ["run-tests.sh"]},
-                        {"main": "nope"}, {"oracle_prepare": "echo 'f_c1() { :; }' > code_c1.sh"}, {"spec_notes": []}]
+        marks_edited = [{"project": str(other), "oracle": green}, {"project": "/no/such"}, {"oracle": e.oracle["c2"]}, {"tests": ["run-tests.sh"]},
+                        {"main": "nope"}, {"oracle_prepare": "echo 'f_c1() { :; }' > code_c1.sh"},
+                        {"spec_notes": ["spec after the change: c1 Forged"]}]
         labels = ["row"] + ["mark%d" % i for i in range(len(marks_edited))] + ["broken", "gone"]
         for lb in labels:
             e.label(e.E, lb, {"c1": "red"}, notes=[note])
@@ -1168,7 +1169,7 @@ class CompareTests(unittest.TestCase):
         cells = next(ln for ln in r.stdout.splitlines() if ln.startswith("| c1 ")).strip("| ").split(" | ")[1:]
         for lb, cell in zip(labels, cells):
             self.assertIn("merged, oracle red: c1.test.sh > f", cell, lb)
-        self.assertIn("- " + note, r.stdout.splitlines())
+        self.assertEqual(r.stdout.split("Spec after the change:\n")[1], "- %s\n" % note)
 
     def test_green_done(self):
         e, out = self.mk({"p1": G, "p2": G}, {"q1": G, "q2": G})

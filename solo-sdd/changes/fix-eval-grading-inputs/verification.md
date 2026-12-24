@@ -27,3 +27,6 @@ Not needed: the scenario needs nothing external.
 - analyze: a folder set up by an earlier version has no record → code 3 with the copy name, a comparison needs a new `--out` folder and new runs (`setup` refuses an existing copy); reading the values from the copy instead would bring the defect back.
 - analyze: the record's fields and what `compare` takes from it did not match → the record lists exactly the seven fields `compare` reads, and an edit of any field of `.sdd-eval` is covered — `project` and `main` change the verdict too.
 - analyze: `compare` without a metrics file reads `main` through `label_metrics` from the copy's `.sdd-eval`, a traceback on an edited one → `label_metrics` takes it from the setup record; keeping the read in the mark was rejected.
+- review: Nit, a hand-damaged record with `null` in `tests` or `spec_notes` gives a traceback → dropped: `setup` writes the record whole through a rename and never writes such a value.
+- review: Nit, no test of `setup` on a project without a `Tests` row → dropped: `test_test_command` holds the `None` and `test_no_test_command` the code 3.
+- review: four Pre-existing ways to turn a red oracle green from inside the copy → named in Out of Scope, not fixed here: the base has them too, the change is about the recorded values.
