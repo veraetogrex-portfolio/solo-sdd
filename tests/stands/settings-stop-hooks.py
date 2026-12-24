@@ -3,10 +3,11 @@
 Claude Code starts it, fed Stop and PreToolUse events of a temporary git project under a temporary HOME. Only gh is
 faked (first in PATH): `gh pr view` answers an open PR. The push of step 6 is real, into a bare repository. Steps 7 and 8
 run the stop in a git worktree: one that commits its own config, one of a repository that ignores the config file;
-steps 9 and 10 run the uncommitted and ui-check gates in that second worktree.
+steps 9 and 10 run the uncommitted and ui-check gates in that second worktree, steps 11 to 14 the final reply, the
+question window, a subagent launch and a tasks.md tick there.
 
 Usage: python3 tests/stands/settings-stop-hooks.py (from the repository root)
-Prints one PASS or FAIL line per check and `<n> of 10 checks passed`; code 0 when all pass. The stand creates and
+Prints one PASS or FAIL line per check and `<n> of 14 checks passed`; code 0 when all pass. The stand creates and
 removes its temporary folder itself."""
 import json
 import os
@@ -161,8 +162,30 @@ def run(tmp):
     check(10, "app.css in that worktree: the main's hooks.stop.ui-check: off applies, blocked only for the uncommitted edit",
           "uncommitted edits" in r1 and "The interface changed" not in r1, r1)
 
+    config(x, "reply.language: ru\nagents.lookup-model: sonnet\nhooks.auto-claim: off\n")
+    english = "Roll out the change to every agent folder on this computer now or keep it in the branch until later?"
+    at = {"session_id": "wt-readers", "cwd": str(wt2)}
+
+    def refusal(tool, ti):
+        o = hook("guard", dict(at, tool_name=tool, tool_input=ti))
+        return o["hookSpecificOutput"]["permissionDecisionReason"] if o else ""
+
+    o = hook("stop", dict(at, last_assistant_message=english))
+    check(11, "an English final reply in that worktree: the main's reply.language: ru applies, blocked",
+          bool(o) and "Rewrite it in Russian" in o["reason"], "%r" % o)
+    r1 = refusal("AskUserQuestion", {"questions": [{"question": english, "options": [{"label": "Yes"}]}]})
+    check(12, "an English question window in that worktree: denied", "Rewrite the questions and options in Russian" in r1, r1)
+    r1 = refusal("Agent", {"description": "Lookup: a", "prompt": "x", "subagent_type": "Explore", "model": "sonnet"})
+    check(13, "a Lookup: on sonnet in that worktree: the main's agents.lookup-model: sonnet applies, denied by the cheap list",
+          "agents.lookup-model" in r1 and "cheap" in r1, r1)
+    r1 = refusal("Edit", {"file_path": str(wt2 / "solo-sdd/changes/a/tasks.md"), "old_string": "- [ ] one",
+                          "new_string": "- [x] one"})
+    made = [str(c) for c in (x / "solo-sdd/changes/a/CLAIM", wt2 / "solo-sdd/changes/a/CLAIM") if c.exists()]
+    check(14, "a tasks.md tick in that worktree: the main's hooks.auto-claim: off applies, no CLAIM", r1 == "" and not made,
+          "%r %r" % (r1, made))
+
     print("%d of %d checks passed" % (sum(checks), len(checks)))
-    return 0 if all(checks) and len(checks) == 10 else 1
+    return 0 if all(checks) and len(checks) == 14 else 1
 
 
 if __name__ == "__main__":

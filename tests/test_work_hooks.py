@@ -1240,6 +1240,44 @@ class StopGateSwitches(HookCase):
             for k, msg in gates.items():
                 assert (msg in r) == (k != gate), "%s, %s: %s" % (name, k, r)
 
+    def test_readers_in_a_worktree_without_a_config(self):
+        # Requirements: Readers use the settings, Project models within the machine policy, Stop gate switches
+        proj, wt = os.path.join(H, "proj-rd"), os.path.join(H, "wt-rd")
+        g = ["git", "-C", proj, "-c", "user.email=t@t", "-c", "user.name=t"]
+        subprocess.run(["git", "init", "-q", proj], check=True)
+        os.makedirs(os.path.join(proj, ".git/info"), exist_ok=True)
+        open(os.path.join(proj, ".git/info/exclude"), "a").write("solo-sdd/config\n")
+        listed = "integrations: marker-check\n"
+        project_config(proj, "reply.language: ru\nagents.lookup-model: sonnet\nhooks.auto-claim: off\n" + listed)
+        tasks, desc = "solo-sdd/changes/c/tasks.md", "solo-sdd/integrations/marker-check/integration"
+        for path, text in ((tasks, "- [ ] a\n"), (desc, GATE)):
+            os.makedirs(os.path.dirname(os.path.join(proj, path)))
+            open(os.path.join(proj, path), "w").write(text)
+        subprocess.run(g + ["add", "-A"], check=True)
+        subprocess.run(g + ["commit", "-qm", "init"], check=True)
+        subprocess.run(g + ["worktree", "add", "-q", wt, "-b", "change/c"], check=True, capture_output=True)
+        assert not os.path.exists(os.path.join(wt, "solo-sdd/config"))
+        at = {"session_id": "S-rd", "cwd": wt}
+        with self.subTest("final reply"):
+            o = run("stop", dict(at, last_assistant_message="The styles were updated and the change is complete. " * 3))
+            assert o and "Rewrite it in Russian" in o["reason"], o
+        with self.subTest("question window"):
+            r = reason(dict(at, tool_name="AskUserQuestion", tool_input={"questions": EN_WINDOW}))
+            assert "Rewrite the questions and options in Russian" in r, r
+        with self.subTest("project model"):
+            r = reason(agent("Lookup: find the limit", "sonnet", "Explore", agent_id="a1", **at))
+            assert "agents.lookup-model" in r and "cheap" in r, r
+        with self.subTest("auto-claim"):
+            assert not denied(dict(at, tool_name="Write", tool_input={"file_path": os.path.join(wt, tasks), "content": "- [x] a\n"}))
+            claims = [os.path.join(d, "solo-sdd/changes/c/CLAIM") for d in (proj, wt)]
+            assert not any(map(os.path.exists, claims)), claims
+        with self.subTest("integrations stay with solo-sdd check"):
+            open(os.path.join(wt, "app.py"), "w").write("x = 1\n")
+            tr, asked = edits_transcript("t-rd.jsonl", os.path.join(wt, "app.py")), "the integrations marker-check apply"
+            assert asked not in self.stop("S-rd-int", tr, wt)
+            project_config(wt, listed)
+            assert asked in self.stop("S-rd-own", tr, wt), "its own file enables it"
+
     def test_settings_of_the_edited_repository(self):
         b = os.path.join(H, "proj-b")
         os.makedirs(b)
