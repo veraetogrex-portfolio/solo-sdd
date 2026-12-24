@@ -15,3 +15,4 @@ The owner's review rules.
 
 === report
 Set: 2 of 2 changes: add-refunds, add-coupons
+Skipped changes: add-gifts (no diff left); remarks not scored: 1
