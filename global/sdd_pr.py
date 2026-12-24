@@ -954,7 +954,8 @@ def settings_hits(main, files):
 def carried_config(main, wt):
     """True when sdd-worktree.py transport would carry the worktree's settings file into main: its bytes differ from
     the setup snapshot <wt>.base (a copy deleted from the worktree is carried as a deletion), and git ignores it in main (a tracked file comes with the merge, not the transfer);
-    a check-ignore that fails counts as ignored. An owner edit of the main copy alone is no hit."""
+    a check-ignore that fails counts as ignored. A symlinked copy is read through, so the owner is asked though transport
+    skips it. An owner edit of the main copy alone is no hit."""
     def raw(path):
         try:
             with open(path, "rb") as f:
@@ -1271,6 +1272,7 @@ def cmd_ship(main, wt, base, title):
     if p.returncode:
         # stderr before stdout: the command summary line "After update:" stays last in the tail
         die("refresh: " + brief("\n".join(x for x in (p.stderr, p.stdout) if x.strip())))
+    print(p.stderr, end="", file=sys.stderr)  # a skipped symlink is named there
     n, url = open_pr(wt, base, title, main)
     (timeout, stuck, no_checks), line = ci_limits(pr_settings(main))
     if line:
@@ -1334,6 +1336,7 @@ def cmd_land(main, wt, url, how):
                 fail(sub, p)
             if sub == "transport":
                 print(p.stdout, end="")  # the dispatcher reads the «not transported: …» line
+            print(p.stderr, end="", file=sys.stderr)
     branch = v["headRefName"]
     if not keep and branch.startswith(prefix) and sh("git", "-C", main, "show-ref", "--verify", "--quiet",
                                            "refs/heads/" + branch).returncode == 0:

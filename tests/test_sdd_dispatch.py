@@ -482,6 +482,19 @@ class LandTest(LandBase):
                 self.assertIn(why, r.stdout)
                 self.assert_rolled_back(head)
 
+    def test_unopenable_main_agents(self):
+        # Requirement: Owner check of the head item and carried files, scenario An unopenable main AGENTS.md with a WORKTREE
+        self.owner_main(ignore=True)
+        self.make_change()
+        agents = pathlib.Path(self.main, "AGENTS.md")
+        agents.unlink()
+        agents.symlink_to("missing.md")
+        head = g(self.main, "rev-parse", "HEAD")
+        r = self.land()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("not merged: transport plan: error: settings: AGENTS.md cannot be opened", r.stdout)
+        self.assert_rolled_back(head)
+
     def test_head_agents_unread_in_land_local(self):
         # Requirement: Owner check of the head item and carried files, scenario The head AGENTS.md cannot be fetched
         self.owner_main()
