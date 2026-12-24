@@ -30,7 +30,7 @@ Runs on the session's main model; the dispatcher's work is mechanical, so start 
    - `loopback: blocked: <error>`: the project declares no need: go on, and in the report under "Needs from you" write the line as a warning with the same fix.
 2. **Pipeline.** `python3 ~/.local/bin/sdd-dispatch-plan.py <MAIN> --running <comma-separated ids: the orchestrator is working; in local mode also changes whose status was accepted before merge> [--waiting <comma-separated ids: only in pr mode, a change for which ship was started, until merge>] [--ignore-dep <id>:<name> ...] [--shared <path> ...]`: at the start, after every merge (successful or rolled back), after every orchestrator status and after every `ship` launch.
 
-   In `pr` mode run `git -C <MAIN> fetch -q` before every plan; it fails: plan on the old refs, the report names its error.
+   In `pr` mode run `git -C <MAIN> fetch -q origin` before every plan; if it fails, plan on old refs, the report names it.
 
    Those in `--waiting` give conflicts like running ones, and take a slot only above the limit; the first output line is `limit: N, running: K, waiting for merge: W`, the second `loopback: …` (step 1), the third `delivery: …` (step 0); a broken `solo-sdd/config` gives exit 1 with `solo-sdd/config:<line>` and the reason: the user fixes it, launch nobody. A change is in only one list.
 

@@ -688,8 +688,9 @@ class UnpushedAndUnreadableGit(Base):
 
     def test_skill_names_the_reasons(self):
         text = " ".join(skill_text.skill("spec-dispatch").split())
-        for part in ("`not pushed`", "`git failed: git <subcommand>`", "push the change folder", "fix the repository",
-                     "`git -C <MAIN> fetch -q` before every plan"):
+        for part in ("`not pushed`", "`git failed: git <subcommand>`", "push the change folder", "to update the local branch",
+                     "fix the repository", "`git -C <MAIN> fetch -q origin` before every plan",
+                     "A failed fetch before a plan goes into \"Needs from you\" with its error"):
             self.assertIn(part, text)
 
 
