@@ -1,65 +1,43 @@
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: Ignored artifacts transport
-`sdd-worktree.py transport <MAIN> <WORKTREE>` SHALL carry into `MAIN` the changes of the ignored artifacts of the `setup` set:
-- a file in `WORKTREE` and not in the snapshot: copy it into `MAIN`;
-- a file changed in `WORKTREE` against the snapshot: a `git merge-file` merge, base the snapshot, ours `MAIN`, theirs `WORKTREE`;
-- a file in the snapshot, deleted in `WORKTREE` (the change folder after the archive): delete it in `MAIN` if it matches the snapshot there, except under `changes/archive/`.
-
-#### Scenario: Two lines in AGENTS.md
-- **WHEN** after the worktree was created `MAIN` got a line of a neighbouring change, and `WORKTREE` its own line in another place of `AGENTS.md`
-- **THEN** after the transfer `MAIN` has both lines, exit code 0
-
-#### Scenario: A change archive
-- **WHEN** in `WORKTREE` the change moved into `solo-sdd/changes/archive/`, and the capability spec is updated
-- **THEN** `MAIN` got the archive folder, there is no active change folder, the spec is updated
-
-#### Scenario: A conflict
-- **WHEN** the same spec line was changed both in `MAIN` and in `WORKTREE`
-- **THEN** exit code 3, the list names the file, no file of `MAIN` is changed
-
-#### Scenario: Undoing the transfer
-- **WHEN** the transfer passed, and the checks after merge failed
-- **THEN** after `undo` the ignored artifacts of `MAIN` match the state before the transfer: the change archive is deleted, the specs and `AGENTS.md` are as before
-
-#### Scenario: An archived folder gone from WORKTREE
-- **WHEN** an archived folder of the snapshot is deleted in `WORKTREE`, changed or not in `MAIN`
-- **THEN** `MAIN` keeps it, the command prints `deleted 0` and ends with code 0
-
-#### Scenario: An empty set
-- **WHEN** the set of ignored artifacts is empty
-- **THEN** the command does nothing and ends with code 0
+### Requirement: Transport result line
+`sdd-worktree.py transport` that ends with code 0 SHALL print `transported: copied <n>, merged <n>, deleted <n>`; it SHALL print `transported: nothing changed` instead only when no file is written or deleted and no archived file that `MAIN` still has is gone from `WORKTREE`.
 
 #### Scenario: Only an archived folder gone
 - **WHEN** the only difference in `WORKTREE` is an archived folder of the snapshot deleted there
-- **THEN** `MAIN` keeps it, the command prints `deleted 0`, not `nothing changed`, and ends with code 0
+- **THEN** `MAIN` keeps it, the command prints `transported: copied 0, merged 0, deleted 0` and ends with code 0; `<WORKTREE>.undo` of an earlier transfer stays
 
-### Requirement: Worktree refresh
-`sdd-worktree.py refresh <MAIN> <WORKTREE>` SHALL carry into `WORKTREE` the changes of the ignored artifacts of `MAIN` made after `setup`: a three-way merge where the base is the snapshot, ours is `WORKTREE`, theirs is `MAIN`; new files of `MAIN` are copied; a file deleted in `MAIN` (for example, a neighbouring change folder after its archive) is deleted in `WORKTREE` if it equals the snapshot there, otherwise it is a conflict and the file in `WORKTREE` stays.
+#### Scenario: Nothing differs
+- **WHEN** `WORKTREE` equals the snapshot
+- **THEN** the command prints `transported: nothing changed` and ends with code 0
 
-#### Scenario: A neighbouring change appended to AGENTS.md
-- **WHEN** after `setup` `MAIN/AGENTS.md` got a line of a neighbouring change, and `WORKTREE/AGENTS.md` its own
-- **THEN** after `refresh` `WORKTREE/AGENTS.md` has both lines, the snapshot equals `MAIN/AGENTS.md`, code 0
+### Requirement: Symlinked artifacts
+`sdd-worktree.py transport`, `plan` and `refresh` SHALL skip an artifact whose path in `WORKTREE` is a symlink or runs through a symlinked folder: `MAIN`'s copy, the snapshot, the link and its target stay as they are. `transport` and `refresh` SHALL name each skipped artifact on stderr, and `transport` also as `<path> (symlink)` in its `not transported:` line; the skip alone does not change the exit code. `remove` keeps no copy of it.
 
-#### Scenario: A conflict on update
-- **WHEN** one spec line was changed both in `MAIN` and in `WORKTREE`
-- **THEN** the file in `WORKTREE` has conflict markers, code 3, the file is named
+#### Scenario: A symlinked file
+- **WHEN** an artifact of the snapshot is a symlink in `WORKTREE`, `MAIN`'s copy is changed or not, and another artifact is changed in `WORKTREE`
+- **THEN** `transport` ends with code 0, stderr names the symlink, stdout has `not transported: <path> (symlink)`, `MAIN`'s copy is as before, the other artifact is carried
 
-#### Scenario: A neighbouring change went to the archive
-- **WHEN** after `setup` in `MAIN` the folder `solo-sdd/changes/<neighbour>/` moved to `solo-sdd/changes/archive/<date>-<neighbour>/`, and its files in `WORKTREE` did not change
-- **THEN** after `refresh` `WORKTREE` has no `solo-sdd/changes/<neighbour>/`, the neighbour's archive exists, code 0
+#### Scenario: A symlinked file on refresh
+- **WHEN** an artifact changed or deleted in `MAIN` after `setup` is a symlink in `WORKTREE`, and another artifact is changed in `MAIN`
+- **THEN** `refresh` ends with code 0 and names the symlink on stderr; the link, its target and the snapshot's copy are as before, the other artifact is carried
 
-#### Scenario: Deleted in MAIN, changed in WORKTREE
-- **WHEN** a neighbouring change folder is deleted in `MAIN` after `setup`, and its file in `WORKTREE` is changed
-- **THEN** `refresh` gives code 3 and names the file; `transport` gives code 3, the folder did not appear in `MAIN`; after deleting the file in `WORKTREE` `transport` gives code 0
+#### Scenario: A symlinked folder on the path
+- **WHEN** a folder on the path of an artifact is a symlink in `WORKTREE`
+- **THEN** `transport` and `refresh` treat every artifact under it as a symlinked file
 
-#### Scenario: A conflict with markers
-- **WHEN** a conflict arose on `refresh`
-- **THEN** the file in `WORKTREE` gets conflict markers for manual resolution, the command prints the file list and ends with code 3
+#### Scenario: Only a symlink differs
+- **WHEN** a symlinked artifact is the only difference in `WORKTREE`
+- **THEN** `transport` prints `not transported: <path> (symlink)`, then `transported: nothing changed`, code 0; `remove` then prints no `kept:` line for it and removes the worktree
 
-#### Scenario: A symlinked artifact
-- **WHEN** an artifact of the snapshot is a symlink in `WORKTREE`
-- **THEN** `refresh` and `transport` skip it and name it on stderr; neither writes through it nor deletes `MAIN`'s copy
+### Requirement: Unopenable AGENTS.md
+When `AGENTS.md` of `MAIN` exists but cannot be opened (no read permission, a folder, a broken link), `sdd-worktree.py setup`, `refresh`, `plan` and `transport` SHALL end with code 1, name the file and the reason on stderr and carry no artifact in either direction. An absent `AGENTS.md` SHALL mean the settings of `solo-sdd/config` and the defaults.
+
+#### Scenario: Transport with an unopenable file
+- **WHEN** `AGENTS.md` of `MAIN` cannot be opened, and an artifact is changed in `WORKTREE`
+- **THEN** `transport` and `plan` end with code 1, stderr names `AGENTS.md` and the reason, `MAIN` is unchanged
+
+## MODIFIED Requirements
 
 ### Requirement: Kept list without settings
 When `solo-sdd/config` or `AGENTS.md` of `MAIN` cannot be read by its rules, `sdd-worktree.py remove` SHALL name the reason on stderr and still copy and remove: the list is built without the settings' `worktree.paths`, with the linked folders taken from the setup record `<WORKTREE>.links` (none: `node_modules` and `.venv`); a setting broken since `setup` never blocks the cleanup.
@@ -69,11 +47,11 @@ When `solo-sdd/config` or `AGENTS.md` of `MAIN` cannot be read by its rules, `sd
 - **THEN** code 0, stderr names the settings, the output has the `kept:` line naming `.env`, the worktree is removed
 
 #### Scenario: An AGENTS.md that cannot be opened
-- **WHEN** `AGENTS.md` of `MAIN` exists but cannot be opened
-- **THEN** stderr names `AGENTS.md` and the reason, and the copy and removal go on
+- **WHEN** `AGENTS.md` of `MAIN` exists but cannot be opened, `WORKTREE/.env` differs from `MAIN/.env`, and `remove` runs
+- **THEN** code 0, stderr names `AGENTS.md` and the reason, the output has the `kept:` line naming `.env`, the worktree is removed
 
 ### Requirement: Individually ignored files
-`sdd-worktree.py setup` SHALL include in the ignored artifact set the document files of `MAIN` (`.md`, `.txt`, `.rst`, `.adoc`) up to 1 MiB that git ignores individually, not as part of an ignored folder (`git ls-files --others --ignored --exclude-standard --directory`, entries without a trailing `/`; a file in a folder git ignores is excluded even if the folder has a tracked file), except links, the `worktree.links` folders (default `node_modules`, `.venv`) and `.env*`.
+`sdd-worktree.py setup` SHALL include in the ignored artifact set the document files of `MAIN` (`.md`, `.txt`, `.rst`, `.adoc`) up to 1 MiB that git ignores individually, not as part of an ignored folder (a file in a folder git ignores is excluded even if the folder has a tracked file), except links, files in the `worktree.links` folders (default `node_modules`, `.venv`) and `.env*`.
 
 #### Scenario: A project document under .gitignore
 - **WHEN** in `MAIN` `docs/` is under git, and `docs/architecture.md` is in `.gitignore`; the change appended a line to it in `WORKTREE`, and meanwhile a neighbouring change appended another line in `MAIN`
@@ -105,4 +83,4 @@ When `solo-sdd/config` or `AGENTS.md` of `MAIN` cannot be read by its rules, `sd
 
 #### Scenario: Linked folders from the setting
 - **WHEN** `worktree.links` is `node_modules, vendor`, and `vendor/notes.md` is ignored individually
-- **THEN** the file is not in the artifact set
+- **THEN** `setup` does not take the file into the set: neither `WORKTREE/vendor` nor the snapshot holds a copy of it, `WORKTREE/vendor` is the link to `MAIN/vendor`
