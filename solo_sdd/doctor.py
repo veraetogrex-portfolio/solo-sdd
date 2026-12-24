@@ -60,7 +60,7 @@ def _hooks(state):
         return
     try:
         s, _ = hooks.load(hooks.path())
-        placed = s is not None and hooks.apply(s)[1] is None
+        placed = s is not None and "hooks" not in (hooks.apply(s)[1] or {})  # the other settings of the step are no hook entries
     except ValueError:
         placed = False
     if placed:
@@ -129,14 +129,16 @@ def _policy(state):
 
 # errors:begin
 def recent_errors(path, days=7):
-    """(count, last line) of the hooks' errors.log lines dated within `days`; a line without a leading ISO time is not
-    counted. The source is solo_sdd/doctor.py, the copy in work_hooks.py (deployed alone) is written by
+    """(count, last line) of the hooks' errors.log lines dated within `days`, (None, reason) for a log that cannot be
+    read; a line without a leading ISO time is not counted. The source is solo_sdd/doctor.py, the copy in work_hooks.py (deployed alone) is written by
     scripts/sync_blocks.py."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             lines = f.read().splitlines()
-    except OSError:
+    except FileNotFoundError:
         return 0, None
+    except OSError as e:
+        return None, e.strerror or str(e)
     since, found = datetime.datetime.now() - datetime.timedelta(days=days), []
     for line in lines:
         try:
@@ -152,8 +154,11 @@ def recent_errors(path, days=7):
 
 
 def _hook_errors(days=7):
-    n, last = recent_errors(os.path.expanduser("~/.claude/hook-state/errors.log"), days)
-    if n:
+    path = os.path.expanduser("~/.claude/hook-state/errors.log")
+    n, last = recent_errors(path, days)
+    if n is None:
+        yield "warn", "hook errors", f"unreadable, {path}: {last}"
+    elif n:
         yield "warn", "hook errors", f"{n} in the last {days} days, last: {last}"
     else:
         yield "ok", "hook errors", "none"
@@ -232,21 +237,118 @@ def _agents(folder="."):
 CODEX_LIMIT = 32768  # Codex default project_doc_max_bytes
 
 
+_ESCAPE = r"""\\(?:["\\bfnrt]|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"""
+_TOKEN = re.compile(  # a string or a comment, whichever starts first
+    r'"""(?:[^"\\]|%s|\\[ \t]*\n|"(?!""))*""""{0,2}' % _ESCAPE + r"|'''(?:[^']|'(?!''))*''''{0,2}"
+    r'|"(?:[^"\\\n]|%s)*"' % _ESCAPE + r"|'[^'\n]*'|#[^\n]*")
+_KEY = r"(?:[A-Za-z0-9_-]+|\0)(?:[ \t]*\.[ \t]*(?:[A-Za-z0-9_-]+|\0))*"  # \0 stands for a string taken out
+_TABLE = re.compile(r"\[[ \t]*%s[ \t]*\]|\[\[[ \t]*%s[ \t]*\]\]" % (_KEY, _KEY))
+_PAIR = re.compile(r"(%s)[ \t]*=[ \t]*(.*)" % _KEY)
+_INT, _DIGITS, _TIME = r"(?:0|[1-9](?:_?[0-9])*)", r"[0-9](?:_?[0-9])*", r"[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?"
+_SCALAR = re.compile(
+    r"\0|true|false|[+-]?(?:inf|nan)|[+-]?%s(?:\.%s)?(?:[eE][+-]?%s)?" % (_INT, _DIGITS, _DIGITS)
+    + r"|0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*"
+    + r"|%s|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[Tt ]%s(?:[Zz]|[+-][0-9]{2}:[0-9]{2})?)?" % (_TIME, _TIME))
+_NAMES = re.compile(r"\[[ \t\n]*(?:\0[ \t\n]*(?:,[ \t\n]*\0[ \t\n]*)*(?:,[ \t\n]*)?)?\]")
+
+
+def _toml_char(code):
+    if code > 0x10FFFF or 0xD800 <= code < 0xE000:
+        raise ValueError("an escape that is no character")
+    return chr(code)
+
+
+def _toml_name(token):
+    """The text of a quoted part of a key or a table name: a string on one line."""
+    if token[:3] in ('"""', "'''"):
+        raise ValueError("a multi-line string as a name")
+    return _toml_string(token)
+
+
+def _toml_string(token):
+    """The text of a TOML string token."""
+    n = 3 if token[:3] in ('"""', "'''") else 1
+    body = token[n:-n]
+    if n == 3 and body.startswith("\n"):
+        body = body[1:]
+    if token[0] == "'":
+        return body
+    plain = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r"}
+    return re.sub(r"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|([ \t]*\n[ \t\n]*)|(.))",
+                  lambda m: _toml_char(int(m[1] or m[2], 16)) if m[1] or m[2] else "" if m[3] else plain.get(m[4], m[4]), body)
+
+
+def _toml_depth(line, stack):
+    """`stack` of open brackets after `line`; ValueError on a wrong pair, on a line that ends right inside an inline table and
+    on text after the value's last bracket."""
+    for i, c in enumerate(line):
+        if c in "[{":
+            stack.append(c)
+        elif c in "]}":
+            if not stack or stack.pop() != {"]": "[", "}": "{"}[c]:
+                raise ValueError("brackets do not match")
+            if not stack and line[i + 1:].strip(" \t"):
+                raise ValueError("text after a value")
+    if stack[-1:] == ["{"]:  # inside an array of the table a line may end
+        raise ValueError("an inline table over several lines")
+
+
 def _toml_keys(text):
-    """The two top-level keys from config.toml where tomllib is missing (Python < 3.11)."""
-    # ponytail: only these two keys are read; a key it cannot place raises, other TOML errors pass unnoticed
-    top = re.split(r"(?m)^\s*\[", text, maxsplit=1)[0]
-    out = {}
-    m = re.search(r"(?m)^\s*project_doc_max_bytes\s*=\s*([\d_]+)\s*(?:#.*)?$", top)
-    if m:
-        out["project_doc_max_bytes"] = int(m.group(1).replace("_", ""))
-    m = re.search(r"""(?m)^\s*project_doc_fallback_filenames\s*=\s*\[((?:"[^"\n]*"|'[^'\n]*'|#[^\n]*|[^\]"'#])*)\]""", top)
-    if m:
-        out["project_doc_fallback_filenames"] = [a or b for a, b, _ in re.findall(r"\"([^\"]*)\"|'([^']*)'|(#[^\n]*)", m.group(1)) if not _]
-    for key in ("project_doc_max_bytes", "project_doc_fallback_filenames"):
-        # a key it did not read, anywhere in the file (bad value, or after a line it took for a table) -> unreadable
-        if key not in out and re.search(r"(?m)^\s*%s\s*=" % key, text):
-            raise ValueError(f"cannot read {key}")
+    """The two top-level keys from config.toml where tomllib is missing (Python < 3.11). Every line is a blank, a
+    comment, a table header or part of a `key = value`; any other raises ValueError, so a broken file is not half read."""
+    # ponytail: an error inside closed brackets (`[a b]`), a date out of range and a table that repeats or conflicts pass unnoticed; a whole TOML parser if that matters
+    text = text.replace("\r\n", "\n")
+    if re.search(r"[\0-\x08\x0b-\x1f\x7f]", text):
+        raise ValueError("a control character")
+    strings = []
+
+    def take(m):
+        if m[0][0] == "#":
+            return ""
+        strings.append(m[0])
+        return "\0"
+    flat = _TOKEN.sub(take, text)
+    if '"' in flat or "'" in flat:
+        raise ValueError("a string does not close")
+    rest, out, seen, top = iter(strings), {}, set(), True
+    lines = iter(flat.split("\n"))
+    for line in lines:
+        line = line.strip(" \t")
+        if not line:
+            continue
+        if line[0] == "[":
+            if not _TABLE.fullmatch(line):
+                raise ValueError("not a table header")
+            for _ in range(line.count("\0")):
+                _toml_name(next(rest))
+            seen, top = set(), False
+            continue
+        pair = _PAIR.fullmatch(line)
+        if not pair:
+            raise ValueError("not a key = value")
+        key = tuple(_toml_name(next(rest)) if part == "\0" else part for part in re.findall(r"[A-Za-z0-9_-]+|\0", pair[1]))
+        if key in seen:
+            raise ValueError("a key set twice")
+        seen.add(key)
+        value, stack = [pair[2]], []
+        if pair[2][:1] in ("[", "{"):
+            _toml_depth(pair[2], stack)
+            while stack:
+                line = next(lines, None)
+                if line is None:
+                    raise ValueError("a bracket does not close")
+                value.append(line)
+                _toml_depth(line, stack)
+        elif not _SCALAR.fullmatch(pair[2]):
+            raise ValueError("not a value")
+        value = "\n".join(value).strip(" \t")
+        held = [_toml_string(next(rest)) for _ in range(value.count("\0"))]
+        if top and key == ("project_doc_max_bytes",):
+            out[key[0]] = int(value, 0)  # another type raises
+        elif top and key == ("project_doc_fallback_filenames",):
+            if not _NAMES.fullmatch(value):
+                raise ValueError("not a list of strings")
+            out[key[0]] = held
     return out
 
 

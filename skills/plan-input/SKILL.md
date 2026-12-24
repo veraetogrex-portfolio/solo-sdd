@@ -17,10 +17,13 @@ The result is one Markdown file that `/spec-plan` reads without this chat, and t
    3. `Not decided`: the owner gave no decision; one line each.
    4. `Not checked`: a decided item whose check failed (step 5), with the reason.
    5. A letter section (`A`, `B`, ...): a decided item that passed every check. Only these are planned.
-4. **Done or planned.** Check every item, decided or not, against the target repository:
-   - Done: a commit of `git -C <target> log` changes the item's named file and its subject or diff carries the item's edit (`git log --oneline -- <file>`, `git show <hash>`). A commit whose message only mentions the item's words does not close it. A file a commit deleted while closing the item counts as done, not as missing.
+4. **Done or planned.** Check every item, decided or not, against the target repository. First resolve each path it names, a deployed copy already replaced by its source (step 1): a path that resolves outside the target, through `..`, an absolute path or a link, counts as missing, and no command runs on it. The commands of steps 4 and 5 run from the target's root; a path in them stands in single quotes, an inner `'` written `'\''`, after `--` (existence: `ls -d -- '<file>'`).
+   - Done: a commit of `git -C <target> log` changes the item's named file and its subject or diff carries the item's edit (`git log --oneline -- '<file>'`, `git show <hash>`). A commit whose message only mentions the item's words does not close it. A file a commit deleted while closing the item counts as done, not as missing.
    - Planned: take the ids from `solo-sdd list --json` in the target (it prints ids and counts, no text), then read `solo-sdd/changes/<id>/proposal.md` and `tasks.md` of each; a change whose text names the item's file and edit covers it.
-5. **Checks of a decided item.** Every named file exists in the target; a quoted line is still there as a fixed string (`grep -nF -- '<line>' <file>`). A failure puts the item under `Not checked` with its reason: `no file named`, the missing path, `line not found: <line>`, or `check could not run: <command>` when a `git` or `solo-sdd` call exits other than 0, `grep` exits 2 or more (1 is only no match), or a command is missing. A failed call is never taken for an empty answer: an item whose done or planned check could not run is not planned.
+5. **Checks of a decided item.** Every named file exists in the target, and every non-empty line of a quote is still there as a fixed string:
+   - Check the lines one by one: write the one line, and nothing else, into a `mktemp` file outside the target with a file tool or a quoted heredoc, never through `echo` or an argument; run `grep -nFf <line file> -- '<file>'`; remove the line file whatever the result. One absent line fails the quote; a quote with no non-empty line counts as no quote.
+   - A failure puts the item under `Not checked` with its reason: `no file named`, the missing path, `line not found: <line>`, or `check could not run: <command>` when a `git` or `solo-sdd` call exits other than 0, the line file cannot be written, `grep` exits 2 or more (1 is only no match), or a command is missing.
+   - A failed call is never taken for an empty answer: an item whose done or planned check could not run is not planned.
 6. **Each letter section:**
    - `Decision`: the owner's words quoted verbatim, with the date.
    - `Facts`: date, session id (last 6 characters) or chat link, a quote of at most 15 words, counts. Only what was observed; a guess is marked as one.
@@ -39,6 +42,8 @@ The result is one Markdown file that `/spec-plan` reads without this chat, and t
    3. When the plan is committed: `/spec-dispatch` in the same session.
 
    Add one line: started from any other folder, `/spec-plan` and `/spec-dispatch` find no `solo-sdd/` tree and do nothing.
+
+   In the file, once, right under the launch lines and before the first letter section, write the plan line of the file form: only the letter sections are planned, the four named sections are for the owner. Every input has it, also one with nothing under those sections.
 
 ## File form
 
@@ -73,7 +78,7 @@ Suggested slicing: <A+B together, C, D (light), ...>
 | "The owner knows where to run it" | Started from another folder, the commands find no `solo-sdd/` tree and the owner sees an empty project. Always write the folder and the command |
 | "I will put the input into the repository so the planner sees it" | The repository gets only changes; the input stays outside it |
 | "This item is obviously wanted" | No quoted decision: `Not decided` |
-| "The line number is from the review, good enough" | Re-check with `grep -nF`; the source moves between the review and the plan |
+| "The line number is from the review, good enough" | Re-check with the `grep` of step 5; the source moves between the review and the plan |
 | "`solo-sdd list` failed, so there are no open changes" | A failed call is not an empty answer: `check could not run: <command>` |
 | "Same name as this morning's input, I will update it" | A new file with `-2`; the earlier input stays as it was |
 | "This input is already in the folder, I will check it and report it" | A new request gets a new `-2` file; the earlier one is not read |

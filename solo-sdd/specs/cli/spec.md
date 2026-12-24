@@ -152,6 +152,14 @@ Copies with `"mode": "block"` in `targets.json` (global rules) SHALL be kept as 
 - **WHEN** the package is installed through pipx, through npm, runs from a clone or is installed otherwise
 - **THEN** the last line of `update` is respectively `pipx upgrade solo-sdd`, `npm update -g solo-sdd`, `git pull` in the clone, otherwise `python3 -m pip install --upgrade solo-sdd`
 
+#### Scenario: A broken state
+- **WHEN** `state.json` holds `{broken` and the owner runs `solo-sdd update`
+- **THEN** the output has `fail state: ...` and, as its last line, the upgrade command, and the exit code is 1
+
+#### Scenario: A broken deployment map
+- **WHEN** `targets.json` names a skill that is not in its skills and the owner runs `solo-sdd update`
+- **THEN** the output has `fail targets.json: ...` and, as its last line, the upgrade command, and the exit code is 1
+
 ### Requirement: Algorithm and templates layout
 `solo-sdd install` SHALL deploy `ALGORITHM.md` to `~/.local/share/solo-sdd/ALGORITHM.md` and every file of `templates/` to `~/.local/share/solo-sdd/templates/` with the same relative path, by the deployment rules (`drift` is not overwritten). Skills and global rules SHALL refer to the algorithm and templates only by these paths.
 
@@ -214,6 +222,14 @@ Copies with `drift` on `solo-sdd uninstall` SHALL stay and be listed; copies wit
 - **WHEN** `_source` is missing or does not match the current `ROOT`, or there is no `gh`
 - **THEN** `warn` for each; for `gh`, that it is needed for `ship` and `spec-dispatch`
 
+#### Scenario: Settings that are not hook entries
+- **WHEN** the hooks are connected and the owner removed `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, which is not set in the environment either, the status line, one deny rule or the merge rule
+- **THEN** the `hooks` line is `ok hooks: in place`, and when the depth variable was the one removed, the depth line is `warn`
+
+#### Scenario: The process guard entry removed
+- **WHEN** the hooks are connected and the owner removed the `process-guard.py` entry from `~/.claude/settings.json`
+- **THEN** the `hooks` line is `fail`, as for any other missing hook entry, and the `process guard` line is `warn process guard: not connected`
+
 ### Requirement: Doctor rules size
 `solo-sdd doctor` SHALL sum the bytes of the project instructions Codex loads in the current folder — from the git root down to it, per folder the first existing file of `AGENTS.override.md`, `AGENTS.md` and the plain file names from `project_doc_fallback_filenames`, unless it is blank — and compare the sum with `project_doc_max_bytes` from `$CODEX_HOME/config.toml`, 32768 when unset. The global file in `$CODEX_HOME` is outside this budget.
 
@@ -262,8 +278,24 @@ Copies with `drift` on `solo-sdd uninstall` SHALL stay and be listed; copies wit
 - **THEN** only the current folder's file is counted
 
 #### Scenario: Unreadable config
-- **WHEN** `$CODEX_HOME/config.toml` is not valid TOML, or the two keys have values of the wrong type
+- **WHEN** `$CODEX_HOME/config.toml` is not valid TOML (without `tomllib`, except the errors its reader does not notice), or the two keys have values of the wrong type
 - **THEN** the limit is 32768 without fallback names and the line says `config.toml unreadable`
+
+#### Scenario: Broken TOML without tomllib
+- **WHEN** Python has no `tomllib`, `config.toml` sets `project_doc_max_bytes = 65536` and has the line `foo = [broken`, and the project files sum to 33,000 bytes
+- **THEN** the limit is 32768, the line names `config.toml unreadable`, and it starts with `fail rules-size:`
+
+#### Scenario: Valid TOML without tomllib
+- **WHEN** Python has no `tomllib`, `config.toml` is valid TOML and each of its lines is blank, a comment, a table header or part of a `key = value` whose quotes and brackets close on the same or a later line, such as a nested array over several lines or a multi-line string with a line that starts with `[`, both before `project_doc_max_bytes = 65536`, with a table after it that holds a key of the same name
+- **THEN** the limit is the top-level 65536, the key inside the table is ignored, and the line does not say `config.toml unreadable`
+
+#### Scenario: Invalid value or repeated key without tomllib
+- **WHEN** Python has no `tomllib` and `config.toml` has a bare value that is no TOML literal (`foo = bar`) or a key set twice in one table
+- **THEN** the limit is 32768 and the line names `config.toml unreadable`
+
+#### Scenario: Errors the reader without tomllib does not notice
+- **WHEN** Python has no `tomllib` and the only TOML error of `config.toml` is outside the two keys and inside brackets that close (`foo = [bar baz]`), a value out of range (`2026-13-01`), or a table that repeats or conflicts with an earlier table or key
+- **THEN** the two keys are read as if the file were valid, instead of `config.toml unreadable`
 
 ### Requirement: Doctor rules size detail
 The `rules-size` line SHALL name the project total, the limit and every counted project file with its bytes, largest first, so the owner sees which file to shorten; then the global file with its bytes, marked as outside the budget.
@@ -336,8 +368,12 @@ The `rules-size` line SHALL name the project total, the limit and every counted 
 - **WHEN** `install --hooks` runs on a home without settings and then `uninstall`
 - **THEN** after install the hook and the six deny rules are there, after uninstall none of them
 
+#### Scenario: A missing script
+- **WHEN** a process guard entry connected by hand with the command `docs/hooks.md` names stays after `uninstall` removed `~/.claude/hooks/process-guard.py`
+- **THEN** the entry's command exits 0 with no output, so a Bash call passes
+
 ### Requirement: Doctor hook errors
-When `_hooks` is in the state, `solo-sdd doctor` SHALL print `ok model policy` or `fail model policy: <reason>` when the deployed `~/.claude/hooks/model-policy.json` is missing or cannot be parsed. In any case it SHALL print `warn hook errors: <n> in the last 7 days, last: <line>` when `~/.claude/hook-state/errors.log` has lines dated within the last 7 days, and `ok hook errors: none` otherwise; a line without a leading ISO time is not counted.
+When `_hooks` is in the state, `solo-sdd doctor` SHALL print `ok model policy` or `fail model policy: <reason>` when the deployed `~/.claude/hooks/model-policy.json` is missing or cannot be parsed. It SHALL always print `warn hook errors: <n> in the last 7 days, last: <line>` when `~/.claude/hook-state/errors.log` has lines dated within the last 7 days, `warn hook errors: unreadable` if it cannot be read, else `ok hook errors: none`; a line without a leading ISO time is not counted.
 
 #### Scenario: A broken policy
 - **WHEN** hooks are connected and `~/.claude/hooks/model-policy.json` is truncated
@@ -350,6 +386,10 @@ When `_hooks` is in the state, `solo-sdd doctor` SHALL print `ok model policy` o
 #### Scenario: A clean log
 - **WHEN** `errors.log` is missing or has only older lines
 - **THEN** `doctor` prints `ok hook errors: none`
+
+#### Scenario: An unreadable log
+- **WHEN** `~/.claude/hook-state/errors.log` is a folder
+- **THEN** `doctor` prints a line starting with `warn hook errors: unreadable`, and the `context` hook adds no `hook errors:` line and does not fail
 
 ### Requirement: Purge keeps what solo-sdd did not write
 `solo-sdd uninstall --purge` SHALL delete in `~/.local/share/solo-sdd/` only the entries solo-sdd writes there (the `targets.json` destinations under it, the state file, `backup/`, `checks/`), keep every other entry, name each kept top-level entry on a `kept` line, and delete the folder itself only when it is empty. An own-named entry that is a symbolic link is kept; an entry it cannot delete gets a `no access` line and exit code 1.
