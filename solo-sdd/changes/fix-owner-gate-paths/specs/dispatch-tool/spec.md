@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Owner-only paths in local land
-Before the merge `sdd-dispatch.py land-local` SHALL check the files of the branch `change/<id>` against the main branch with the "owner only" paths by the same rules as the requirement Owner-only paths gate of the capability `pr-tool`. The item is also checked in the WORKTREE `AGENTS.md`: the transfer would bring it into the main folder. A match gives code 8 "waits for the owner: <paths>", the merge does not start, the worktree and branch are in place.
+Before the merge `sdd-dispatch.py land-local` SHALL check the files of the branch `change/<id>` against the main branch with the "owner only" paths by the same rules as the requirement Owner-only paths gate of the capability `pr-tool`. The WORKTREE `AGENTS.md` item and the files `transport` would carry or conflict on are checked too: the transfer brings them into main. A match gives code 8 "waits for the owner: <paths>", the merge does not start, the worktree and branch are in place.
 
 #### Scenario: A hook in local mode
 - **WHEN** "Delivery" has "Owner only: `global/*.py`", and the change branch changes `global/work_hooks.py`

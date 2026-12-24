@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Working copy of a change: git-ignored artifacts between the main folder and a worktree.
 
-Run: sdd_worktree.py <setup|refresh|transport|undo|remove|discard> <MAIN> <WORKTREE>
+Run: sdd_worktree.py <setup|refresh|plan|transport|undo|remove|discard> <MAIN> <WORKTREE>
 
 Artifact set: everything under the process root (solo-sdd/ if it holds project.md, specs/ or changes/, else
 openspec/), the files AGENTS.md and CLAUDE.md at the root and the worktree.paths that git ignores in MAIN.
@@ -34,6 +34,8 @@ refresh    brings MAIN edits made after setup into WORKTREE (three-way merge: ba
            code or a timeout prints at most the last 20 lines of its output, then a line with the command and
            the code or «timeout», code 4. The transfer and the snapshot are already updated by then. No item or
            a conflict (code 3): the command does not run.
+plan       prints the paths transport would write, delete or refuse as a conflict, each ended by \\0; changes nothing
+           (the owner check of sdd-pr.py and sdd-dispatch.py reads it before a merge).
 transport  brings artifact edits into MAIN (three-way merge: base = snapshot);
            on conflict MAIN is not changed (code 3). The previous state lives in <WORKTREE>.undo/.
            Files ignored one by one outside the set that differ between MAIN and WORKTREE are named
@@ -958,6 +960,12 @@ def refresh(main, wt):
     return after_refresh(wt, after) if after else 0
 
 
+def show_plan(main, wt):
+    put, drop, bad = plan(main, wt)
+    sys.stdout.buffer.write("".join(f + "\0" for f in sorted({*put, *drop, *bad})).encode("utf-8"))
+    return 0
+
+
 def transport(main, wt):
     skipped = not_carried(main, wt)
     if skipped:
@@ -1126,12 +1134,13 @@ def discard(main, wt):
     return 0
 
 
-COMMANDS = {"setup": setup, "refresh": refresh, "transport": transport, "undo": undo, "remove": remove, "discard": discard}
+COMMANDS = {"setup": setup, "refresh": refresh, "plan": show_plan, "transport": transport, "undo": undo,
+            "remove": remove, "discard": discard}
 
 
 def main_cli(argv):
     if len(argv) != 4 or argv[1] not in COMMANDS:
-        print("usage: sdd_worktree.py <setup|refresh|transport|undo|remove|discard> <MAIN> <WORKTREE>", file=sys.stderr)
+        print("usage: sdd_worktree.py <setup|refresh|plan|transport|undo|remove|discard> <MAIN> <WORKTREE>", file=sys.stderr)
         return 2
     main, wt = os.path.abspath(argv[2]), os.path.abspath(argv[3])
     try:

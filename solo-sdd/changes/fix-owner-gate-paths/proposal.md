@@ -8,24 +8,28 @@ Cause: (1) `rule_touched` in `global/sdd_pr.py:1029-1033` looks only for the tex
 
 ## What Changes
 
-- `merge` compares the owner rule of the PR head's `AGENTS.md` (or its old name) with the main folder's, as `land` does.
-- `land-local` and `land` check the files `transport` would carry against the owner-only patterns before the merge.
+- `merge` compares the "Owner only:" item of the PR head's `AGENTS.md`, read at the head commit (absent when the PR renames it away), with the main folder's, as `land` does.
+- `land-local` and `land` check the files `transport` would carry or conflict on against the owner-only patterns before the merge.
+- `land` and `land-local` repeat the check right before the transfer: the merge may widen what it carries, and `land` of a merged PR skips the gate before the merge.
+- One function of `global/sdd_pr.py` holds this check for `merge`, `land` and `land-local`; a hostile PR path, an unfetchable head copy or a failed transport plan gives code 1.
 
 ## Capabilities
 
 ### New Capabilities
 
 ### Modified Capabilities
-- `pr-tool`: Owner-only paths gate
+- `pr-tool`: Owner check of the head item and carried files (added)
 - `dispatch-tool`: Owner-only paths in local land
 
 ## Impact
 
-`global/sdd_pr.py`, `global/sdd_dispatch.py`, `tests/test_sdd_pr.py`, `tests/test_sdd_dispatch.py`, `global/sdd_worktree.py`
+`global/sdd_pr.py`, `global/sdd_dispatch.py`, `global/sdd_worktree.py`, `tests/test_sdd_pr.py`, `tests/test_sdd_dispatch.py`, `tests/test_cli.py`, `tests/stands/owner-paths.py`, `skills/spec-dispatch/merge.md`, `AGENTS.md`, `LESSONS.md`
 
 ## Out of Scope
 
 - Branch name encoding and the human merge order: `fix-pr-tool-edges`.
+- What `transport` carries (links, the archive, an unreadable `AGENTS.md`): `fix-worktree-transport-edges`; this change reads its plan as it is.
+- The 3000-file limit of the PR files list: a separate change.
 
 ## Depends On
 
