@@ -550,6 +550,150 @@ class UncommittedChangeArtifacts(Base):
         self.assertNotIn("Artifacts outside git", out)
 
 
+GIT_SHIM = """#!/bin/sh
+for a in "$@"; do
+  if [ "$a" = "$FAIL_GIT" ]; then echo "fatal: broken" >&2; exit 128; fi
+done
+exec "%s" "$@"
+"""
+
+
+class UnpushedAndUnreadableGit(Base):
+    """Requirements: Unpushed change artifacts; Unreadable git state."""
+
+    def remote_project(self, config="delivery.mode: pr\n", ignored=False):
+        """A project in pr mode with a bare origin that holds its first commit; origin/HEAD is not set."""
+        p = self.project(tree="solo-sdd")
+        put(p.main, "solo-sdd/config", config)
+        if ignored:
+            put(p.main, ".gitignore", "solo-sdd/\n")
+        p.commit()
+        bare = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, bare, ignore_errors=True)
+        git(bare, "init", "-q", "--bare", "-b", "main")
+        git(p.main, "remote", "add", "origin", bare)
+        git(p.main, "push", "-q", "origin", "main")
+        return p
+
+    def failing(self, sub):
+        """The environment where `git <sub>` exits 128 and every other git call works."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        shim = pathlib.Path(d, "git")
+        shim.write_text(GIT_SHIM % shutil.which("git"))
+        shim.chmod(0o755)
+        return mock.patch.dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"], FAIL_GIT=sub)
+
+    def waits(self, p, cid, reason):
+        code, out = p.run()
+        self.assertEqual(code, 0, out)
+        self.assertIn("\n  %s — %s\n" % (cid, reason), out + "\n")
+        self.assertIn("launch: none\n", out)
+
+    def issued(self, p, cid="a"):
+        code, out = p.run()
+        self.assertEqual(code, 0, out)
+        self.assertIn("launch: %s\n" % cid, out + "\n")
+        return out
+
+    def test_committed_but_not_pushed(self):
+        p = self.remote_project()
+        p.change("a", deps="`base`")
+        self.waits(p, "a", "not pushed")
+        p.change("a")
+        self.waits(p, "a", "not pushed")
+        put(p.main, "solo-sdd/changes/a/tasks.md", "- [ ] 1\n")
+        self.waits(p, "a", "not committed")
+        p.commit()
+        git(p.main, "push", "-q", "origin", "main")
+        self.issued(p)
+
+    def test_pushed_under_another_commit(self):
+        p = self.remote_project()
+        p.change("a")
+        tree = git(p.main, "rev-parse", "HEAD^{tree}").strip()
+        squash = git(p.main, "commit-tree", tree, "-p", "origin/main", "-m", "squash").strip()
+        git(p.main, "push", "-q", "origin", squash + ":refs/heads/main")
+        self.issued(p)
+
+    def test_the_remote_is_ahead(self):
+        p = self.remote_project()
+        p.change("a")
+        put(p.main, "solo-sdd/changes/a/tasks.md", "- [ ] 1\n")
+        p.commit()
+        git(p.main, "push", "-q", "origin", "main")
+        git(p.main, "reset", "-q", "--hard", "HEAD~1")
+        self.issued(p)
+
+    def test_which_main_branch(self):
+        p = self.remote_project("delivery.mode: pr\ndelivery.base: develop\n")
+        git(p.main, "push", "-q", "origin", "main:develop")
+        p.change("a")
+        git(p.main, "push", "-q", "origin", "main")
+        self.waits(p, "a", "not pushed")
+        git(p.main, "push", "-q", "origin", "main:develop")
+        self.issued(p)
+
+        p = self.remote_project()
+        git(p.main, "checkout", "-q", "-b", "work")
+        p.change("a")
+        git(p.main, "push", "-q", "origin", "work")
+        self.issued(p)  # no origin/HEAD: the current branch
+        git(p.main, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        self.waits(p, "a", "not pushed")
+
+    def test_no_main_branch_on_the_remote(self):
+        p = self.remote_project()
+        p.change("a")
+        git(p.main, "push", "-q", "origin", "main")
+        git(p.main, "checkout", "-q", "--detach")
+        self.waits(p, "a", "not pushed")
+        git(p.main, "checkout", "-q", "-b", "never-pushed")
+        self.waits(p, "a", "not pushed")
+
+    def test_no_remote_local_mode_or_ignored(self):
+        p = self.remote_project("delivery.mode: local\n")
+        p.change("a")
+        self.issued(p)
+        p = self.remote_project()
+        p.change("a")
+        git(p.main, "remote", "remove", "origin")
+        self.issued(p)
+        p = self.remote_project(ignored=True)
+        p.change("a")
+        self.assertIn("\nArtifacts outside git: solo-sdd/", self.issued(p))
+
+    def test_dubious_ownership(self):
+        p = self.remote_project()
+        p.change("a")
+        p.change("b")
+        p.change("r")
+        # git's safe.directory refusal; a CI runner may set safe.directory=* in the global or system config
+        with mock.patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1", GIT_CONFIG_GLOBAL=os.devnull,
+                             GIT_CONFIG_NOSYSTEM="1"):
+            code, out = p.run("--running", "r")
+        self.assertEqual(code, 0, out)
+        self.assertIn("launch: none\n", out)
+        self.assertTrue(out.endswith("waiting:\n  a — git failed: git branch\n  b — git failed: git branch\n"), out)
+
+    def test_one_call_fails(self):
+        p = self.remote_project()
+        p.change("a", claim=True)
+        p.change("b")
+        for sub in ("branch", "worktree", "status", "remote", "symbolic-ref", "rev-parse", "rev-list", "diff",
+                    "check-ignore"):
+            with self.subTest(sub), self.failing(sub):
+                self.waits(p, "a", "git failed: git " + sub)
+                self.waits(p, "b", "git failed: git " + sub)
+
+    def test_skill_names_the_reasons(self):
+        text = " ".join(skill_text.skill("spec-dispatch").split())
+        for part in ("`not pushed`", "`git failed: git <subcommand>`", "push the change folder", "to update the local branch",
+                     "fix the repository", "`git -C <MAIN> fetch -q origin` before every plan",
+                     "A failed fetch before a plan goes into \"Needs from you\" with its error"):
+            self.assertIn(part, text)
+
+
 class WaitingChanges(Base):
     """Waiting changes and the limit: changes waiting for merge hold conflicts, a slot only above the limit."""
 
@@ -1009,6 +1153,33 @@ class Property(unittest.TestCase):
                 self.assertFalse(changes[a]["reqs"] & changes[b]["reqs"], (a, b))
         out = dp.render(granted, waits, limit, run, waiting=wait)
         self.assertEqual(out.splitlines()[0], "limit: %d, running: %d, waiting for merge: %d" % (limit, nrun, nwait))
+
+    @settings(max_examples=300, deadline=None)
+    @given(st.lists(st.sets(st.sampled_from(["git", "branch", "claim", "waiting", "uncommitted", "unpushed", "deps"])),
+                    min_size=1, max_size=4), st.sets(st.integers(0, 3)), st.sets(st.integers(0, 3)))
+    def test_unreadable_git_state_and_unpushed_change_artifacts_property(self, states, running, waiting):
+        """The first of the reasons in the documented order is printed, and none of them lets a change out."""
+        order = [("git", "git failed: git status"), ("branch", "not merged: branch change/"), ("claim", "CLAIM"),
+                 ("waiting", "WAITING"), ("uncommitted", "not committed"), ("unpushed", "not pushed"),
+                 ("deps", "unknown dependency: x")]
+        changes = {"c%d" % i: dict(claim="claim" in s, waiting="waiting" in s, branch="branch" in s,
+                                   uncommitted="uncommitted" in s, unpushed="unpushed" in s,
+                                   git_failed="git failed: git status" if "git" in s else "",
+                                   deps=["x"] if "deps" in s else [], reqs=set(), files=set(), shared=set())
+                   for i, s in enumerate(states)}
+        busy = {"c%d" % i for i in running | waiting}
+        granted, waits = dp.plan(changes, set(), 9, ["c%d" % i for i in running], waiting=["c%d" % i for i in waiting])
+        why = dict(waits)
+        for i, s in enumerate(states):
+            cid = "c%d" % i
+            want = next((r for key, r in order if key in s), None)
+            if cid in busy:
+                self.assertNotIn(cid, granted + list(why))
+            elif want is None:
+                self.assertIn(cid, granted)
+            else:
+                self.assertNotIn(cid, granted)
+                self.assertEqual(why[cid], want + cid if want.endswith("/") else want)
 
     def test_cycle_and_chain_terminate(self):
         granted, waits = dp.plan(chain(), set(), 4)
