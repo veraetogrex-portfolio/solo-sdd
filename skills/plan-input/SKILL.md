@@ -17,7 +17,7 @@ The result is one Markdown file that `/spec-plan` reads without this chat, and t
    3. `Not decided`: the owner gave no decision; one line each.
    4. `Not checked`: a decided item whose check failed (step 5), with the reason.
    5. A letter section (`A`, `B`, ...): a decided item that passed every check. Only these are planned.
-4. **Done or planned.** Check every item, decided or not, against the target repository. First resolve each path it names, a deployed copy already replaced by its source (step 1): a path that resolves outside the target, through `..`, an absolute path or a link, counts as missing, and no command runs on it. In every command of steps 4 and 5 a path stands after `--` in single quotes, an inner `'` written `'\''`.
+4. **Done or planned.** Check every item, decided or not, against the target repository. First resolve each path it names, a deployed copy already replaced by its source (step 1): a path that resolves outside the target, through `..`, an absolute path or a link, counts as missing, and no command runs on it. The commands of steps 4 and 5 run from the target's root; a path in them stands in single quotes, an inner `'` written `'\''`, after `--` (existence: `ls -d -- '<file>'`).
    - Done: a commit of `git -C <target> log` changes the item's named file and its subject or diff carries the item's edit (`git log --oneline -- '<file>'`, `git show <hash>`). A commit whose message only mentions the item's words does not close it. A file a commit deleted while closing the item counts as done, not as missing.
    - Planned: take the ids from `solo-sdd list --json` in the target (it prints ids and counts, no text), then read `solo-sdd/changes/<id>/proposal.md` and `tasks.md` of each; a change whose text names the item's file and edit covers it.
 5. **Checks of a decided item.** Every named file exists in the target, and every non-empty line of a quote is still there as a fixed string:
@@ -41,9 +41,9 @@ The result is one Markdown file that `/spec-plan` reads without this chat, and t
    2. Type `/spec-plan "<absolute path of the input file>"`.
    3. When the plan is committed: `/spec-dispatch` in the same session.
 
-   In the file, once, right under the launch lines and before the first letter section, write the plan line of the file form: only the letter sections are planned, the four named sections are for the owner. Every input has it, also one with nothing under those sections.
-
    Add one line: started from any other folder, `/spec-plan` and `/spec-dispatch` find no `solo-sdd/` tree and do nothing.
+
+   In the file, once, right under the launch lines and before the first letter section, write the plan line of the file form: only the letter sections are planned, the four named sections are for the owner. Every input has it, also one with nothing under those sections.
 
 ## File form
 

@@ -467,12 +467,14 @@ class SkillCommandsTest(unittest.TestCase):
             self.assertIn(words, init)
 
     def test_next_up_queue_cells(self):
-        """Requirement: Table cells escaped: step 5 escapes the queue cells, and the report's template row has the
+        """Requirement: Table cells escaped: step 5 escapes the queue cells, steps 3 and 5 keep an escaped pipe, and the report's template row has the
         header's cells."""
         text = skill_text.skill("next-up")
         step = " ".join(text.split("5. **Queue.**", 1)[1].split("6. **Stop.**", 1)[0].split())
         self.assertIn("In every cell of the queue table write a `|` as `\\|` and a line break as a space", step)
         self.assertIn("already writes as `\\|` stays", step)
+        closing = " ".join(text.split("3. **Closing.**", 1)[1].split("4. **WAITING files.**", 1)[0].split())
+        self.assertIn("a pipe the first table already writes as `\\|` stays", closing)
         cells = [len(re.split(r"(?<!\\)\|", l)) for l in text.split("Queue:\n", 1)[1].split("Left out:", 1)[0].splitlines()]
         self.assertEqual(cells, [7, 7, 7])
 
@@ -510,7 +512,7 @@ class SkillCommandsTest(unittest.TestCase):
         step4, step5 = text.split("4. **Done or planned.**", 1)[1].split("5. **Checks of a decided item.**", 1)
         step5 = step5.split("6. **Each letter section:**", 1)[0]
         for words in ("a deployed copy already replaced by its source", "resolves outside the target",
-                      "no command runs on it", "an inner `'` written `'\\''`", "`git log --oneline -- '<file>'`"):
+                      "no command runs on it", "run from the target's root", "an inner `'` written `'\\''`", "`git log --oneline -- '<file>'`"):
             self.assertIn(words, step4)
         for words in ("Check the lines one by one", "`mktemp` file outside the target", "a quoted heredoc",
                       "remove the line file whatever the result", "One absent line fails the quote",
