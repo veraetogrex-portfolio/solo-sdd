@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """solo-sdd: entry point, wheel, install and the rules block, on a temporary home folder."""
-import atexit, contextlib, hashlib, io, json, os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, zipfile
+import atexit, contextlib, hashlib, io, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time, unittest, zipfile
 import marks
 from unittest import mock
 
@@ -15,12 +15,12 @@ NET = ("Could not find a version", "No matching distribution", "Temporary failur
 DATA_DIRS = ("solo_sdd", "global", "skills", "templates", "integrations")
 
 
-def run(args, home, cwd=REPO, path=None, extra=None):
+def run(args, home, cwd=REPO, path=None, extra=None, input=None):
     env = dict(os.environ, HOME=home)
     if path is not None:
         env["PATH"] = path
     env.update(extra or {})
-    p = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True)
+    p = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, input=input)
     return p.returncode, p.stdout, p.stderr
 
 
@@ -195,6 +195,20 @@ class Install(unittest.TestCase):
             self.assertEqual(out.splitlines()[-1], "uv tool upgrade solo-sdd")
         code, out = inproc(self.home, "update", prefix="/x/uv/tools/solo-sdd")
         self.assertNotIn("openspec", out.lower())
+
+    def test_update_prints_upgrade_hint_after_a_failure(self):
+        # Requirement: Status and update
+        error = layout.BadTargets("targets.json: x names the skill y, which is not in skills")
+        with mock.patch.object(layout, "load_targets", side_effect=error):
+            code, out = inproc(self.home, "update", prefix="/x/uv/tools/solo-sdd")
+        self.assertEqual((code, out.splitlines()), (1, ["fail %s" % error, "uv tool upgrade solo-sdd"]))
+        state = os.path.join(self.home, ".local/share/solo-sdd/state.json")
+        os.makedirs(os.path.dirname(state), exist_ok=True)
+        with open(state, "w") as f:
+            f.write("{broken")
+        code, out = inproc(self.home, "update", prefix="/x/uv/tools/solo-sdd")
+        self.assertEqual((code, len(out.splitlines()), out.splitlines()[-1]), (1, 2, "uv tool upgrade solo-sdd"), out)
+        self.assertTrue(out.startswith("fail state: "), out)
 
     def test_repeat_changes_nothing(self):
         self.assertEqual(self.install()[0], 0)
@@ -779,13 +793,29 @@ class Hooks(unittest.TestCase):
         groups = self.pg_groups()
         self.assertEqual(len(groups), 1)
         self.assertEqual(groups[0]["matcher"], "Bash|Monitor")
-        self.assertEqual(groups[0]["hooks"][0]["command"], 'exec /usr/bin/python3 "$HOME/.claude/hooks/process-guard.py"')
+        self.assertEqual(groups[0]["hooks"][0]["command"], 'f="$HOME/.claude/hooks/process-guard.py"; [ -f "$f" ] || exit 0; exec /usr/bin/python3 "$f"')
         self.assertEqual(json.loads(self.get())["permissions"]["deny"], self.PG_DENY)
         self.assertIn("ok process guard: connected", inproc(self.home, "doctor")[1].splitlines())
         self.assertEqual(inproc(self.home, "uninstall")[0], 0)
         self.assertFalse(os.path.exists(self.settings))
         self.put("{}")
         self.assertIn("warn process guard: not connected", inproc(self.home, "doctor")[1].splitlines())
+
+    def test_process_guard_connected_a_missing_script(self):
+        with open(os.path.join(REPO, "docs/hooks.md"), encoding="utf-8") as f:
+            command = re.search(r"The hook command: `([^`]+)`", f.read()).group(1)
+        self.assertEqual(command, hooks.GUARD["hooks"][0]["command"])
+        mine = {"matcher": "Bash|Monitor", "hooks": [{"type": "command", "command": command, "timeout": 5, "onFailure": "block"}]}
+        self.put(json.dumps({"hooks": {"PreToolUse": [mine]}}))
+        self.assertEqual(inproc(self.home, "install", "--hooks")[0], 0)
+
+        def call(text):
+            return run(["/bin/sh", "-c", command], self.home, input=json.dumps(
+                {"session_id": "t", "cwd": self.home, "tool_name": "Bash", "tool_input": {"command": text}}))
+        self.assertEqual(call("pkill node")[0], 2, "the script is there: the entry still refuses")
+        self.assertEqual(inproc(self.home, "uninstall")[0], 0)
+        self.assertEqual(self.pg_groups(), [mine])
+        self.assertEqual(call("ls"), (0, "", ""))
 
     def test_process_guard_connected_connected_by_hand(self):
         mine = {"matcher": "Bash|Monitor", "hooks": [{"type": "command", "command": 'exec /usr/bin/python3 "$HOME/.claude/hooks/process-guard.py"', "timeout": 5}]}
@@ -1694,6 +1724,31 @@ class Doctor(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("fail hooks:", out)
 
+    @marks.slow
+    def test_hooks_row_counts_only_hook_entries(self):
+        # Requirement: Doctor setup checks
+        self.installed()
+        self.assertEqual(self.go("install", "--hooks")[0], 0)
+        path = os.path.join(self.home, ".claude/settings.json")
+        with open(path) as f:
+            full = f.read()
+
+        def doctor(edit):
+            s = json.loads(full)
+            edit(s)
+            with open(path, "w") as f:
+                json.dump(s, f)
+            return self.go("doctor")[1].splitlines()
+        for name, edit in (("depth", lambda s: s["env"].pop(D)), ("status line", lambda s: s.pop("statusLine")),
+                           ("deny rule", lambda s: s["permissions"]["deny"].pop(0)), ("merge rule", lambda s: s["autoMode"]["allow"].pop())):
+            with self.subTest(name):
+                lines = doctor(edit)
+                self.assertIn("ok hooks: in place", lines)
+                self.assertEqual(any(l.startswith("warn depth: not set") for l in lines), name == "depth", lines)
+        lines = doctor(lambda s: s["hooks"].update(PreToolUse=[g for g in s["hooks"]["PreToolUse"] if "process-guard.py" not in json.dumps(g)]))
+        self.assertTrue(any(l.startswith("fail hooks: ") for l in lines), lines)
+        self.assertIn("warn process guard: not connected", lines)
+
     def test_hooks_not_connected_and_copy_missing(self):
         self.installed()
         self.assertIn("ok hooks: not connected", self.go("doctor")[1])
@@ -1772,6 +1827,16 @@ class Doctor(unittest.TestCase):
         self.assertIn("ok hook errors: none", self.go("doctor")[1].splitlines())
         self.elog([self.ago(30) + " guard old", "no time here"])
         self.assertIn("ok hook errors: none", self.go("doctor")[1].splitlines())
+
+    def test_doctor_hook_errors_an_unreadable_log(self):
+        self.installed()
+        os.makedirs(os.path.join(self.home, ".claude/hook-state/errors.log"))
+        self.assertRegex(self.go("doctor")[1], r"(?m)^warn hook errors: unreadable")
+        code, out, err = run([sys.executable, os.path.join(REPO, "global/work_hooks.py"), "context"], self.home,
+                             input=json.dumps({"session_id": "t", "cwd": REPO}))
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("additionalContext", out, "the context itself is there")
+        self.assertNotIn("hook errors:", out)
 
 
     @marks.slow
@@ -2000,10 +2065,28 @@ class RulesSize(unittest.TestCase):
         self.assertEqual(doctor._toml_keys(text), {"project_doc_max_bytes": 65536, "project_doc_fallback_filenames": ["A.md", "B.md"]})
         self.assertEqual(doctor._toml_keys('project_doc_fallback_filenames = ["A.md", # "B.md"\n "a]b.md"]\n'),
                          {"project_doc_fallback_filenames": ["A.md", "a]b.md"]})
-        for bad in ("project_doc_max_bytes = 'x'\n", "project_doc_fallback_filenames = 1\n",
-                    "x = [\n[1]\n]\nproject_doc_max_bytes = 65536\n", "[x]\nproject_doc_max_bytes = 1\n"):
-            with self.assertRaises(ValueError):
+        self.assertEqual(doctor._toml_keys("[x]\nproject_doc_max_bytes = 1\n"), {})
+        key = "project_doc_max_bytes = 65536\n"
+        for good in ("x = [\n[1]\n]\n", 'x = """\n[x]\nproject_doc_max_bytes = 1\n"" \\""" """"\n', "x = '''\n[x]\n'''\n", "# [\n\n",
+                     "a.\"b c\" = {k = 1, 'l' = [1, 2]} # ]\n", "d = 1979-05-27 07:32:00Z\nt = 07:32:00\nf = -1.5e+3\ni = +inf\nb = true\n",
+                     'p = "C:\\\\"\r\n', "x = [ # ]\n  'a#]', # b\n]\n",
+                     "x = [bar baz]\n"):  # the last is a TOML error the reader does not notice
+            with self.subTest(good):
+                self.assertEqual(doctor._toml_keys(good + key + "[[t]] # c\nproject_doc_max_bytes = 1\n['a'.b]\nx = 2\n[t]\n"), {"project_doc_max_bytes": 65536})
+        for bad in ("project_doc_max_bytes = 'x'\n", "project_doc_fallback_filenames = 1\n", "project_doc_fallback_filenames = [1]\n",
+                    key + "foo = [broken\n", key + "foo = [broken\n[t]\nx = 1\n", key + "foo = [1}\n", key + "foo = 1]\n",
+                    key + "foo = bar\n", key + "foo =\n", key + "foo\n", key + "[t\nx = 1\n", key + "[]\n", key + 'foo = "a\n', key + 'foo = """a\n',
+                    key + "foo = 1 2\n", key + "foo = [1] 2\n", key + "= 1\n", key + key, key + "[t]\nx = 1\nx = 2\n", key + "foo = {\na = 1}\n"):
+            with self.subTest(bad), self.assertRaises(ValueError):
                 doctor._toml_keys(bad)
+
+    def test_toml_reader_is_linear(self):
+        from solo_sdd import doctor
+        for text in ("x = " + "[" * 200000, "x = " + '"' * 200001, "x = " + "1" * 200000 + "!", "a" + " " * 200000 + "b", "a." * 100000, "[" + "a." * 100000):
+            start = time.process_time()
+            with self.assertRaises(ValueError):
+                doctor._toml_keys(text)
+            self.assertLess(time.process_time() - start, 5, text[:10])
 
     def test_bad_values_unreadable(self):
         from solo_sdd import doctor
@@ -2016,6 +2099,15 @@ class RulesSize(unittest.TestCase):
         self.put("repo/AGENTS.md", 50)
         with mock.patch.dict(sys.modules, {"tomllib": None}):
             self.assertIn("config.toml unreadable", self.line())
+            self.put("repo/AGENTS.md", 33000)
+            self.put("codex/config.toml", 0, "project_doc_max_bytes = 65536\nfoo = [broken\n")
+            line = self.line()
+            self.assertTrue(line.startswith("fail rules-size: 33000 of 32768 bytes"), line)
+            self.assertIn("config.toml unreadable", line)
+            self.put("codex/config.toml", 0, "foo = [\n  [1],\n]\nproject_doc_max_bytes = 65536\n[t]\nproject_doc_max_bytes = 1\n")
+            line = self.line()
+            self.assertTrue(line.startswith("ok rules-size: 33000 of 65536 bytes"), line)
+            self.assertNotIn("unreadable", line)
 
     @settings(max_examples=300, deadline=None)
     @given(st.lists(st.integers(1, 40000), max_size=6), st.integers(1, 70000), st.one_of(st.none(), st.integers(1, 90000)))
