@@ -10,8 +10,8 @@ The answer is exactly the five lines below, in the user's language, without an i
 Before answering check the facts, not memory: the list of background processes and tasks, `git status`, `tasks.md` of the current change.
 
 "Done" counts light commits apart from changes, and names the archived changes by id: `light: <n> commits`, the subjects that start with the text of `solo-sdd config get commit.light-prefix` (default `light:`; no `solo-sdd/` tree or no command: `light:`), matched as plain text, one line each from
-`LP="$(solo-sdd config get commit.light-prefix 2>/dev/null)" || LP=light:; git log --format='%s%x09%h' --since=<the session's first message time> | LP="$LP" awk 'index($0, ENVIRON["LP"]) == 1'`;
-the older form for the default prefix: `git log --oneline --grep='^light:' --since=<the session's first message time>`.
+`LP="$(solo-sdd config get commit.light-prefix 2>/dev/null)"; case "$?:$LP" in 0:*) ;; 127:*|"1:no solo-sdd/ tree") LP=light:;; *) echo "commit.light-prefix not read: $LP" >&2; false;; esac && git log --format='%s%x09%h' --since=<the session's first message time> | LP="$LP" awk 'index($0, ENVIRON["LP"]) == 1'`;
+the older form, only for a prefix read as `light:`: `git log --oneline --grep='^light:' --since=<the session's first message time>`. When the command fails, "Done" holds its error in place of the count.
 
 ```
 Done: <what is finished and checked>

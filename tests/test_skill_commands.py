@@ -378,6 +378,43 @@ class SkillCommandsTest(unittest.TestCase):
         for words in ("zsh and into bash", "no command is kept in a variable", "no `!` inside double quotes"):
             self.assertIn(words, rules)
 
+    def test_global_rules_words(self):
+        """Requirements: Direction predicate, Analysis opens with actions and their effect, Goal lines before the
+        actions, Analysis data delivered as a file, Interface project, UI live scenario by element: the words of
+        sections 1, 6 and 12 of the global rules, the interface rows of ALGORITHM.md and the ui settings reads."""
+        flat = lambda t: " ".join(t.split())
+        read = lambda rel: (REPO / rel).read_text(encoding="utf-8")
+        text = read("global/AGENTS.md")
+        section = lambda n: flat(text.split("## %d. " % n, 1)[1].split("\n## ", 1)[0])
+        algo = flat(read("ALGORITHM.md"))
+        dial = "no `Dial` line of `DESIGN.md` has three numbers from 1 to 3"
+        for name, where in (("global rules 12", section(12)), ("ALGORITHM.md interface row", algo)):
+            with self.subTest(name):
+                self.assertIn(dial, where)
+                self.assertNotIn("without a `DESIGN.md` with `Dial`", where)
+                self.assertNotIn("No `DESIGN.md` with a `Dial` line", where)
+        self.assertIn('no `Dial` line with three numbers means dials 1/1/1 and "draft without direction"', algo)
+        first = section(1)
+        for words in ("opens, within its first 5 non-empty lines, with one to three actions",
+                      "or a line `No action follows:` with a reason taken from the data", "never the kind of request",
+                      "For an analysis, its actions take the place of those plain lines.",
+                      "An answer whose actions window holds `No action follows:` needs no file, and neither does one "
+                      "that names a failed read."):
+            with self.subTest(words):
+                self.assertIn(words, first)
+        self.assertNotIn("(for an analysis", first)
+        self.assertIn("A request of steps without a goal names one or more actions and no reason or purpose for them",
+                      section(6))
+        bullets = [b for b in text.split("\n## 1. ", 1)[1].split("\n## ", 1)[0].split("\n- ")
+                   if "\n  The result of a request to analyse" in b]
+        self.assertEqual(len(bullets), 1)
+        self.assertTrue(bullets[0].startswith("For a data pull or lookup that is a request of steps without a goal, "
+                                              "the answer opens with the `Goal:` and `Check:` lines"))
+        self.assertIn("solo-sdd config get ui.extensions", read("skills/project-init/SKILL.md"))
+        creation = read("skills/spec-plan/creation.md")
+        for words in ("solo-sdd config get ui.widths", "the narrowest width"):
+            self.assertIn(words, creation)
+
     def test_secret_error_text(self):
         """Requirements: Secrets out of error texts, Trust boundary check in spec-analyze: what the stand
         `tests/stands/secret-error-text.py` does not walk, inside section 8 of the global rules and pass 4a."""
@@ -573,8 +610,39 @@ class SkillCommandsTest(unittest.TestCase):
             self.assertIn(key, text, rel)
             self.assertIsNone(re.search(r"1280 and 390|at 390\b|\.scss \.sass|UI_EXT", text), rel)
             if rel != "skills/spec-plan/SKILL.md":
-                self.assertIn("no `solo-sdd/` tree, no command or a failed call", text, rel)
+                self.assertIn("no `solo-sdd/` tree or no command", text, rel)
             self.assertIn("`%s`" % settings.REGISTRY[key.strip("`").split()[-1]][2], text, rel)
+
+    def test_default_only_without_command_or_tree(self):
+        """Requirements: Default only without the command or the tree; Project rules in config, scenario The mode of a
+        plan; Light count after a failed call: no text sends a failed call to a default, each place names the outcome."""
+        read = lambda rel: " ".join(skill_text.read(REPO / rel).split())
+        for path in sorted(REPO.glob("skills/*/*.md")) + [REPO / "ALGORITHM.md", REPO / "global/AGENTS.md"]:
+            text = " ".join(path.read_text(encoding="utf-8").split())
+            self.assertIsNone(re.search(r"no command or a failed call|\|\| LP=", text), path)
+        stop = "After any other failed call this step stops and the report quotes the command's error."
+        for rel, start, end in (
+                ("skills/ui-check/SKILL.md", "3. **Screenshots.**", "4. **Check"),
+                ("skills/spec-plan/creation.md", "- The Live Scenario is a list", "- The user's business facts"),
+                ("skills/spec-plan/SKILL.md", "1. **Context.**", "1a. **Light path.**"),
+                ("skills/project-init/SKILL.md", "5a. **`DESIGN.md`.**", "Create it by the template")):
+            self.assertIn(stop, read(rel).split(start, 1)[1].split(end, 1)[0], rel)
+        self.assertIn("after any other failed call the check stops and the report quotes the command's error",
+                      read("ALGORITHM.md"))
+        self.assertIn("After any other failed call of `config get` this step stops, the `Tests` row stays unwritten and "
+                      "the report quotes the command's error.", read("skills/project-init/SKILL.md"))
+        self.assertIn("the mode from `solo-sdd config get project.stage` (empty, no `solo-sdd/` tree or no command: "
+                      "section 11 of the global rules)", read("skills/spec-plan/SKILL.md"))
+        for rel, outcome in (("spec-plan", "When the count command fails, planning stops: the report quotes its error "
+                                           "and no change is created."),
+                             ("report", "When the command fails, the row holds its error in place of the count."),
+                             ("work-status", 'When the command fails, "Done" holds its error in place of the count.')):
+            text = read("skills/%s/SKILL.md" % rel)
+            self.assertIn(outcome, text, rel)
+            self.assertIn("the older form, only for a prefix read as `light:`", text, rel)
+        lesson = read("LESSONS.md").split("### setting-sources", 1)[1].split(" ### ", 1)[0]
+        self.assertNotIn("or the call fails", lesson)
+        self.assertIn("default only when the command or the project tree is missing", lesson)
 
     def test_light_path_texts(self):
         """Requirements: Light path bounds, record and count: one rule in the rules and the algorithm, the readers."""
@@ -603,7 +671,9 @@ class SkillCommandsTest(unittest.TestCase):
     @marks.slow
     def test_a_light_prefix_with_pattern_characters(self):
         """Requirement: Branch and commit prefixes, scenario A light prefix with pattern characters: the count command
-        of work-status, report and spec-plan, run on a project with `commit.light-prefix: [quick]`, finds one commit."""
+        of work-status, report and spec-plan, run on a project with `commit.light-prefix: [quick]`, finds one commit.
+        Requirement: Light count after a failed call: `light:` without the tree or the command, an error on a broken
+        settings file."""
         with tempfile.TemporaryDirectory() as root:
             root = pathlib.Path(root)
             (root / "bin").mkdir()
@@ -623,15 +693,21 @@ class SkillCommandsTest(unittest.TestCase):
                 m = re.search(r"`(LP=[^`]*git log --format='%s%x09%h'[^`]*)`", skill_text.read(REPO / rel))
                 self.assertTrue(m, rel)
                 cmd = re.sub(r"--since=<[^>]+>", "--since=2000-01-01", m.group(1))
-                count = lambda cwd, env: [ln.split("\t")[0] for ln in subprocess.run(
-                    ["bash", "-c", cmd], cwd=cwd, env=env, capture_output=True, text=True,
-                    stdin=subprocess.DEVNULL).stdout.splitlines()]
+                run = lambda cwd, env: subprocess.run(["bash", "-c", cmd], cwd=cwd, env=env, capture_output=True,
+                                                      text=True, stdin=subprocess.DEVNULL)
+                count = lambda cwd, env: [ln.split("\t")[0] for ln in run(cwd, env).stdout.splitlines()]
                 self.assertEqual(count(root, env), ["[quick] fix typo"], rel)
                 # Defaults keep the names: no tree, then no command, count by `light:`
                 (root / "solo-sdd").rename(root / "away")
                 self.assertEqual(count(root, env), ["light: old"], rel + " without a tree")
                 (root / "away").rename(root / "solo-sdd")
                 self.assertEqual(count(root, dict(env, PATH="/usr/bin:/bin")), ["light: old"], rel + " without a command")
+                (root / "solo-sdd" / "config").write_text("not a setting\n")
+                broken = run(root, env)
+                (root / "solo-sdd" / "config").write_text("commit.light-prefix: [quick]\n")
+                self.assertEqual(broken.stdout, "", rel)
+                self.assertNotEqual(broken.returncode, 0, rel)
+                self.assertIn("commit.light-prefix not read: solo-sdd/config:1:", broken.stderr, rel)
 
     def test_code_bug_path(self):
         """Requirement: Code bug path: the steps in order, no profile first, the description and the rules entry."""
@@ -708,7 +784,9 @@ class SkillCommandsTest(unittest.TestCase):
         self.assertIn("go into `solo-sdd/config` through `solo-sdd config set <key> <value>`, never into a new "
                       '"Working copy" section', init)
         self.assertIn("an existing section stays as written", init)
-        self.assertIn("no `solo-sdd/` tree, no command or a failed call: the first number of that item, else 2", limit)
+        self.assertIn("no `solo-sdd/` tree or no command: the first number of that item, else 2", limit)
+        self.assertIn("A value that could not be written (no `solo-sdd/` tree or no command, or a failed `config set`) "
+                      "goes only into the report, with its key and the command's error.", init)
         for key in ("worktree.paths", "worktree.prepare", "worktree.after-refresh", "dispatch.limit", "dispatch.shared",
                     "dispatch.loopback"):
             self.assertIn("`%s" % key, init)

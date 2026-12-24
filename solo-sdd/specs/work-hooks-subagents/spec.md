@@ -123,10 +123,10 @@ The `stop` hook SHALL NOT return the agent for an open unmerged PR when the proj
 - **THEN** the stop hook lets the session end
 
 ### Requirement: Review before archive
-`guard` SHALL refuse a Bash command that runs `solo-sdd archive <id>` when the actor's transcript (the session's, or for a subagent call its own `subagents/agent-<id>.jsonl`) has an edit (`Write`, `Edit`, `MultiEdit`, `NotebookEdit` or a Bash edit) of a file of the working copy outside `solo-sdd/` and `docs/`, and no `Agent` call whose description starts with `Review:` comes after the first such edit; the reason SHALL name that file. Otherwise the command SHALL pass.
+`guard` SHALL refuse a Bash command that runs `solo-sdd archive <id>` when the actor's transcript (the session's, or for a subagent call its own `subagents/agent-<id>.jsonl`) has an edit (a file tool or a Bash edit) of a file of the working copy outside `solo-sdd/` and `docs/`, and after the first such edit no `Agent` call whose description starts with `Review:` has a tool result (paired by `tool_use_id`) that is not an error; the reason SHALL name that file. Otherwise the command SHALL pass.
 
 #### Scenario: No review
-- **WHEN** the session edited `src/app.py` and ran no `Review:` agent, then runs `solo-sdd archive add-words --yes`
+- **WHEN** the session edited `src/app.py` (with `Write`, `Edit`, `MultiEdit` or `NotebookEdit`) and ran no `Review:` agent, then runs `solo-sdd archive add-words --yes`
 - **THEN** the command is refused, the reason names `src/app.py`
 
 #### Scenario: A review only before the code
@@ -156,6 +156,18 @@ The `stop` hook SHALL NOT return the agent for an open unmerged PR when the proj
 #### Scenario: Another outside-check role after the code
 - **WHEN** after the first edit of `src/app.py` the session ran only `Analyze:`, `Attack:`, `Judge:` or `Check:` agents, then runs `solo-sdd archive add-words --yes`
 - **THEN** the archive is refused, the reason names `src/app.py`: only a `Review:` agent counts as the code review
+
+#### Scenario: A refused review launch
+- **WHEN** after an edit of `src/app.py` the transcript has an `Agent` call `Review: x` whose tool result is an error (the model guard refused it)
+- **THEN** `solo-sdd archive x --yes` is refused, naming `src/app.py`
+
+#### Scenario: A review with no result
+- **WHEN** after an edit of `src/app.py` the transcript has an `Agent` call `Review: x` and no tool result with its `tool_use_id` (a foreground review still running, or one launched in the same message as the archive)
+- **THEN** `solo-sdd archive x --yes` is refused, naming `src/app.py`
+
+#### Scenario: A review launched before the edit
+- **WHEN** a `Review:` call comes before the first edit of `src/app.py` and its non-error tool result after that edit
+- **THEN** the archive is refused: the call itself must come after the first edit
 
 ### Requirement: Direct merge refused in a process tree
 `guard` SHALL refuse a Bash command that runs `gh pr merge` or a `gh api` call to `pulls/<n>/merge` when the git working copy of the hook's `cwd` has a `solo-sdd/` tree, naming `sdd-pr.py merge`, whose gates a direct merge skips; outside such a tree it passes. A quoted argument, a heredoc body read by a text program and a search pattern are not commands. The check guards against an agent's accidental direct merge by the plain forms; it is not a security boundary.

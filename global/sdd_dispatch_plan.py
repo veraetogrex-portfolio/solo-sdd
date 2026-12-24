@@ -9,7 +9,10 @@ An id in both lists is running; an id that is not an open change is dropped.
 
 Ready: no CLAIM or WAITING, no branch <delivery.branch-prefix><id> (default change/<id>), every Depends On archived, the change folder committed
 (otherwise the reason «not committed»: a worktree made from a commit would not see it).
-Reasons in order: branch («not merged»), CLAIM, WAITING, «not committed», dependencies.
+In pr mode (delivery.mode) with a remote origin, «not pushed»: the folder has local commits origin/<main> lacks and another
+text than there (a worktree starts from origin/<main>); <main> is delivery.base, else origin/HEAD, else the current branch.
+A git call that failed: «git failed: git <subcommand>», the first of branch, worktree, status, the push check, check-ignore.
+Reasons in order: «git failed», branch («not merged»), CLAIM, WAITING, «not committed», «not pushed», dependencies.
 Dependencies: a name that is neither an open change nor archived is «unknown dependency: <name>»
 («(a spec, not a change)» if <root>/specs/<name> exists), then after «; » «depends on <open ones>».
 The value none, -, — (any case, with .,:; after it) first in the Depends On item means no dependencies.
@@ -617,38 +620,72 @@ def loopback_needed(main):
     return read_settings(main)["dispatch.loopback"][0] == "on"
 
 
+class GitFailed(Exception):
+    """A git call the plan relies on failed; the text is the waiting reason."""
+
+
+def run_git(main, *args, no=()):
+    """The finished git call; an exit code other than 0 and the codes of `no` (a plain «no») raises GitFailed."""
+    r = subprocess.run(["git", "-C", main] + list(args), capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if r.returncode != 0 and r.returncode not in no:
+        raise GitFailed("git failed: git " + args[0])
+    return r
+
+
 def has_branch(main, cid, prefix="change/"):
-    r = subprocess.run(["git", "-C", main, "branch", "--list", prefix + cid],
-                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
-    return bool(r.stdout.strip())
+    return bool(run_git(main, "branch", "--list", prefix + cid).stdout.strip())
 
 
 def uncommitted(main, cid):
     """The change folder has untracked or uncommitted files (status does not show ignored ones)."""
-    r = subprocess.run(["git", "-C", main, "status", "--porcelain", "--untracked-files=all", "--",
-                        process_root(main) + "/changes/" + cid],
-                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
-    return bool(r.stdout.strip())
+    return bool(run_git(main, "status", "--porcelain", "--untracked-files=all", "--",
+                        process_root(main) + "/changes/" + cid).stdout.strip())
+
+
+def unpushed(main, cid, base=""):
+    """The change folder has local commits that origin/<main> lacks and another text than there; <main> is base
+    (delivery.base), else the branch of origin/HEAD, else the current one. Without origin, False."""
+    if "origin" not in run_git(main, "remote").stdout.split():
+        return False
+    if not base:
+        head = run_git(main, "symbolic-ref", "-q", "refs/remotes/origin/HEAD", no=(1,)).stdout.strip()
+        base = head[len("refs/remotes/origin/"):]
+    if not base:
+        base = run_git(main, "symbolic-ref", "-q", "HEAD", no=(1,)).stdout.strip()[len("refs/heads/"):]
+    ref = "refs/remotes/origin/" + base
+    if not base or run_git(main, "rev-parse", "--verify", "-q", ref, no=(1,)).returncode:
+        return True
+    path = process_root(main) + "/changes/" + cid
+    # a squash merge leaves the local commits with the same text; a remote that is ahead, another text without commits
+    return bool(run_git(main, "rev-list", "-1", ref + "..HEAD", "--", path).stdout.strip()
+                and run_git(main, "diff", "--quiet", ref, "HEAD", "--", path, no=(1,)).returncode)
 
 
 def ignored_artifacts(main):
-    """Git-ignored ones from the process root, AGENTS.md, CLAUDE.md; outside a repository or without matches, empty."""
-    r = subprocess.run(["git", "-C", main, "check-ignore", "--", process_root(main) + "/", "AGENTS.md", "CLAUDE.md"],
-                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
-    return r.stdout.split() if r.returncode == 0 else []
+    """Git-ignored ones from the process root, AGENTS.md, CLAUDE.md; without matches, empty."""
+    return run_git(main, "check-ignore", "--", process_root(main) + "/", "AGENTS.md", "CLAUDE.md", no=(1,)).stdout.split()
 
 
 def worktree_of(main, cid, prefix="change/"):
     """Path of the worktree of branch <prefix><id>, or an empty string."""
-    r = subprocess.run(["git", "-C", main, "worktree", "list", "--porcelain"],
-                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
     path = ""
-    for ln in r.stdout.splitlines():
+    for ln in run_git(main, "worktree", "list", "--porcelain").stdout.splitlines():
         if ln.startswith("worktree "):
             path = ln[len("worktree "):]
         elif ln == "branch refs/heads/" + prefix + cid:
             return path
     return ""
+
+
+def git_state(main, cid, values):
+    """What git says about a change; after a failed call only its reason, as git_failed."""
+    prefix = values["delivery.branch-prefix"][0]
+    try:
+        return {"branch": has_branch(main, cid, prefix), "worktree": worktree_of(main, cid, prefix),
+                "uncommitted": uncommitted(main, cid),
+                "unpushed": values["delivery.mode"][0] == "pr" and unpushed(main, cid, values["delivery.base"][0])}
+    except GitFailed as e:
+        return {"branch": False, "git_failed": str(e)}
 
 
 def abandoned(claim):
@@ -674,12 +711,11 @@ def abandoned(claim):
 
 
 def read_project(main, shared=()):
-    """Disk -> (changes, archived, limit); changes: id -> {claim, waiting, branch, deps, reqs, files, shared}."""
+    """Disk -> (changes, archived, limit); changes: id -> {claim, waiting, deps, reqs, files, shared} and git_state."""
     base = os.path.join(main, process_root(main), "changes")
     if not os.path.isdir(base):
         raise OSError("no folder " + base)
     values = read_settings(main)
-    prefix = values["delivery.branch-prefix"][0]
     common, limit = agents_section(main, values), int(values["dispatch.limit"][0])
     common |= set(shared)
     archived = set()
@@ -712,11 +748,9 @@ def read_project(main, shared=()):
             "claim": os.path.exists(os.path.join(d, "CLAIM")),
             "abandoned": abandoned(os.path.join(d, "CLAIM")),
             "waiting": os.path.exists(os.path.join(d, "WAITING")),
-            "branch": has_branch(main, cid, prefix),
-            "worktree": worktree_of(main, cid, prefix),
-            "uncommitted": uncommitted(main, cid),
             "deps": parse_deps(sections(src, "Depends On")),
             "reqs": reqs, "files": files, "shared": shared,
+            **git_state(main, cid, values),
         }
     return changes, archived, limit
 
@@ -764,7 +798,9 @@ def plan(changes, archived, limit, running=(), specs=(), waiting=(), prefix="cha
     for cid in cands:
         c = changes[cid]
         miss = [d for d in c["deps"] if d not in archived]
-        if c["branch"]:
+        if c.get("git_failed"):
+            waits.append((cid, c["git_failed"]))
+        elif c["branch"]:
             wt = c.get("worktree")
             waits.append((cid, "not merged: branch " + prefix + cid + (", worktree " + wt if wt else "")))
         elif c["claim"]:
@@ -773,6 +809,8 @@ def plan(changes, archived, limit, running=(), specs=(), waiting=(), prefix="cha
             waits.append((cid, "WAITING"))
         elif c.get("uncommitted"):
             waits.append((cid, "not committed"))
+        elif c.get("unpushed"):
+            waits.append((cid, "not pushed"))
         elif miss:
             unknown = [d + (" (a spec, not a change)" if d in specs else "") for d in miss if d not in changes]
             opened = [d for d in miss if d in changes]
@@ -866,11 +904,17 @@ def main(argv):
     except (OSError, ValueError) as e:
         print("read error: %s" % e, file=sys.stderr)
         return 1
+    outside = []
+    try:
+        outside = ignored_artifacts(os.path.abspath(args[0]))
+    except GitFailed as e:
+        for c in changes.values():
+            c.setdefault("git_failed", str(e))
     granted, waits = plan(apply_ignores(changes, ignores), archived, limit, running,
                           spec_names(os.path.abspath(args[0])), waiting, deliver["delivery.branch-prefix"][0])
     run, wait = busy(changes, running, waiting)
     print(render(granted, waits, limit, run, together(changes, granted, run, wait),
-                 ignored_artifacts(os.path.abspath(args[0])), wait, loopback(deliver["dispatch.loopback"][0] == "on"), deliver))
+                 outside, wait, loopback(deliver["dispatch.loopback"][0] == "on"), deliver))
     if process_root(os.path.abspath(args[0])) == "openspec":
         print(IMPORT_HINT)
     return 0

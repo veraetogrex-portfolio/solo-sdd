@@ -1,6 +1,6 @@
 """The ablation runner `tests/stands/skill-ablation.py` (Requirements: Ablation runner, Ablation grade, Grade outcomes,
-Runner input refused, Full skill out of reach in the cut variants, Task sets) on fixture skills and task sets, on
-transcripts in the form Claude Code writes them, and on the committed task sets."""
+Runner input refused, Full skill out of reach in the cut variants, Tool results that hold the skill, Task sets) on
+fixture skills and task sets, on transcripts in the form Claude Code writes them, and on the committed task sets."""
 import importlib.util
 import json
 import os
@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import unittest
 
@@ -65,12 +66,13 @@ def call(name, inp):
 
 def transcript(path, answer="RIGHT", calls=(("Read", {"file_path": "data.txt"}),), handback=True, model="claude-opus-5-5"):
     """A transcript in the form Claude Code writes a subagent's: a user line, an attachment, assistant lines with
-    usage repeated per content block, tool results, and the answer as a SubagentHandback call or a last text."""
+    usage repeated per content block, tool results (a call's third item, else "ok"), and the answer as a
+    SubagentHandback call or a last text."""
     usage = {"input_tokens": 2, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 30}
     lines = [{"type": "user", "message": {"role": "user", "content": "prompt"}}, {"type": "attachment", "attachment": {}}]
-    for name, inp in calls:
+    for name, inp, *result in calls:
         lines.append({"type": "assistant", "message": {"model": model, "content": [call(name, inp)], "usage": usage}})
-        lines.append({"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]}})
+        lines.append({"type": "user", "message": {"content": [{"type": "tool_result", "content": result[0] if result else "ok"}]}})
     last = dict(usage, output_tokens=500)
     if answer is not None:
         block = call("SubagentHandback", {"message": answer}) if handback else {"type": "text", "text": answer}
@@ -223,6 +225,49 @@ class Grade(unittest.TestCase):
         self.assertEqual(got[("t2", "full")][0], "pass", "another skill is no leak")
         self.assertIn("compare: full 0 of 0, cut 0 of 0, none 0 of 0", lines)
         self.assertFalse(sa.leaked("widget", [("Read", {"file_path": "skills/widget-old/SKILL.md"})], self.run))
+
+    def test_tool_result_leaks(self):
+        """Requirement: Tool results that hold the skill."""
+        home = os.path.expanduser("~/.claude/skills")
+        front = "---\nname: widget\ndescription: Use when a widget misbehaves.\n---\n# widget\n"
+        reads = {
+            "t1-cut": ("Bash", {"command": "cat ~/.claude/skills/widg*/SKILL.md"}, front),
+            "t1-none": ("Bash", {"command": "cd ~/.claude/skills && cat widget/SKILL.md"}, front),
+            "t2-cut": ("Grep", {"pattern": "name", "path": "~/.claude/skills", "glob": "widget/*"},
+                       "Found 1 file\n%s/widget/SKILL.md" % home),
+            "t2-none": ("Read", {"file_path": "SKILL.md"}, "1\t---\n2\tname: widget\n3\t---"),
+            "t2-full": ("Read", {"file_path": "SKILL.md"}, "     1\t---\n     2\tname:   widget\n     3\t---"),
+        }
+        for pid, read in reads.items():
+            transcript(self.run / (pid + ".jsonl"), calls=(read, ("Read", {"file_path": "data.txt"})))
+        got, _ = self.grade()
+        for pid in reads:
+            task, variant = pid.split("-")
+            self.assertEqual(got[(task, variant)][0], "leaked", pid)
+
+    def test_tool_result_hostile(self):
+        """Requirement: Tool results that hold the skill (hostile input: content shapes, a near name, a long line)."""
+        shapes = {"t1-full": [{"type": "text", "text": "---"}, {"type": "text", "text": "name: widget"}],
+                  "t1-cut": [{"type": "image", "source": {"type": "base64", "data": "name: widget"}}],
+                  "t1-none": 7, "t2-full": None, "t2-cut": {"text": "name: widget"}}
+        for pid, content in shapes.items():
+            transcript(self.run / (pid + ".jsonl"), calls=(("Read", {"file_path": "data.txt"}, content),))
+        near = "name: widget-old\n%s/widget-old/SKILL.md\n" % os.path.expanduser("~/.claude/skills")
+        transcript(self.run / "t2-none.jsonl", calls=(("Read", {"file_path": "data.txt"}, near),))
+        path = self.run / "t2-none.jsonl"
+        lines = path.read_text().splitlines(True)
+        lines[0] = json.dumps({"type": "user", "message": {"role": "user", "content": "---\nname: widget\n---"}}) + "\n"
+        path.write_text("".join(lines))
+        got, _ = self.grade()
+        self.assertEqual(got[("t1", "full")][0], "leaked", "the text blocks of a list are read")
+        for pid in ("t1-cut", "t1-none", "t2-full", "t2-cut", "t2-none"):
+            task, variant = pid.split("-")
+            self.assertEqual(got[(task, variant)][0], "pass", pid)
+        for text in (" \t1" * 350000, "1" * 1000000 + "\t" + " " * 100000, "name:" + " " * 1000000 + "x",
+                     "skills/widge" * 90000):
+            start = time.process_time()
+            self.assertFalse(sa.leaked("widget", [], None, [text]))
+            self.assertLess(time.process_time() - start, 0.5, "quiet case about 0.002 s")
 
     def test_missing_transcript_and_answer(self):
         transcript(self.run / "t1-full.jsonl", answer=None)

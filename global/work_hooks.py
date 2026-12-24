@@ -1264,8 +1264,8 @@ def guard_archive(sid, cmd, cwd, inp=None):
         unreviewed = unreviewed_edit(inp, cwd)
         if unreviewed:
             deny("Archiving is not allowed: this session (or orchestrator subagent) edited %s and ran no `Review:` agent "
-                 "after its first code edit. Run the independent acceptance first (spec-next step 7a): an Agent with the "
-                 "description `Review: <id>`, then archive." % unreviewed)
+                 "after its first code edit (a launch that failed or has no result yet does not count). Run the independent "
+                 "acceptance first (spec-next step 7a): an Agent with the description `Review: <id>`, then archive." % unreviewed)
 
 
 def actor_transcript(inp):
@@ -1287,19 +1287,23 @@ def code_file(path, cwd):
 
 
 def unreviewed_edit(inp, cwd):
-    """The first code edit of the actor's transcript when no `Review:` agent follows it, else None; an unreadable
-    transcript passes and is logged (fail-open)."""
+    """The first code edit of the actor's transcript when no `Review:` agent with a non-error result follows it, else
+    None (a launch a hook refused, or one with no result, is no review); an unreadable transcript passes and is logged
+    (fail-open)."""
     tp = actor_transcript(inp)
     if not tp:
         return None
     try:
         with open(tp, "rb") as f:
-            first = None
-            for ev in transcript_events(f):
+            first, reviews = None, []
+            for ev in transcript_events(f, results=True):
                 if ev[0] == "edit":
                     first = first or code_file(ev[1], cwd)
+                elif ev[0] == "result":
+                    if ev[1] in reviews and not ev[2]:
+                        return None
                 elif first and ev[1] in ("Agent", "Task") and agent_role(ev[2].get("description")) == "review":
-                    return None
+                    reviews.append(ev[3])
     except Exception as e:
         log_error("guard archive review %s" % tp, e)
         return None
@@ -3032,10 +3036,11 @@ def cmd_guard(inp):
 
 # The source of the transcript reader; its copy in sdd_eval.py is written by scripts/sync_blocks.py.
 # transcript-events:begin
-def transcript_events(f):
-    """Edits and tool calls of a transcript in order: ("edit", path) for a tool or Bash edit, ("tool", name, input)."""
+def transcript_events(f, results=False):
+    """Edits and tool calls of a transcript in order: ("edit", path) for a tool or Bash edit, ("tool", name, input,
+    tool_use_id); with results also ("result", tool_use_id, is_error) for each tool result of a user line."""
     for raw in f:
-        if b'"tool_use"' not in raw and b"bashEditDiff" not in raw:
+        if b'"tool_use"' not in raw and b"bashEditDiff" not in raw and not (results and b'"tool_result"' in raw):
             continue
         try:
             d = json.loads(raw)
@@ -3045,6 +3050,11 @@ def transcript_events(f):
         if isinstance(r, dict) and isinstance(r.get("bashEditDiff"), dict):
             for fp in r["bashEditDiff"].get("changedFiles") or []:
                 yield "edit", fp
+        if results and d.get("type") == "user":
+            content = d["message"].get("content") if isinstance(d.get("message"), dict) else None
+            for p in content if isinstance(content, list) else []:
+                if isinstance(p, dict) and p.get("type") == "tool_result" and isinstance(p.get("tool_use_id"), str):
+                    yield "result", p["tool_use_id"], p.get("is_error") not in (None, False)
         if d.get("type") != "assistant":
             continue
         for p in (d.get("message") or {}).get("content") or []:
@@ -3056,7 +3066,7 @@ def transcript_events(f):
                 if fp:
                     yield "edit", fp
             else:
-                yield "tool", name, ti
+                yield "tool", name, ti, p.get("id")
 # transcript-events:end
 
 

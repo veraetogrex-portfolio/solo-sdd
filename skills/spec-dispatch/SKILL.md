@@ -30,6 +30,8 @@ Runs on the session's main model; the dispatcher's work is mechanical, so start 
    - `loopback: blocked: <error>`: the project declares no need: go on, and in the report under "Needs from you" write the line as a warning with the same fix.
 2. **Pipeline.** `python3 ~/.local/bin/sdd-dispatch-plan.py <MAIN> --running <comma-separated ids: the orchestrator is working; in local mode also changes whose status was accepted before merge> [--waiting <comma-separated ids: only in pr mode, a change for which ship was started, until merge>] [--ignore-dep <id>:<name> ...] [--shared <path> ...]`: at the start, after every merge (successful or rolled back), after every orchestrator status and after every `ship` launch.
 
+   In `pr` mode run `git -C <MAIN> fetch -q origin` before every plan; if it fails, plan on old refs, the report names it.
+
    Those in `--waiting` give conflicts like running ones, and take a slot only above the limit; the first output line is `limit: N, running: K, waiting for merge: W`, the second `loopback: …` (step 1), the third `delivery: …` (step 0); a broken `solo-sdd/config` gives exit 1 with `solo-sdd/config:<line>` and the reason: the user fixes it, launch nobody. A change is in only one list.
 
    Readiness, dependencies, conflicts, order and the limit are computed by the script; the limit is set by `dispatch.limit` of `solo-sdd/config`, else the "Orchestrators:" item (default 2), shared paths by `dispatch.shared`, else "Shared:" of "Working copy" (a path ending in `/` means all files under the directory). Lines `together: <id> and <id> — <path>` are pairs launched on a shared path: carry them into the report, a merge conflict may come there.
@@ -43,12 +45,14 @@ Runs on the session's main model; the dispatcher's work is mechanical, so start 
    If there are `unknown dependency: …` reasons for changes not asked about yet, before the launch ask by step 9 in one window with the other questions of this plan (abandoned markers); a change answered "Keep" is not asked again.
 3. **What to launch.** Exactly the changes from the `launch:` line, in its order.
 
-   The `waiting:` line holds the waiting reasons (`CLAIM`, `CLAIM abandoned`, `WAITING`, `unknown dependency`, `depends on`, `conflict with`, `not merged: branch`, `not committed`, `limit`): they launch on the next recalculation; those not launched by the end of the work go into the report with the reason (a `not merged: branch` of a change already reported as `waits for human merge` is reported only that way; for `unknown dependency`, with the name), "not merged" with the branch and worktree, "not committed" with a request to commit the change folder: a worktree from a commit will not see it.
+   The `waiting:` line holds the waiting reasons (`CLAIM`, `CLAIM abandoned`, `WAITING`, `unknown dependency`, `depends on`, `conflict with`, `not merged: branch`, `not committed`, `not pushed`, `git failed: git <subcommand>`, `limit`): they launch on the next recalculation.
+
+   Those not launched by the end of the work go into the report with the reason (a `not merged: branch` of a change already reported as `waits for human merge` is reported only that way; for `unknown dependency`, with the name), "not merged" with the branch and worktree. For "not committed", "not pushed" and "git failed" the report holds the requests of `report.md`.
 
    `launch: none` and no running or waiting-for-merge changes: go to the report.
 4. **Launch.** For every issued change, a branch and a worktree in a temporary folder, in two calls: `mktemp -d "${TMPDIR:-/tmp}/sdd-XXXXXX"` prints a folder `<D>` (an own folder per worktree, since a shared `${TMPDIR}/wt-<id>` is taken by leftovers of other projects), then `git worktree add -b change/<id> <D>/wt-<id>` (`change/` here and below: `solo-sdd config get delivery.branch-prefix`) with `MAIN` as the working folder and `<D>` written out literally: the `guard` hook lets through only this plain form (no `git -C`, substitution or `cd` before a relative path).
 
-   In `pr` mode before that `git -C <MAIN> fetch -q`, and `worktree add` is `git worktree add -b change/<id> <D>/wt-<id> origin/<main>` (`delivery.branch-prefix`).
+   In `pr` mode, on the refs fetched before the plan, `worktree add` is `git worktree add -b change/<id> <D>/wt-<id> origin/<main>` (`delivery.branch-prefix`).
 
    An error: `git -C <MAIN> branch -D change/<id>` (`delivery.branch-prefix`; git creates the branch even on failure, and it would block the change), the report says "not launched: worktree" with the error. `WORKTREE` is the absolute path from `git -C <MAIN> worktree list | grep "wt-<id>"`.
 
