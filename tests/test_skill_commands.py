@@ -467,6 +467,11 @@ class SkillCommandsTest(unittest.TestCase):
         dispatcher = skill.split("## Under the dispatcher", 1)[1].split("## Decisions", 1)[0]
         self.assertIn("and a `review rules: failed (exit <code>)` line go into the findings line of the `REVIEW` field",
                       dispatcher)
+        raw = (REPO / "skills/spec-next/SKILL.md").read_text(encoding="utf-8")
+        step = " ".join(raw.split("\n7a. ", 1)[1].split("\n8. ", 1)[0].split())
+        for words in ("`solo-sdd review-rules`", "every round", "the root `REVIEW.md` at the base without `## Unconfirmed`",
+                      "the next heading of level one or two", "never a command", "review rules: failed (exit <code>)"):
+            self.assertIn(words, step)
 
     def test_project_rules_through_config(self):
         """Requirements: Project rules in config, Project lines as the old source, Lesson from a correction or a fix:
