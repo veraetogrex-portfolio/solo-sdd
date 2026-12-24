@@ -274,7 +274,7 @@ def _toml_string(token):
     if token[0] == "'":
         return body
     plain = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r"}
-    return re.sub(r"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|([ \t]*\n\s*)|(.))",
+    return re.sub(r"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|([ \t]*\n[ \t\n]*)|(.))",
                   lambda m: _toml_char(int(m[1] or m[2], 16)) if m[1] or m[2] else "" if m[3] else plain.get(m[4], m[4]), body)
 
 
@@ -341,14 +341,14 @@ def _toml_keys(text):
                 _toml_depth(line, stack)
         elif not _SCALAR.fullmatch(pair[2]):
             raise ValueError("not a value")
-        value = "\n".join(value)
-        held = [next(rest) for _ in range(value.count("\0"))]
+        value = "\n".join(value).strip(" \t")
+        held = [_toml_string(next(rest)) for _ in range(value.count("\0"))]
         if top and key == ("project_doc_max_bytes",):
             out[key[0]] = int(value, 0)  # another type raises
         elif top and key == ("project_doc_fallback_filenames",):
             if not _NAMES.fullmatch(value):
                 raise ValueError("not a list of strings")
-            out[key[0]] = [_toml_string(s) for s in held]
+            out[key[0]] = held
     return out
 
 

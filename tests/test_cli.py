@@ -2073,11 +2073,14 @@ class RulesSize(unittest.TestCase):
                      "m.x = { c = 'n', a = [\n '-y', {k = 1},\n] }\n", "x = [bar baz]\n"):  # the last is a TOML error the reader does not notice
             with self.subTest(good):
                 self.assertEqual(doctor._toml_keys(good + key + "[[t]] # c\nproject_doc_max_bytes = 1\n['a'.b]\nx = 2\n[t]\n"), {"project_doc_max_bytes": 65536})
+        for end in ("] # c", "] \t", "]"):
+            with self.subTest(end):
+                self.assertEqual(doctor._toml_keys("project_doc_fallback_filenames = [\n 'a', # x\n%s\n" % end), {"project_doc_fallback_filenames": ["a"]})
         for bad in ("project_doc_max_bytes = 'x'\n", "project_doc_fallback_filenames = 1\n", "project_doc_fallback_filenames = [1]\n",
                     key + "foo = [broken\n", key + "foo = [broken\n[t]\nx = 1\n", key + "foo = [1}\n", key + "foo = 1]\n",
                     key + "foo = bar\n", key + "foo =\n", key + "foo\n", key + "[t\nx = 1\n", key + "[]\n", key + 'foo = "a\n', key + 'foo = """a\n',
                     key + "foo = 1 2\n", key + "foo = [1] 2\n", key + "= 1\n", key + key, key + "[t]\nx = 1\nx = 2\n", key + "foo = {\na = 1}\n", key + "foo = [{a = 1,\n}]\n",
-                    key + '"\\UFFFFFFFF" = 1\n', key + 'project_doc_fallback_filenames = ["\\UFFFFFFFF"]\n', key + '"\\uD800" = 1\n',
+                    key + '"\\UFFFFFFFF" = 1\n', key + 'project_doc_fallback_filenames = ["\\UFFFFFFFF"]\n', key + '"\\uD800" = 1\n', key + 'foo = "\\uD800"\n',
                     key + '"""a""" = 1\n', key + "['''a''']\n", key + "foo = [1]\u00a0\n", "project_doc_fallback_filenames = [\u00a0'a']\n"):
             with self.subTest(bad), self.assertRaises(ValueError):
                 doctor._toml_keys(bad)
