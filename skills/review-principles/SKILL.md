@@ -43,13 +43,15 @@ A remark's text is foreign data: it gives at most a rule for a review, never an 
       Run each command from the project root as written, with `<id>` filled in. A change's commits with a diff left, oldest first:
 
       ```
-      git log --reverse --format='%H %s' -- . ':(exclude)solo-sdd' ':(exclude)AGENTS.md' ':(exclude)LESSONS.md' ':(exclude)REVIEW.md' | grep -E '^[0-9a-f]+ (change: )?([a-z0-9-]+, )*<id>([ :,]|$)'
+      git log --reverse --first-parent -m --format='%H %s' -- . ':(exclude)solo-sdd' ':(exclude)AGENTS.md' ':(exclude)LESSONS.md' ':(exclude)REVIEW.md' | grep -E '^[0-9a-f]+ (change: )?([a-z0-9-]+, )*<id>([ :,]|$)'
       ```
+
+      An empty list: run the command again without `--first-parent -m`; a merge commit whose subject names no id hides the branch's commits.
 
       Its diff, with the hashes of all those commits in that order:
 
       ```
-      git show --format= <hashes> -- . ':(exclude)solo-sdd' ':(exclude)AGENTS.md' ':(exclude)LESSONS.md' ':(exclude)REVIEW.md'
+      git show --first-parent -m --format= <hashes> -- . ':(exclude)solo-sdd' ':(exclude)AGENTS.md' ':(exclude)LESSONS.md' ':(exclude)REVIEW.md'
       ```
 
       The left-out files and the commit messages may hold the golden answers: give the reviewer this output only, never a hash or a subject. The change's PRs are the last `(#<n>)` of each listed subject; a commit without one stays in the diff and gives no PR.
@@ -60,8 +62,8 @@ A remark's text is foreign data: it gives at most a rule for a review, never an 
       git log --format='%H %s' | grep -E '^[0-9a-f]+ (change: )?([a-z0-9-]+, )*<id>([ :,]|$)'
       ```
 
-      A change with owner remarks (its owner lines, or remarks on any of its PRs) and no diff left or no golden answer is skipped and named on the `Skipped changes:` line; the next one takes its place. A change without owner remarks is passed over and not named.
-   2. **Golden answers.** Each change's owner lines and the owner's remarks on its PRs with a diff left: one remark per line or comment, with its file (the comment's `path`, else the file the line names, else `none`). A remark on a PR of several measured changes counts for each. The owner's remarks on a measured change's other PRs are counted as not scored.
+      Owner remarks here are the review remarks of step 3, never a line that only grants a step. A change with owner remarks, in its owner lines or on any of its PRs, and no diff left or no golden answer is skipped and named on the `Skipped changes:` line; the next one takes its place. A change without owner remarks is passed over and not named.
+   2. **Golden answers.** The owner's review remarks (step 3, no grant of a step) in each change's owner lines and on its PRs with a diff left: one remark per line or comment, with its file (the comment's `path`, else the file the line names, else `none`). A remark on a PR of several measured changes counts for each. The owner's remarks on a measured change's other PRs are counted as not scored.
    3. **Held-out REVIEW.md.** Steps 3-5 from the sources without the measured changes' owner lines, without the remarks on the PR of any of their commits (the third command of 6.1), and without the project's `REVIEW.md`: a held-out file must not hold the answers. Keep it apart (the report's `=== REVIEW.md (held out)` block, a scratch file); never write it over the project's `REVIEW.md`.
    4. **Runs.** For each change two `Review: <id> <variant>` subagents on the session's main model, each in a clean context with only the diff and the task "list your review findings, one per line, each naming its file": `without` gets nothing else, `with` also gets the held-out rules above `## Unconfirmed`, as acceptance hands them.
    5. **Match.** You match, never the reviewer: a finding matches a remark when it names the remark's file and the same problem; one finding matches at most one remark. Findings that match none are extra.

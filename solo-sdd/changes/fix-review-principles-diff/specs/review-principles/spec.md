@@ -23,7 +23,7 @@ In the parallel mode the skill SHALL take the K (default 3) latest archived chan
 - **THEN** the change is skipped, the report names it on the `Skipped changes:` line, and the next archived change with a diff and golden answers takes its place
 
 #### Scenario: A change without owner remarks
-- **WHEN** an archived change has no owner line and no owner remark on its PRs
+- **WHEN** an archived change's only owner line grants a step, and the owner left no remark on its PRs
 - **THEN** it is passed over and the report does not name it
 
 #### Scenario: Remarks on a PR without a diff left
@@ -48,7 +48,7 @@ A commit SHALL belong to a measured change when its subject opens, after an opti
 - **THEN** it is no commit of `x`
 
 ### Requirement: Diff of a measured change
-A measured change's diff SHALL join, oldest first, the diffs of all its commits, without `solo-sdd/` and the root `AGENTS.md`, `LESSONS.md` and `REVIEW.md`, and without commit messages: all may state golden answers. Its golden answers SHALL be its owner lines and the owner's remarks on the PR, the last `(#<n>)` of the subject, of each of its commits with a diff left.
+A measured change's diff SHALL join, oldest first, the diffs of all its commits, without `solo-sdd/` and the root `AGENTS.md`, `LESSONS.md` and `REVIEW.md`, and without commit messages: all may state golden answers. Its golden answers SHALL be the owner's review remarks, never a grant of a step, in its owner lines and on the PR, the last `(#<n>)` of the subject, of each of its commits with a diff left.
 
 #### Scenario: Plan, code and archive commits
 - **WHEN** a change has `change: x (#1)`, `x (#2)` and `x: archived (#3)`, and only `x (#2)` touches a file outside the left-out paths
@@ -57,6 +57,14 @@ A measured change's diff SHALL join, oldest first, the diffs of all its commits,
 #### Scenario: Two code commits
 - **WHEN** `x (#2)` and the later `x: second part (#4)` both touch code
 - **THEN** the diff holds the code of both, that of `x (#2)` first, and the PRs are #2 and #4
+
+#### Scenario: A merge commit
+- **WHEN** the branch commit `x: part` is merged by the merge commit `x (#2)`, whether or not the main branch moved meanwhile
+- **THEN** the diff holds the branch's code once, and the PR is #2
+
+#### Scenario: A merge commit that names no id
+- **WHEN** the branch commit `x: part` is merged by `Merge pull request #2 from o/x`
+- **THEN** the diff holds the code of `x: part`, which gives no PR
 
 #### Scenario: Left-out files and messages
 - **WHEN** the commits of `x` write the owner's remark into the root `AGENTS.md`, `LESSONS.md` and `REVIEW.md` and into a commit message

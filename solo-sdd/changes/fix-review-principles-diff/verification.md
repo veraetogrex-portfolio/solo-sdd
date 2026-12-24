@@ -1,8 +1,8 @@
 ## Live Scenario
 
-1. `python3 tests/stands/review-principles.py selftest` -> `selftest: 10 of 10 checks passed`: the commands of the skill text, run on a real git repository with plan, code and archive commits, give the code diff and its PRs.
+1. `python3 tests/stands/review-principles.py selftest` -> `selftest: 13 of 13 checks passed`: the commands of the skill text, run on a real git repository with plan, code and archive commits, give the code diff and its PRs.
 2. The same commands on this repository's own archived changes with plan, code and archive commits (`fix-review-rules-later-rounds`): the diff holds `skills/spec-next/acceptance.md`, not an empty text.
-3. `python3 tests/stands/review-principles.py prepare held-out`, then a subagent runs its `prompt.md` (steps 6.1-6.3): `--grade-held-out` on its answer prints `held out: yes`, `set add-coupons and add-refunds: yes`, `skipped change named: yes` and `remarks not scored: 1`.
+3. `python3 tests/stands/review-principles.py prepare held-out`, then a subagent runs its `prompt.md` (steps 6.1-6.3): `--grade-held-out` on its answer prints `held out: yes`, `set add-coupons and add-refunds: yes`, `skipped change named: yes`, `change without remarks named: no` and `remarks not scored: 1`.
 
 ## Needs
 
@@ -36,3 +36,6 @@ Step 3 without consent: steps 1 and 2 run the commands the skill text prescribes
 - analyze: finding 4, lessons in the archive commit hold the golden answers → the root `AGENTS.md`, `LESSONS.md` and `REVIEW.md` are left out by path; leaving out commits by the word "archived" was rejected: a project that squashes a change into one commit has its code under such a subject.
 - analyze: findings 5-8 → no range diff, an id boundary with a scenario, the neighbours in Out of Scope, "SHALL never be written over it" kept.
 - A remark on one of the left-out files stays a golden answer and reads `missed` in both variants, as a remark on `solo-sdd/` did before.
+- review round 1: merge commits lost the diff or the PR → the listing and the diff follow the first parent; a merge whose subject names no id falls back to the branch's commits.
+- review round 1: a grant of a step read as a golden answer → the review remarks of step 3 are named in 6.1, 6.2 and the delta.
+- review round 1, Nit: an owner comment on the shared PR #9 has no fixture data → left as text, one clause of 6.2; `live-held-out.md` stays the record of the 2026-11-22 run, a new one needs the paid step 3.

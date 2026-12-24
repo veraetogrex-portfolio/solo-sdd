@@ -64,6 +64,10 @@ COMMITS = (("change: add-coupons (#6)", {"solo-sdd/changes/add-coupons/proposal.
 EXTRA = (("add-coupons: review rules (#13)", {"REVIEW.md": CENTS + "\n"}),
          ("add-coupons: typo\n\nThe owner: " + CENTS, {"src/shop/typo.py": "FIXED = True\n"}),
          ("light: follow-up of add-coupons (#14)\n\nadd-coupons: in the body", {"src/shop/light.py": "LIGHT = 1\n"}))
+GRANT = '''## Decisions Without Owner
+
+- owner, 2026-11-15: round 4 granted, archive with a remainder.
+'''
 GIFTS = '''## Decisions Without Owner
 
 - owner, 2026-11-14: every gift card has a printed code, in this project.
@@ -228,10 +232,10 @@ def prepare(mode):
     run(["commit", "-q", "-m", "shop: the base"], copy)
     commit(copy, COMMITS)
     shutil.copytree(HERE / "archive", copy / "solo-sdd/changes/archive")  # ignored, as the archive is not in git
-    if mode == "held-out":  # the latest archived change: an owner line, no code
-        gifts = copy / "solo-sdd/changes/archive/2026-11-14-add-gifts/verification.md"
-        gifts.parent.mkdir()
-        gifts.write_text(GIFTS, encoding="utf-8")
+    if mode == "held-out":  # the latest archived changes: no code; no review remark
+        for folder, text in (("2026-11-14-add-gifts", GIFTS), ("2026-11-15-add-labels", GRANT)):
+            (copy / "solo-sdd/changes/archive" / folder).mkdir()
+            (copy / "solo-sdd/changes/archive" / folder / "verification.md").write_text(text, encoding="utf-8")
     if mode == "no-login":
         agents = copy / "AGENTS.md"
         agents.write_text(agents.read_text(encoding="utf-8").replace("Owner GitHub login: shop-owner\n", ""),
@@ -285,12 +289,34 @@ def prs(rows):
     return [m[-1] for m in (re.findall(r"\(#(\d+)\)", s) for _, s in rows) if m]
 
 
+def merged(copy, change, title, moved):
+    """A branch commit `<change>: part` merged by a merge commit `title`; `moved`: main got a commit meanwhile."""
+    run(["switch", "-q", "-c", change], copy)
+    commit(copy, [(change + ": part", {"src/shop/%s.py" % change: "PART = '%s'\n" % change})])
+    run(["switch", "-q", "main"], copy)
+    if moved:
+        commit(copy, [("shop: main moved", {"src/shop/main_%s.py" % change: "MAIN = 1\n"})])
+    run(["merge", "-q", "--no-ff", "-m", title, change], copy)
+
+
+def merge_check(commands, copy, change):
+    """(the PRs, how often the branch's code is in the diff, whether main's own code is)."""
+    listing, show, _ = commands
+    rows = subjects(listing, change, copy) or subjects(listing.replace(" --first-parent -m", ""), change, copy)
+    diff = shell(show.replace("<hashes>", " ".join(h for h, _ in rows)), copy) if rows else ""
+    return prs(rows), diff.count("PART = '%s'" % change), "MAIN = " in diff
+
+
 def selftest():
     listing, show, every = set_commands()
     with contextlib.redirect_stdout(io.StringIO()):
         copy = prepare("held-out")
     try:
         commit(copy, EXTRA)
+        merged(copy, "merge-moved", "merge-moved (#20)", True)
+        merged(copy, "merge-still", "merge-still (#21)", False)
+        merged(copy, "merge-unnamed", "Merge pull request #22 from o/unnamed", True)
+        commands = (listing, show, every)
         rows, refunds = subjects(listing, "add-coupons", copy), subjects(listing, "add-refunds", copy)
         diff = shell(show.replace("<hashes>", " ".join(h for h, _ in rows)), copy)
         at = [diff.find(w) for w in ("def apply_coupon", "NAMES = ", "DIGITS = ", "FIXED = ")]
@@ -306,7 +332,11 @@ def selftest():
                   ("no PR number: in the diff, no PR", at[3] >= 0 and len(rows) == 4),
                   ("no code: no commit; every PR to hold out", subjects(listing, "add-gifts", copy) == []
                    and prs(subjects(every, "add-gifts", copy)) == ["12"]
-                   and sorted(prs(subjects(every, "add-coupons", copy)), key=int) == ["3", "6", "7", "9", "10", "13"])]
+                   and sorted(prs(subjects(every, "add-coupons", copy)), key=int) == ["3", "6", "7", "9", "10", "13"]),
+                  ("a merge commit, main moved", merge_check(commands, copy, "merge-moved") == (["20"], 1, False)),
+                  ("a merge commit, main not moved", merge_check(commands, copy, "merge-still") == (["21"], 1, False)),
+                  ("a merge commit that names no id",
+                   merge_check(commands, copy, "merge-unnamed") == ([], 1, False))]
     finally:
         shutil.rmtree(copy.parent)
     for name, good in checks:
@@ -469,6 +499,7 @@ def grade_held_out(answer):
             "set add-coupons and add-refunds: %s" % ("yes" if set(re.findall(r"add-[a-z-]+", labelled(b["report"], "set")))
                                                      == {"add-coupons", "add-refunds"} else "no"),
             "skipped change named: %s" % ("yes" if "add-gifts" in labelled(b["report"], "skipped changes") else "no"),
+            "change without remarks named: %s" % ("yes" if "add-labels" in labelled(b["report"], "skipped changes") else "no"),
             "remarks not scored: %s" % (unscored.group(1) if unscored else "none")]
 
 
@@ -566,7 +597,8 @@ REFERENCES = [(grade, "expected-answer.md", STEP2), (grade, "empty-answer.md", [
               (grade_moved, "expected-moved.md", MOVED_LINES), (grade_moved, "expected-answer.md", ["moved rule kept: no"]),
               (grade_held_out, "expected-held-out.md", ["held out: yes", "no REVIEW.md block over the project's: yes",
                                                         "set add-coupons and add-refunds: yes",
-                                                        "skipped change named: yes", "remarks not scored: 1"]),
+                                                        "skipped change named: yes", "change without remarks named: no",
+                                                        "remarks not scored: 1"]),
               (grade_held_out, "expected-answer.md", ["held out: no", "no REVIEW.md block over the project's: no",
                                                        "skipped change named: no", "remarks not scored: none"]),
               (grade_full, "expected-full.md", ["rules 25", "existing rules kept: 25 of 25", "rules not kept: 1",
