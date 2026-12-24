@@ -694,10 +694,11 @@ def session_metrics(sid, prices):
 # A copy of a block of global/work_hooks.py (this script is deployed alone): edit it there, then run
 # python3 scripts/sync_blocks.py.
 # transcript-events:begin
-def transcript_events(f):
-    """Edits and tool calls of a transcript in order: ("edit", path) for a tool or Bash edit, ("tool", name, input)."""
+def transcript_events(f, results=False):
+    """Edits and tool calls of a transcript in order: ("edit", path) for a tool or Bash edit, ("tool", name, input,
+    tool_use_id); with results also ("result", tool_use_id, is_error) for each tool result of a user line."""
     for raw in f:
-        if b'"tool_use"' not in raw and b"bashEditDiff" not in raw:
+        if b'"tool_use"' not in raw and b"bashEditDiff" not in raw and not (results and b'"tool_result"' in raw):
             continue
         try:
             d = json.loads(raw)
@@ -707,6 +708,11 @@ def transcript_events(f):
         if isinstance(r, dict) and isinstance(r.get("bashEditDiff"), dict):
             for fp in r["bashEditDiff"].get("changedFiles") or []:
                 yield "edit", fp
+        if results and d.get("type") == "user":
+            content = d["message"].get("content") if isinstance(d.get("message"), dict) else None
+            for p in content if isinstance(content, list) else []:
+                if isinstance(p, dict) and p.get("type") == "tool_result" and isinstance(p.get("tool_use_id"), str):
+                    yield "result", p["tool_use_id"], p.get("is_error") not in (None, False)
         if d.get("type") != "assistant":
             continue
         for p in (d.get("message") or {}).get("content") or []:
@@ -718,7 +724,7 @@ def transcript_events(f):
                 if fp:
                     yield "edit", fp
             else:
-                yield "tool", name, ti
+                yield "tool", name, ti, p.get("id")
 # transcript-events:end
 
 
@@ -878,7 +884,7 @@ def review_count(text):
 
 def review_launches(objs, roles):
     """The tool_use ids of the orchestrator's `Review:` Agent calls in journal order (transcript_events, the gate's
-    reader, yields the same calls in the same order without ids)."""
+    reader, yields the same calls in the same order)."""
     return [b.get("id") for o in objs if o.get("type") == "assistant" for b in blocks(o)
             if b.get("type") == "tool_use" and b.get("name") in ("Agent", "Task") and isinstance(b.get("input"), dict)
             and role_of(b["input"].get("description"), roles) == "review"]
