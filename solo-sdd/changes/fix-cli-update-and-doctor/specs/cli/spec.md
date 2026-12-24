@@ -15,6 +15,10 @@
 - **WHEN** `state.json` holds `{broken` and the owner runs `solo-sdd update`
 - **THEN** the output has `fail state: ...` and, as its last line, the upgrade command, and the exit code is 1
 
+#### Scenario: A broken deployment map
+- **WHEN** `targets.json` names a skill that is not in its skills and the owner runs `solo-sdd update`
+- **THEN** the output has `fail targets.json: ...` and, as its last line, the upgrade command, and the exit code is 1
+
 ### Requirement: Doctor rules size
 `solo-sdd doctor` SHALL sum the bytes of the project instructions Codex loads in the current folder — from the git root down to it, per folder the first existing file of `AGENTS.override.md`, `AGENTS.md` and the plain file names from `project_doc_fallback_filenames`, unless it is blank — and compare the sum with `project_doc_max_bytes` from `$CODEX_HOME/config.toml`, 32768 when unset. The global file in `$CODEX_HOME` is outside this budget.
 
@@ -63,7 +67,7 @@
 - **THEN** only the current folder's file is counted
 
 #### Scenario: Unreadable config
-- **WHEN** `$CODEX_HOME/config.toml` is not valid TOML, or the two keys have values of the wrong type
+- **WHEN** `$CODEX_HOME/config.toml` is not valid TOML (without `tomllib`, except the errors its reader does not notice), or the two keys have values of the wrong type
 - **THEN** the limit is 32768 without fallback names and the line says `config.toml unreadable`
 
 #### Scenario: Broken TOML without tomllib
@@ -71,8 +75,16 @@
 - **THEN** the limit is 32768, the line names `config.toml unreadable`, and it starts with `fail rules-size:`
 
 #### Scenario: Valid TOML without tomllib
-- **WHEN** Python has no `tomllib` and every line of `config.toml` is blank, a comment, a table header or part of a `key = value` whose quotes and brackets close on the same or a later line, such as a nested array over several lines before `project_doc_max_bytes = 65536`, with a table after it that holds a key of the same name
+- **WHEN** Python has no `tomllib`, `config.toml` is valid TOML and each of its lines is blank, a comment, a table header or part of a `key = value` whose quotes and brackets close on the same or a later line, such as a nested array over several lines or a multi-line string with a line that starts with `[`, both before `project_doc_max_bytes = 65536`, with a table after it that holds a key of the same name
 - **THEN** the limit is the top-level 65536, the key inside the table is ignored, and the line does not say `config.toml unreadable`
+
+#### Scenario: Invalid value or repeated key without tomllib
+- **WHEN** Python has no `tomllib` and `config.toml` has a bare value that is no TOML literal (`foo = bar`) or a key set twice in one table
+- **THEN** the limit is 32768 and the line names `config.toml unreadable`
+
+#### Scenario: Errors the reader without tomllib does not notice
+- **WHEN** Python has no `tomllib` and the only TOML error of `config.toml` is outside the two keys and inside brackets that close (`foo = [bar baz]`), or is a table defined twice
+- **THEN** the two keys are read as if the file were valid, instead of `config.toml unreadable`
 
 ### Requirement: Doctor setup checks
 `solo-sdd doctor` SHALL also check and print one line `ok|warn|fail <what>: <detail>` each: if `_hooks` exists, the hook entries other than the `PreSkillShellCommand` one are in place (otherwise `fail`), if not, `ok hooks: not connected`; `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` at least 2 (lower or unset: `warn` with `solo-sdd install --hooks`); `_source` matches the current `ROOT` (otherwise or if missing: `warn`); `gh` (missing: `warn`: needed for `ship` and `spec-dispatch`).
@@ -94,7 +106,7 @@
 - **THEN** `warn` for each; for `gh`, that it is needed for `ship` and `spec-dispatch`
 
 #### Scenario: Settings that are not hook entries
-- **WHEN** the hooks are connected and the owner removed `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, the status line or one deny rule
+- **WHEN** the hooks are connected and the owner removed `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, which is not set in the environment either, the status line, one deny rule or the merge rule
 - **THEN** the `hooks` line is `ok hooks: in place`, and when the depth variable was the one removed, the depth line is `warn`
 
 #### Scenario: The process guard entry removed
