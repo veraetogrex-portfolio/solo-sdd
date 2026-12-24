@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Known bypasses of the merge guard
-These direct merge forms SHALL pass `guard` as outside it, each pinned by a test that it passes: `xargs`, `find -exec`, `sudo -u`, `env -u`, a shell function, `bash -c`, `eval` or a quoted assignment after `A=(…)` or in `=(…)`, substitutions nested deeper than 3, a `)` in a pattern or quoted text that ends a substitution early, a quoted `(` that keeps one open, a backslash-newline between `$` and `(`, a GraphQL `mergePullRequest` mutation. Branch protection is the boundary.
+These direct merge forms SHALL pass `guard`, each pinned by a test: `xargs`, `find -exec`, `sudo -u`, `env -u`, a shell function, `bash -c`, `eval` or a quoted assignment after `A=(…)` or in `=(…)`, substitutions nested deeper than 3, a `)` in a pattern or quoted text that ends a substitution early, a quoted `(` that keeps one open, a backslash-newline between `$` and `(`, a GraphQL `mergePullRequest` mutation. Branch protection is the boundary.
 
 #### Scenario: A known bypass closed
 - **WHEN** a change makes `guard` refuse one of these forms

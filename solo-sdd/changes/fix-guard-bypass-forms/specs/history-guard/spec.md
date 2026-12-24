@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Forced push refused
-`guard` SHALL refuse a Bash command that by its plain forms runs `git push` with a force: `--force`, `-f` alone or in a cluster before a value letter (`-o`), `--force-with-lease`, `--force-if-includes`, `--mirror`, a prefix of one of them, or a `+` refspec, in any project, naming the rule and a new commit. A message, a search pattern and a heredoc body for a text program are text, except on a line read with quotes ignored. The forms of Known bypasses of the history guard pass.
+`guard` SHALL refuse a Bash command whose plain form runs `git push` with a force: `--force`, `-f` alone or in a cluster before a value letter (`-o`), `--force-with-lease`, `--force-if-includes`, `--mirror`, a prefix of one, or a `+` refspec, in any project, naming the rule and a new commit. A message, a search pattern and a heredoc body for a text program are text, except on a line read without quotes. The forms of Known bypasses of the history guard pass.
 
 #### Scenario: The forced forms
 - **WHEN** the agent runs `git push --force`, `git push -f origin x`, `git push -fu origin x`, `git push --force-with-lease`, `git push --force-if-includes --force-with-lease`, `git push --force-w`, `git push origin +main`, `git push origin -- +main`, `git -C ../repo push -f`, `/usr/bin/git push -f`, `sudo git push -f`, `env GIT_TRACE=1 git push -f` or `command git push -f`, also outside a git repository
@@ -40,5 +40,20 @@
 - **THEN** the command passes
 
 #### Scenario: A mirror push
-- **WHEN** an agent runs `git push --mirror origin`
+- **WHEN** an agent runs `git push --mirror origin`, `git push --mir origin` or `git -C ../repo push --mirror`
 - **THEN** the command is refused, naming the rule
+
+### Requirement: Known bypasses of the history guard
+Every shell form the requirement Known bypasses of the merge guard lists (`xargs`, `find -exec`, `sudo -u`, `env -u`, a shell function, `bash -c` or `eval` after `A=(…)` or in `=(…)`, substitutions deeper than 3, a `)` or `(` moving its end, a backslash-newline between `$` and `(`) SHALL pass, as SHALL a wrapper option taking a value, a git alias, a configured `+` refspec or mirror and a `python3` or `node` heredoc body, pinned by tests.
+
+#### Scenario: A known bypass closed
+- **WHEN** a change makes `guard` refuse one of these forms
+- **THEN** the known-limit test fails until the form moves to the refused tests and `docs/hooks.md`
+
+#### Scenario: A known false refusal
+- **WHEN** the agent runs `A=(1 2); git commit -m "a; git push -f later"`, a form whose quotes the reader ignores
+- **THEN** it is refused, as the merge guard refuses the same form, and the test pins it
+
+#### Scenario: History forms of the bypasses
+- **WHEN** the agent runs `echo x | xargs git push -f`, `sudo -u x git push -f`, `env -u X git push -f`, `f(){ git reset --hard; }; f`, `A=(1 2) bash -c 'git push -f'`, `caffeinate -t 5 git push -f`, `git config alias.fp 'push --force'; git fp`, `git -c remote.origin.push=+main:main push origin`, `git -c remote.origin.mirror=true push origin` or a `python3 <<'EOF'` or `node <<'EOF'` body running `git push --force`
+- **THEN** each command passes, pinned by the known-limit test

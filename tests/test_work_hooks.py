@@ -241,6 +241,9 @@ class Isolation(unittest.TestCase):
 
 # ---------- guard: secrets, models, roles ----------
 
+OVERRIDE_WRITE = "echo 'export " + wh.OVERRIDE_VAR + "=1' %s"
+
+
 class Secrets(HookCase):
     def test_secrets_in_bash_and_writes(self):
         assert bash("cat .env"), "cat .env"
@@ -335,6 +338,12 @@ class SecretChecksFailClosed(HookCase):
                     {"tool_name": "Bash", "tool_input": {"command": None}}, {"tool_name": "Write", "tool_input": None}):
             with self.subTest(inp):
                 self.assertIsNone(self.answer(inp), "an absent or null field passes as before")
+        for name, inp in (("guard input", {"tool_input": ["x"]}), ("guard input", {"tool_input": {"command": "ls"}, "cwd": 5}),
+                          ("guard_secrets_bash", {"tool_input": {"command": ["cat", ".env"]}})):
+            with self.subTest("Monitor", inp=inp):
+                self.assert_refused(self.answer(dict(inp, tool_name="Monitor")), name, "TypeError")
+        self.assertIsNone(self.answer({"tool_name": "Monitor", "tool_input": {"ws": {"url": "wss://x.example/s"}, "description": "d"}}),
+                          "a WebSocket watch has no command")
         self.assertIsNone(self.answer({"tool_name": "AskUserQuestion", "tool_input": 0, "cwd": 5}), "another tool passes as before")
         self.assertIn("guard TypeError", self.log_text())
 
@@ -432,6 +441,13 @@ class SkillShellGuard(HookCase):
         for words in (("| `guard` | PreSkillShellCommand |",), ("2.1.332", "install --hooks", "startup dialog"),
                       ("Downgrading", "your own entry stays"), ("Other clients", "older than 2.1.332"),
                       ("PowerShell-only forms",), ("Codex has no such event",), ("`PreSkillShellCommand` event", "errors.log")):
+            with self.subTest(words):
+                self.assertTrue(any(all(w in l for w in words) for l in docs), words)
+
+    def test_monitor_mirror_and_graphql_in_the_docs(self):
+        docs = open(os.path.join(os.path.dirname(os.path.dirname(HOOK)), "docs", "hooks.md")).read().splitlines()
+        for words in (("`Monitor`", "Bash command gets"), ("a forced push", "`--mirror`"), ("Known bypasses that pass", "`remote.<name>.mirror`"),
+                      ("Known bypasses that pass", "`mergePullRequest`")):
             with self.subTest(words):
                 self.assertTrue(any(all(w in l for w in words) for l in docs), words)
 
@@ -544,6 +560,30 @@ class Models(HookCase):
         assert bash("echo SOLO_SDD_EXPENSIVE_OK=1 >| ~/.zshrc") and bash("echo SOLO_SDD_EXPENSIVE_OK=1 >> ~/.zshenv"), ">| and zshenv"
         assert bash("launch" + "ctl setenv SOLO_SDD_EXPENSIVE_OK 1"), "setenv"
         assert not bash("grep -rn SOLO_SDD_EXPENSIVE_OK global") and not bash("SOLO_SDD_EXPENSIVE_OK=1 python3 tests/test_work_hooks.py"), "search and command environment"
+
+    def test_agent_cannot_enable_override_tee(self):
+        tees = ("tee --append ~/.zshrc", "tee -a -- ~/.zshrc", "tee /dev/null ~/.zshrc", "tee /dev/null > /tmp/x ~/.zshrc",
+                "sudo tee --append ~/.zshrc", "tee --append ~/.claude/settings.json", 'tee -a -- "$HOME/.zshrc"', "xargs tee --append ~/.zshrc",
+                "sudo -u me tee --append ~/.zshrc", "tee -a /tmp/a 2>&1 ~/.zshrc", "tee -ai ~/.zshrc")
+        for c in tees:
+            assert bash(OVERRIDE_WRITE % ("| " + c)), c
+        for c in tees[:3]:
+            assert bash('bash -c "echo %s=1 | %s"' % (wh.OVERRIDE_VAR, c)), "bash -c: " + c
+            assert bash("%s <<'EOF'\nexport %s=1\nEOF" % (c, wh.OVERRIDE_VAR)), "heredoc: " + c
+            assert bash("A=(1 2) %s <<< %s=1" % (c, wh.OVERRIDE_VAR)), "after an array assignment: " + c
+        for c in ("grep %s ~/.zshrc | tee --append /tmp/out", "echo %s | tee --append /tmp/out; cat ~/.zshrc", "tee --append /tmp/%s < ~/.zshrc"):
+            assert not bash(c % wh.OVERRIDE_VAR), "tee writes no carrier file: " + c
+
+    @marks.slow
+    def test_agent_cannot_enable_override_broken_input_around_tee(self):
+        x = "echo %s=1" % wh.OVERRIDE_VAR
+        for c in (x + ' | tee --append ~/.zshrc "x', x + " | tee --append ~/.zshrc $(echo x", x + "a" * 200_000 + " | tee --append ~/.zshrc",
+                  "echo x\\\n" * 25_000 + "; " + x + " | tee --append ~/.zshrc",
+                  "echo " + "$(" * 5_000 + "x" + ")" * 5_000 + "; " + x + " | tee --append ~/.zshrc"):
+            t = cpu()
+            why = reason({"tool_name": "Bash", "tool_input": {"command": c}})
+            assert wh.OVERRIDE_VAR in why, (c[:60], why)  # tearDown: no errors.log line
+            assert cpu() - t < 20, (c[:60], cpu() - t)
 
     def test_owner_only_expensive_override_property(self):
         cased = st.sampled_from(["EXPENSIVE_OK", "expensive_ok", "Expensive_Ok", "eXpEnSiVe_oK"])
@@ -2574,7 +2614,8 @@ KNOWN_MERGE_BYPASSES = ("echo 5 | xargs gh pr merge", "find . -maxdepth 0 -exec 
                         # a quote inside a word after A=(…) or in =(…): the quotes-ignored read strips quotes only at word ends
                         "A=(1 2) 'g'h pr merge 5", "cat =(gh p''r merge 5)",
                         'echo "$(echo "$(echo "$(echo "$(gh pr merge 5)")")")"', 'echo "$(echo "`gh pr merge 5; grep ")" f`")"',
-                        "echo $(echo '(') $(echo '(') $(echo '(') \"$(gh pr merge 5)\"", 'echo "x\n$\\\n(gh pr merge 5)"')
+                        "echo $(echo '(') $(echo '(') $(echo '(') \"$(gh pr merge 5)\"", 'echo "x\n$\\\n(gh pr merge 5)"',
+                        "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"X\"}) { clientMutationId } }'")
 KNOWN_MERGE_FALSE_REFUSALS = ('git commit -m "fix #42 (gh pr merge is refused)"', 'git commit -m "fix #42; gh pr merge later"',
                               "git commit -m 'fix #42\ngh pr merge later'", "echo ${X} 'a | gh pr merge 5'", "gh pr merge --help",
                               "gh api repos/o/r/pulls/5/merge", 'A=(x y); git commit -m "a; gh pr merge later"')
@@ -2693,6 +2734,8 @@ HISTORY_REFUSED = ("git push --force", "git push -f origin x", "git push -fu ori
                    "git push origin -- +main", "git -C ../repo push -f", "/usr/bin/git push -f", "sudo git push -f",
                    "env GIT_TRACE=1 git push -f", "command git push -f", "time git push -f", "git push --force-with-lease=main:abc origin",
                    "git push -uf origin x", "cd x && git push -f",
+                   # A mirror push
+                   "git push --mirror origin", "git push --mir origin", "git -C ../repo push --mirror",
                    # a group, a negation or a redirection before the program, a git global option taking the next word
                    "( git push -f )", "{ git push -f; }", "cd /tmp && { git push -f origin x; }", "! git push -f", "time ( git push -f )",
                    "( git reset --hard )", ">/dev/null git push -f", "2>&1 git push -f", "> out.log git reset --hard",
@@ -2740,6 +2783,7 @@ KNOWN_HISTORY_BYPASSES = (
     "echo $(echo '(') $(echo '(') $(echo '(') \"$(git reset --hard)\"", 'echo "x\n$\\\n(git push -f)"',
     "caffeinate -t 5 git push -f", "exec -a N git push -f", "npx -p x git push -f", "time -o /tmp/x git push -f", "sudo -Hu root git push -f",
     "git config alias.fp 'push --force'; git fp origin main", "git -c remote.origin.push=+main:main push origin",
+    "git -c remote.origin.mirror=true push origin",
     "python3 <<'EOF'\nimport subprocess\nsubprocess.run(['git', 'push', '--force'])\nEOF",
     "node <<'EOF'\nrequire('child_process').execSync('git push --force')\nEOF")
 KNOWN_HISTORY_FALSE_REFUSALS = ('A=(1 2); git commit -m "a; git push -f later"',)
@@ -2747,7 +2791,7 @@ KNOWN_HISTORY_FALSE_REFUSALS = ('A=(1 2); git commit -m "a; git push -f later"',
 PUSH_PLAIN = ["-u", "-v", "-q", "--tags", "--atomic", "--prune", "--follow-tags", "-o ci.skip", "--push-option=x", "--repo origin",
               "--recurse-submodules check", "-uv", "-n"]
 PUSH_FORCE = ["--force", "-f", "-fu", "-uf", "-vfq", "-fn", "-qf", "--force-with-lease", "--force-with-lease=main:abc", "--force-if-includes",
-              "--force-w", "--force-wi", "--force-with", "+main", "+refs/heads/x:refs/heads/x"]
+              "--force-w", "--force-wi", "--force-with", "--mirror", "--mir", "+main", "+refs/heads/x:refs/heads/x"]
 PUSH_VALUE = ["-o %s", "--push-option %s", "--repo %s", "--receive-pack %s", "--exec %s", "-uo %s"]
 RESET_PLAIN = ["-q", "--soft", "--mixed", "--no-refresh", "HEAD", "HEAD~1", "origin/main"]
 RESET_HARD = ["--hard", "--h", "--ha", "--har"]
@@ -2839,6 +2883,48 @@ class HistoryGuard(HookCase):
         for sub, names in (("push", wh.PUSH_FORCE_OPTS + wh.PUSH_VALUE_OPTS), ("reset", (wh.RESET_HARD_OPT,))):
             for n in names:
                 assert re.search(r"--(\[no-\])?%s\b" % re.escape(n[2:]), helps[sub]), (sub, n)
+
+
+class MonitorGuard(HookCase):
+    """Requirement: Monitor commands guarded."""
+
+    def setUp(self):
+        super().setUp()
+        self.tree = os.path.join(H, "tree")
+        os.makedirs(os.path.join(self.tree, "solo-sdd/changes/x"))
+        subprocess.run(["git", "init", "-q", self.tree], check=True, capture_output=True)
+        open(os.path.join(self.tree, "solo-sdd/changes/x/CLAIM"), "w").write("claude 2026-10-17 session=OTHER\n")
+
+    def why(self, tool, command):
+        out = run("guard", {"session_id": "S1", "cwd": self.tree, "tool_name": tool, "tool_input": {"command": command, "description": "d"}})
+        return out["hookSpecificOutput"]["permissionDecisionReason"] if out else None
+
+    def test_monitor_commands_guarded_the_refused_forms(self):
+        for command, word in (("tail -f .env", ".env"), ("git push --force", "forced push"), (OVERRIDE_WRITE % ">> ~/.zshrc", wh.OVERRIDE_VAR),
+                              ("codex exec -m gpt-6-astra 'x'", "model"), ("codex --worktree", "worktree"),
+                              ("gh pr merge 5", "sdd-pr.py merge"), ("solo-sdd archive x", "Archiving is not allowed")):
+            why = self.why("Monitor", command)
+            assert why and word in why and why == self.why("Bash", command), (command, why)
+        assert self.why("Monitor", "tail -f app.log") is None, "a plain watch"
+
+    def test_monitor_commands_guarded_a_watch_of_another_sessions_claim(self):
+        d = os.path.join(self.tree, "solo-sdd/changes/y")
+        os.makedirs(d)
+        assert self.why("Monitor", "until [ -f solo-sdd/changes/y/CLAIM ]; do sleep 1; done") is None
+        open(os.path.join(d, "CLAIM"), "w").write("codex 2026-10-17\n")
+        out = run("guard", {"session_id": "S1", "cwd": self.tree, "tool_name": "Write",
+                            "tool_input": {"file_path": os.path.join(d, "a.md"), "content": "x"}})
+        assert out and out["hookSpecificOutput"]["permissionDecision"] == "deny", "the watched CLAIM is another agent's"
+
+    @settings(max_examples=150, deadline=None)
+    @given(st.sampled_from(["", "sudo ", "cd sub && ", "true; ", "TS=$(date +%s) ", "while true; do ", "bash -c '", "echo \"$("]),
+           st.sampled_from(["cat .env", "printenv", "git push -f", "git push --mirror", "git reset --hard", "gh pr merge 5", "solo-sdd archive x",
+                            "codex --worktree", "codex exec -m gpt-6-astra x", "git worktree add /opt/x", "tail -f app.log", "git status", "ls"]),
+           st.sampled_from(["", " | grep x", "; ls", " && echo ok", "'", ")\"", " 2>&1"]))
+    def test_monitor_commands_guarded_same_answer_property(self, before, command, after):
+        c = before + command + after
+        assert self.why("Monitor", c) == self.why("Bash", c), c
+
 
 # ---------- Requirements: Checks without the policy, Hook errors in the session context, Error log size (work-hooks-subagents)
 # and Test model allowlist (model-guard). The hook reads model-policy.json next to itself: a copy of the hook in its own folder,

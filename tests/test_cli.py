@@ -967,6 +967,7 @@ class Hooks(unittest.TestCase):
         self.assertEqual(inproc(self.home, "install", "--hooks")[0], 0)
         m = [g["matcher"] for g in json.loads(self.get())["hooks"]["PreToolUse"] if g["hooks"][0]["command"].endswith('"$f" guard')]
         self.assertTrue(m and {"Read", "Grep", "Bash"} <= set(m[0].split("|")), m)
+        self.assertEqual(m[0].split("|").count("Monitor"), 1, m)
 
     def test_depth_changed_by_human_is_not_ours(self):
         self.put(json.dumps(MINE))

@@ -1894,6 +1894,12 @@ def guard_override_write(tool, ti, path):
         deny("Writing %s into %s is denied: only the owner turns on the model rules bypass, outside an agent session." % (OVERRIDE_VAR, path))
 
 
+def tee_writes_config(w):
+    """The words of one command, quotes removed, hold a tee (behind xargs or sudo -u too) with a carrier file after it."""
+    k = next((k for k, x in enumerate(w) if os.path.basename(x) == "tee"), len(w))
+    return any(is_env_config(x) for x in w[k + 1:])
+
+
 def guard_override_bash(cmd):
     if OVERRIDE_VAR not in cmd:
         return
@@ -1901,7 +1907,7 @@ def guard_override_bash(cmd):
     names = r"[\"']?[^\s;&|]*(?:%s|\.claude/settings(?:\.local)?\.json)" % "|".join(re.escape(n) for n in PROFILES)
     writes = re.search(r"(?:>[>|]?|\btee\b(?:\s+-\w+)*)\s*" + names, cmd) or \
         re.search(r"\bsed\s+[^;&|\n]*-\w*i[^;&|\n]*?\s" + names, cmd)
-    if re.search(r"launchctl\s+setenv", cmd) or writes:
+    if re.search(r"launchctl\s+setenv", cmd) or writes or command_runs(command_text(cmd), cmd, tee_writes_config):
         deny("The command carries %s into the environment of future sessions. Only the owner turns on the model rules bypass." % OVERRIDE_VAR)
 
 
@@ -2728,6 +2734,14 @@ def gh_merges(cmd, depth=0, subs=None, match=gh_merge_words):
     return False
 
 
+def command_runs(text, raw, match):
+    """Whether a command of the line passes match. text is command_text: messages, patterns and heredoc bodies for text
+    readers are cut. Its substitutions are taken from raw: strip_message requotes a part, which hides a heredoc marker
+    inside its substitution. A form it cannot cut (UNREADABLE) is read once more with quotes ignored."""
+    return gh_merges(text, subs=substituted(strip_heredocs(raw)), match=match) or bool(
+        UNREADABLE.search(text) and gh_merges_unquoted(text, match))
+
+
 def gh_merges_unquoted(cmd, match=gh_merge_words):
     """For a form whose quotes this reader cannot follow (UNREADABLE): every stretch between shell separators, quotes
     ignored, is read as a command, so a gh merge hidden by a moved quote boundary is found; a message or comment that
@@ -2740,10 +2754,7 @@ def gh_merges_unquoted(cmd, match=gh_merge_words):
 
 
 def guard_merge(text, cwd, raw):
-    """text is command_text: messages, patterns and heredoc bodies for text readers are cut. Its substitutions are taken
-    from raw: strip_message requotes a part, which hides a heredoc marker inside its substitution. A form it cannot cut
-    (UNREADABLE) is read once more with quotes ignored."""
-    if not (gh_merges(text, subs=substituted(strip_heredocs(raw))) or UNREADABLE.search(text) and gh_merges_unquoted(text)):
+    if not command_runs(text, raw, gh_merge_words):
         return
     root = git_root(cwd)
     if root and os.path.isdir(os.path.join(root, "solo-sdd")):
@@ -2751,10 +2762,10 @@ def guard_merge(text, cwd, raw):
 
 
 # git's own option names (`git push -h`, `git reset -h`); a test checks them against the git on PATH
-PUSH_FORCE_OPTS = ("--force", "--force-with-lease", "--force-if-includes")
+PUSH_FORCE_OPTS = ("--force", "--force-with-lease", "--force-if-includes", "--mirror")
 PUSH_VALUE_OPTS = ("--repo", "--receive-pack", "--exec", "--push-option", "--recurse-submodules")
 RESET_HARD_OPT = "--hard"
-HISTORY_RULE = ("A forced push and a hard reset are refused: the global rules (section 13) say \"No `--force` and no "
+HISTORY_RULE = ("A forced push (`--mirror` is one) and a hard reset are refused: the global rules (section 13) say \"No `--force` and no "
                 "`git reset --hard`\". Instead of a forced push, make a new commit and push it normally; instead of a hard "
                 "reset, keep the work with `git stash` or drop one file's edits with `git restore <path>`.")
 
@@ -2805,8 +2816,7 @@ def git_history_words(w):
 
 def git_history_runs(text, raw):
     """A forced push or a hard reset run, read as guard_merge reads a merge (Forced push refused, Hard reset refused)."""
-    return gh_merges(text, subs=substituted(strip_heredocs(raw)), match=git_history_words) or bool(
-        UNREADABLE.search(text) and gh_merges_unquoted(text, git_history_words))
+    return command_runs(text, raw, git_history_words)
 
 
 def guard_history(text, raw):
@@ -2936,7 +2946,7 @@ def fail_closed(name, fn, *args):
 
 
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-SECRET_TOOLS = WRITE_TOOLS + ("Read", "Grep", "Bash")  # the tools a secret check reads; their unreadable input fails closed
+SECRET_TOOLS = WRITE_TOOLS + ("Read", "Grep", "Bash", "Monitor")  # the tools a secret check reads; their unreadable input fails closed
 
 
 def guard_input(inp):
@@ -3012,7 +3022,7 @@ def cmd_guard(inp):
     elif tool in ("Read", "Grep"):
         fail_closed("guard_env_read", text_field, ti, "file_path")
         fail_closed("guard_env_read", guard_env_read, ti, cwd)
-    elif tool == "Bash":
+    elif tool in ("Bash", "Monitor"):
         cmd = fail_closed("guard_secrets_bash", text_field, ti, "command")
         text = fail_closed("guard_secrets_bash", command_text, cmd)
         fail_closed("guard_secrets_bash", guard_secrets_bash, text, cwd, cmd)
@@ -3022,7 +3032,8 @@ def cmd_guard(inp):
         guard_merge(text, cwd, cmd)
         guard_history(text, cmd)
         guard_archive(sid, text, cwd, inp)
-        note_claim_cmd(inp, cmd)
+        if tool == "Bash":  # a watch may outlive another session's CLAIM write: it creates no CLAIM of this session
+            note_claim_cmd(inp, cmd)
     elif tool == "Agent":
         guard_models_agent(ti, bool(inp.get("agent_id")), cwd)
     elif tool == "AskUserQuestion":
