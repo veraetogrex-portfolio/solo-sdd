@@ -20,7 +20,7 @@ Cause: the Rounds item of `skills/spec-next/acceptance.md:19` says "Every later 
 
 ## Impact
 
-`skills/spec-next/acceptance.md`, `ALGORITHM.md`, `tests/test_skill_commands.py`
+`skills/spec-next/acceptance.md`, `skills/spec-next/SKILL.md`, `ALGORITHM.md`, `tests/test_skill_commands.py`
 
 ## Out of Scope
 

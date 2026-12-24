@@ -768,6 +768,9 @@ class SkillCommandsTest(unittest.TestCase):
         rounds = nxt.split("- Rounds. ", 1)[1].split(" - ", 1)[0]
         self.assertIn("`solo-sdd config get process.review-rounds` in the project (default 5; no `solo-sdd` command: 5)",
                       rounds)
+        self.assertNotIn("Every later one is only the diff", rounds)
+        self.assertIn("Every later round's task or message holds the rules of the changed folders, or their fallback "
+                      "text, as the first round's does.", rounds)
         extra = nxt.split("- Extra round. ", 1)[1].split(" - ", 1)[0]
         for w in ("the last round is the second or later", "every `Important` open after it has all its places in "
                   "lines the rework before that round changed", "`git diff` of that rework", "without asking the owner",
@@ -780,7 +783,9 @@ class SkillCommandsTest(unittest.TestCase):
         self.assertIn("Independent acceptance: rounds <k>; extra round: ran | did not run;", nxt)
         self.assertIn("the number of rounds, whether the extra round ran,", nxt)
         algo = read("ALGORITHM.md")
-        for w in ("default 5", "one extra round runs without asking the owner", "no second extra round"):
+        for w in ("default 5", "one extra round runs without asking the owner", "no second extra round",
+                  "Later rounds read the new diff and the list of findings already given, and keep the rules of the "
+                  "changed folders"):
             self.assertIn(w, algo)
         stop = next(l for l in (REPO / "docs/stop-conditions.md").read_text(encoding="utf-8").splitlines()
                     if l.startswith("| Review: "))
