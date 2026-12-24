@@ -6,6 +6,7 @@ import unicodedata
 from solo_sdd import integration_run as R, settings
 
 NAME = "REVIEW.md"
+MOVED = "delivery.base changed by this change"
 
 
 class Refused(Exception):
@@ -30,13 +31,43 @@ def without_unconfirmed(text):
     return "".join(out)
 
 
+def own_base(top):
+    """delivery.base of the config file in the folder top ("" without the file)."""
+    try:
+        return settings.read_settings(top)["delivery.base"][0]
+    except settings.SettingsError as e:
+        raise Refused(str(e))
+    except (OSError, UnicodeDecodeError) as e:
+        raise Refused("%s: %s" % (settings.SETTINGS_FILE, getattr(e, "strerror", None) or "not UTF-8"))
+
+
+def main_checkout(top):
+    """The main checkout of the linked worktree top; top itself when it is no linked worktree, or its common git
+    folder is bare or not named .git, so git names no main checkout."""
+    dirs = git(top, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    own, _, common = dirs.decode("utf-8", "surrogateescape").rstrip("\n").partition("\n")
+    if own == common or os.path.basename(common) != ".git":
+        return top
+    main = os.path.dirname(common)
+    return top if git(main, "rev-parse", "--is-bare-repository").strip() == b"true" else main
+
+
+def base_setting(top):
+    """delivery.base for the base ref. Git shows no change of a config outside the index, so then the main checkout's
+    value counts, and a file of the worktree with another value is refused."""
+    if git(top, "ls-files", "-z", "--", settings.SETTINGS_FILE):
+        return own_base(top)
+    main = main_checkout(top)
+    value = own_base(main)
+    if main != top and os.path.lexists(os.path.join(top, settings.SETTINGS_FILE)) and own_base(top) != value:
+        raise Refused(MOVED)
+    return value
+
+
 def base_ref(top):
     """The merge base of HEAD with the base branch, in the order of integration_run.base_ref but by full ref names
     only, so a tag, a local branch named like the remote one, `@` or `HEAD` cannot stand for the base."""
-    try:
-        value = settings.read_settings(top)["delivery.base"][0]
-    except settings.SettingsError as e:
-        raise Refused(str(e))
+    value = base_setting(top)
     if not found(top, "rev-parse", "--verify", "-q", "HEAD"):
         raise Refused("no base")
     branch = found(top, "symbolic-ref", "-q", "--short", "HEAD")
@@ -82,13 +113,8 @@ def lines(cwd):
     changed = {os.fsdecode(p) for p in out.split(b"\0") if p}
     if any(p.splitlines() != [p] for p in changed):  # every line break str.splitlines knows
         raise Refused("path with a newline")
-    if settings.SETTINGS_FILE in changed:
-        try:
-            moved = base_value(top, ref) != settings.read_settings(top)["delivery.base"][0]
-        except settings.SettingsError as e:
-            raise Refused(str(e))
-        if moved:
-            raise Refused("delivery.base changed by this change")
+    if settings.SETTINGS_FILE in changed and base_value(top, ref) != own_base(top):
+        raise Refused(MOVED)
     folders = {""}
     for p in changed:
         parts = p.split("/")[:-1]

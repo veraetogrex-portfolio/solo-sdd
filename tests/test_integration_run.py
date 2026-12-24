@@ -627,6 +627,76 @@ class ReviewRules(unittest.TestCase):
                 steps()
                 self.assertEqual(rules_out(os.path.join(self.root, sub)), want)
 
+    @marks.slow
+    def test_base_of_an_unindexed_config(self):
+        """Requirement: The base of an unindexed config. Each row runs in a linked worktree of self.root."""
+        main, old, cfg = b"delivery.base: main\n", b"delivery.base: old\n", "solo-sdd/config"
+        moved = (1, "review rules: delivery.base changed by this change\n")
+        rules = (0, "=== REVIEW.md (applies to: all)\nR1\n")
+        ignored = {".gitignore": cfg + "\n"}
+        wt = os.path.join(self.root, "wt")
+        drop = lambda: git(wt, "rm", "-q", "--cached", cfg)
+
+        def ignore_and_drop():
+            write(os.path.join(wt, ".gitignore"), cfg + "\n")
+            drop()
+            git(wt, "add", ".gitignore")
+            git(wt, "commit", "-q", "-m", "drop the config")
+
+        def bare():
+            git(self.root, "config", "core.bare", "true")
+            os.remove(os.path.join(self.root, cfg))
+
+        rows = [  # name, files on main, main checkout's config, worktree's config, more steps, (exit, output)
+            ("an ignored config moves the base", ignored, main, old, None, moved),
+            ("the same base", ignored, main, main, None, rules),
+            ("not ignored", {}, main, main, None, moved),
+            ("a worktree without the config", ignored, main, None, None, rules),
+            ("no key in the worktree", ignored, main, b"", None, moved),
+            ("no key in the main checkout", ignored, b"", main, None, moved),
+            ("no file in the main checkout", ignored, None, old, None, moved),
+            ("the change drops the config from the index", {cfg: main}, main, old, ignore_and_drop, moved),
+            ("the change deletes the tracked config", {cfg: main}, main, None, drop, moved),
+            ("a bare repository", ignored, main, main, bare, rules),
+        ]
+        for name, files, in_main, in_wt, steps, want in rows:
+            with self.subTest(name):
+                self._worktree(wt, files, in_main, in_wt)
+                if steps:
+                    steps()
+                self.assertEqual(rules_out(wt), want)
+        for bad in (b"nonsense\n", b"\xff\xfe", None):  # None: a folder
+            for broken in (self.root, wt):
+                with self.subTest("a broken config", bad=bad, where=os.path.basename(broken)):
+                    self._worktree(wt, ignored, main, main)
+                    path = os.path.join(broken, cfg)
+                    os.remove(path)
+                    os.mkdir(path) if bad is None else write(path, bad)
+                    code, out = rules_out(wt)
+                    self.assertEqual((code, len(out.splitlines())), (1, 1), out)
+                    self.assertTrue(out.startswith("review rules: ") and cfg in out, out)
+
+    def _worktree(self, wt, files, in_main, in_wt):
+        """self.root on main with REVIEW.md, a branch old without it, and a linked worktree wt; the two configs
+        written (None: no file)."""
+        shutil.rmtree(self.root, ignore_errors=True)
+        write(os.path.join(self.root, "README.md"), "r\n")
+        git(self.root, "init", "-q", "-b", "main")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "first")
+        git(self.root, "branch", "old")
+        for name, data in dict(files, **{"REVIEW.md": "R1\n"}).items():
+            write(os.path.join(self.root, name), data)
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "rules")
+        git(self.root, "worktree", "add", "-q", "-b", "work", wt)
+        for top, data in ((self.root, in_main), (wt, in_wt)):
+            path = os.path.join(top, "solo-sdd", "config")
+            if data is not None:
+                write(path, data)
+            elif os.path.exists(path):
+                os.remove(path)
+
     def _settings_error(self, text):
         try:
             settings.parse_settings(text)
