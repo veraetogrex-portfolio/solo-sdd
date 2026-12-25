@@ -21,7 +21,7 @@ Scripts that read a project's `AGENTS.md` SHALL recognise only the English headi
 - **THEN** the plan prints a `waiting:` line with the reason `limit`, and no Cyrillic letter
 
 ### Requirement: Old keywords are named, not ignored silently
-When a script or `solo-sdd doctor` finds a pre-English heading or item from the migration table in `AGENTS.md`, it SHALL print one line naming the file and the command `solo-sdd migrate-agents`. The old item SHALL NOT take effect.
+When a script, `solo-sdd config` or `solo-sdd doctor` finds a pre-English heading or item from the migration table in `AGENTS.md`, it SHALL print one line naming the file and the command `solo-sdd migrate-agents`. The old item SHALL NOT take effect.
 
 #### Scenario: Old project
 - **WHEN** `AGENTS.md` has the pre-English Working copy heading with the pre-English orchestrator limit item set to 3
@@ -34,6 +34,10 @@ When a script or `solo-sdd doctor` finds a pre-English heading or item from the 
 #### Scenario: Doctor
 - **WHEN** `solo-sdd doctor` runs in such a project
 - **THEN** a `warn agents:` line names the old keywords found by their English names and the migrate command
+
+#### Scenario: The config command
+- **WHEN** `solo-sdd config get delivery.mode` or `config list` runs in a project whose `AGENTS.md` has the pre-English mode item and whose `solo-sdd/config` does not set the key
+- **THEN** stdout is as without the item (the default value; for `list` with its source), stderr has once the line with `AGENTS.md` and `solo-sdd migrate-agents`, and the exit code is 0
 
 ### Requirement: AGENTS.md migration
 `solo-sdd migrate-agents [folder]` SHALL print a unified diff that renames the pre-English headings and items of the migration table in `<folder>/AGENTS.md` to English and SHALL change the file only with `--write`. Other text SHALL stay byte for byte. A second run SHALL report no changes.

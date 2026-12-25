@@ -167,6 +167,10 @@ A copy between two trees asks about links on the side it writes as on the side i
 
 Refined on 2026-12-25 (fix-writes-through-links): the readers of a project refused links leading out of it, but each command wrote with its own plain `open`, so a link a cloned repository holds sent the write to a file outside; the check of the real path moved into the one function every project write passes, called before the first write, and a read that fails on such a link names it too.
 
+Refined on 2026-12-25 (fix-init-refusals-and-old-keywords): a falsy value is an edge form also when its type is right. `init --reconfigure` read a flag by its truth, so the empty value a person named for `git.ignore` was dropped without a word and the old value was judged in its place; a named value is told from no value by its key. The refusals that depend on the project moved into the one function `config set`, the settings screen and `init` ask before a write.
+
+Line in `AGENTS.md` until 2026-12-25 (the second that day): Every edge form of an input (digits, a closed stdin, line endings, links, escaping, an over-long text, a long run or token a pattern backtracks on, a wrapper option's value, a falsy wrong type) is checked at one point all readers and writers pass, never on one path or behind one caller's switch. ([full text](LESSONS.md#input-edge-forms))
+
 Line in `AGENTS.md` until 2026-12-25: Every edge form of an input (digits, a closed stdin, line endings, links, escaping, an over-long text, a long run or token a pattern backtracks on, a wrapper option's value, a falsy wrong type) is checked at one point every reader passes, never on one path only or behind one caller's switch. ([full text](LESSONS.md#input-edge-forms))
 
 Line in `AGENTS.md` until 2026-12-18: Every edge form of an input (digits, a closed stdin, line endings, links, escaping, an over-long text, a backtracking markup run, a wrapper option's value, a falsy wrong type) is checked at one point every reader passes, never on one path only or behind one caller's switch. ([full text](LESSONS.md#input-edge-forms))
