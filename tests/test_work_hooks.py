@@ -6,7 +6,7 @@ sys.stdin are patched and stdout is captured; the git-root cache starts empty, a
 own temporary HOME (`wh-home-*`), removed when the test ends, also when it fails. `EntryPoint` runs the real
 `global/work_hooks.py` as a process, one to three times per command `main` dispatches.
 """
-import collections, contextlib, datetime, importlib.util, io, itertools, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time, unicodedata, unittest, warnings
+import collections, concurrent.futures, contextlib, datetime, importlib.util, io, itertools, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time, unicodedata, unittest, warnings
 from unittest import mock
 
 from hypothesis import given, settings, strategies as st
@@ -1661,6 +1661,38 @@ class Handback(HookCase):
         assert handback(status_msg(WORKTREE=brk), env=dict(ENV, PATH=slow + ":" + os.environ["PATH"])) is None, "git timeout passes"
         assert "Timeout" in open(elog).read(), "git timeout logged"
         os.remove(elog)
+
+    def test_git_read_holds_no_index_lock(self):
+        # a git killed by the timeout leaves its .git/index.lock behind and every later commit fails: a read takes none.
+        # git status waits on two FIFO ignore files in turn, both read after it takes the lock: released from the first,
+        # it stands at the second while the lock is looked for
+        first, second = os.path.join(H, "excludes"), os.path.join(REPO, ".git/info/exclude")
+        if os.path.exists(second):
+            os.remove(second)
+        os.mkfifo(first)
+        os.mkfifo(second)
+        git("config", "core.excludesFile", first)
+
+        def release(fifo):
+            """Lets git past the FIFO; the caller closes the writer after git ends, a git woken after the close would wait again."""
+            end = time.monotonic() + 20
+            while time.monotonic() < end:
+                try:
+                    return os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+                except OSError:  # git has not opened it yet
+                    time.sleep(0.01)
+            raise AssertionError("git never opened " + fifo)
+        for read in (wh.sh, wh.git_strict):
+            with self.subTest(read.__name__), concurrent.futures.ThreadPoolExecutor(1) as pool:
+                out = pool.submit(read, ["git", "status", "--porcelain", "--branch"], cwd=REPO, timeout=30)
+                writers = [release(first)]
+                locked = os.path.exists(os.path.join(REPO, ".git/index.lock"))
+                writers.append(release(second))
+                answer = out.result()
+                for w in writers:
+                    os.close(w)
+                assert answer.startswith("## "), "git status answered"
+                assert not locked, "git status holds .git/index.lock"
 
     def test_one_mismatch_per_archived_check(self):
         open(os.path.join(R2, "openspec/changes/arch-x/CLAIM"), "w").write("claude 2026-10-20 session=X\n")
