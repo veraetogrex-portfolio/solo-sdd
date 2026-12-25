@@ -18,5 +18,9 @@ The SessionStart `context` hook SHALL add one line `integration errors: <file>:<
 - **THEN** the context has no integration errors line
 
 #### Scenario: A bundled integration listed by name
-- **WHEN** `solo-sdd/config` has `integrations: antislop` and a session starts with the laid-out hook
+- **WHEN** `solo-sdd/config` has `integrations: antislop` and a session starts with the hook `solo-sdd install` laid out, whose recorded `_source` holds the bundled `integrations/`
 - **THEN** the context has no integration errors line; with `integrations: antislop, no-such` the line names `no-such` only
+
+#### Scenario: The bundled set cannot be found
+- **WHEN** `integrations: antislop` is set and the recorded `_source` is missing or its folder is gone
+- **THEN** the line names `antislop` and says that the bundled integrations were not found and that `solo-sdd install` records them

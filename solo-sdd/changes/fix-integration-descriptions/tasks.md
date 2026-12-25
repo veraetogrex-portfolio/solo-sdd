@@ -1,7 +1,7 @@
 ## 1. Implementation
 
-- [ ] 1.1 Rows for every scenario in the four test files; they fail on the current code: `python3 tests/test_integrations.py`, `python3 tests/test_integration_rules.py`, `python3 tests/test_integration_run.py`
-- [ ] 1.2 The fixes in `solo_sdd/integrations.py`, `solo_sdd/integration_run.py` and `global/work_hooks.py`; the copied blocks written by `scripts/sync_blocks.py`; the hook learns the bundled names from one source, never a list typed twice; the four test files pass
+- [ ] 1.1 Rows for every scenario in the four test files; they fail on the current code: `python3 tests/test_integrations.py`, `python3 tests/test_integration_rules.py`, `python3 tests/test_integration_run.py`, `python3 tests/test_work_hooks.py`
+- [ ] 1.2 The fixes in `solo_sdd/integrations.py`, `solo_sdd/integration_run.py` and `global/work_hooks.py`; the copied blocks written by `scripts/sync_blocks.py`; the hook lists the bundled names from the `integrations/` folder of `_source` in `~/.local/share/solo-sdd/state.json`, never from a typed list; the four test files pass
 - [ ] 1.3 A step in each of the three stands, and `docs/integrations.md`; the stands print every check passed
 
 ## 2. Acceptance

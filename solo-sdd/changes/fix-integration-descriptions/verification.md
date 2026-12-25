@@ -2,7 +2,7 @@
 
 1. In a temporary project with an enabled `mc` that has rules: a broken line in its description, then `solo-sdd init --yes` exits 1 naming the file and `AGENTS.md` keeps the section.
 2. `git mv r.py r.txt` and `solo-sdd check --point checks --changed` runs the check of `applies: *.py`.
-3. The `context` hook by its entry point (`work_hooks.py context`, JSON on stdin) in a project with `integrations: antislop` prints no `integration errors`. The stands `tests/stands/integration-rules.py`, `tests/stands/integration-run.py` and `tests/stands/integration-doctor.py` hold one step each and print every check passed.
+3. After `solo-sdd install` into a temporary home, the laid-out `context` hook by its entry point (`~/.claude/hooks/work_hooks.py context`, JSON on stdin) in a project with `integrations: antislop` prints no `integration errors`. The stands `tests/stands/integration-rules.py`, `tests/stands/integration-run.py` and `tests/stands/integration-doctor.py` hold one step each and print every check passed.
 
 ## Needs
 
@@ -22,4 +22,10 @@ none
 
 ## Decisions Without Owner
 
-<!-- Filled during apply: choices made without asking, and new changes created for out-of-scope work. -->
+- analyze: `integrations disable other` with an enabled broken `mc` contradicted "Integrations command" → refused with exit 1, config and block unchanged, "Integrations command" is MODIFIED — the settings line and the block change together, as for a refused `rules.md`; dropping the config line alone was rejected.
+- analyze: `disable` of a stale name while another enabled one is broken → refused too, one rule for every call that rewrites the block.
+- analyze: two broken enabled integrations → `disable` of one is refused naming the other's file, as "Rules text refused" does; the way out is to repair the named file. Disabling one while the block keeps a stale section was rejected.
+- analyze: where the hook, laid out alone, finds the bundled set → `<_source>/integrations` by `state.json`, which `install` writes and `doctor` already compares; a typed list and a new state key were rejected. When it is not found the line stays and names `solo-sdd install`.
+- analyze: the four test files, the review scenario, the old path on stdin, a key without a line, "write no file", the names of neighbouring changes, the wording of the bound → fixed in the artifacts.
+- analyze: an enabled name whose folder is gone → Out of Scope, with the reason.
+- analyze: the `stop` hook counts only files the session edited → its scenario says so; a rename by the shell alone is seen when Claude Code reports the old path in `bashEditDiff`, not checked here.
