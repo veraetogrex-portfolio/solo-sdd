@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Comments in a spec
-`solo-sdd validate` SHALL read a delta and a main spec with their HTML comments blanked, as `solo-sdd archive` applies them, a comment in a code block or a code span staying text: a requirement, a scenario, a step or a section header in a comment SHALL count as absent.
+`solo-sdd validate`, `archive` and `list --specs` SHALL read a delta and a main spec by one reader that blanks their HTML comments, a comment sign in a code block or a one-line code span staying text and an unclosed comment running to the end of the file: a requirement, a scenario, a step or a section header in a comment SHALL count as absent.
 
 #### Scenario: A scenario in a comment
 - **WHEN** the only `#### Scenario:` of a requirement stands inside a comment
@@ -14,8 +14,8 @@
 - **THEN** `validate` finds the scenario, exit 0
 
 #### Scenario: One reading in validate and archive
-- **WHEN** a delta drawn of requirements, scenarios, comments, open comments and code blocks passes `validate`, and `archive` runs
-- **THEN** every requirement `validate` counted is in the main spec, and no other
+- **WHEN** a main spec and a delta, each drawn of requirements, scenarios, comments, open comments and code blocks, pass `validate`, and `archive` runs
+- **THEN** the requirements `validate` counts in the written main spec are those it counted in the old one with the counted changes of the delta applied, and no other
 
 ## MODIFIED Requirements
 

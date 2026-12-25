@@ -1,6 +1,6 @@
 ## Live Scenario
 
-1. In a temporary project: the change of the reproduction gives exit 1 in `solo-sdd validate` and `solo-sdd archive`; without the comment signs both exit 0 and `solo-sdd list --specs` counts one requirement more.
+1. `python3 tests/stands/commented-delta.py` in a temporary project of its own, through the `solo-sdd` command: the change of the reproduction gives exit 1 in `solo-sdd validate` and `solo-sdd archive`; without the comment signs both exit 0 and `solo-sdd list --specs` counts one requirement more; a delta that modifies a requirement in a comment of the main spec gives exit 1 in both and changes no file.
 2. `python3 -m solo_sdd validate --all` in this repository gives `0 errors`.
 
 ## Needs
@@ -21,4 +21,7 @@ none
 
 ## Decisions Without Owner
 
-<!-- Filled during apply: choices made without asking, and new changes created for out-of-scope work. -->
+- analyze: `archive` read a main spec with its comments, so a delta could modify a requirement inside a comment and lose the closing sign → `archive` uses the same reader, keeps the comments and refuses a requirement they would hide; blanking the main spec on archive was rejected, it would delete the owner's comments.
+- analyze: whose is a comment between two requirements → the requirement above it, so MODIFIED or REMOVED of that one takes the comment along — the block always ran to the next header; keeping such comments apart was rejected as a second notion of a block.
+- analyze: what the refusal for a hidden requirement covers → the counted requirements of the written spec differ from the old ones with the delta applied — it catches a hidden and an uncovered requirement, and a commented or fenced example stays allowed.
+- analyze (repeat): squeezed blank lines inside a comment and a comment on a renamed header line were lost → both kept, a scenario and a task for each.

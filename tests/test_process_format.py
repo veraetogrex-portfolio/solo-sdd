@@ -433,6 +433,100 @@ class ValidateDryRunsDeltasProperty(unittest.TestCase):
         self.assertEqual((bool(got), archive_refuses), (expected, expected), (main, section, renamed, got))
 
 
+def commented(text):
+    return "<!--\n%s-->\n" % text
+
+
+class CommentsInASpec(Base):
+    FOO = "solo-sdd/changes/demo/specs/foo/spec.md"
+
+    def test_the_requirement_in_a_comment(self):
+        """Requirement: New capability purpose, the scenario The requirement in a comment."""
+        put_change(self.root, "demo", **{"specs/foo/spec.md": None, "specs/bar/spec.md":
+                                         "## ADDED Requirements\n\n" + commented(REQ % ("X", "do x")),
+                                         "verification.md": VERIFICATION + "\n## Result\n\nRan.\n",
+                                         "tasks.md": TASKS.replace("- [ ] 1.1", "- [x] 1.1")})
+        os.remove(os.path.join(self.root, self.FOO))
+        before = snapshot(self.root)
+        self.assertEqual(self.rules("demo"), [("solo-sdd/changes/demo/proposal.md", "no deltas")])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(pc.run(["archive", "demo", "--yes"], self.root), 1)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_scenario_step_and_section_in_a_comment(self):
+        head, scenario = (REQ % ("X", "do x")).split("#### Scenario")
+        for body, rule in ((head + commented("#### Scenario" + scenario), "no scenario"),
+                           ((REQ % ("X", "do x")).replace("- **THEN** b", "<!-- - **THEN** b -->"), "scenario step")):
+            put_change(self.root, "demo", **{"specs/foo/spec.md": PURPOSE + "## ADDED Requirements\n\n" + body})
+            write(self.root, "solo-sdd/specs/bar/spec.md", MAIN.split("### ")[0] + body)
+            self.assertEqual(self.rules(), [("solo-sdd/specs/bar/spec.md", rule), (self.FOO, rule)])
+        write(self.root, "solo-sdd/specs/bar/spec.md", MAIN)
+        put_change(self.root, "demo", **{"specs/foo/spec.md": PURPOSE + "<!-- ## ADDED Requirements -->\n" + REQ % ("X", "x")})
+        self.assertEqual(self.rules(), [(self.FOO, "not a delta section")])
+
+    def test_a_commented_modification_exempts_no_main_length(self):
+        write(self.root, "solo-sdd/specs/bar/spec.md", MAIN.replace("do y", "a" * 600))
+        put_change(self.root, "demo", **{"specs/bar/spec.md": "## MODIFIED Requirements\n\n" + commented(REQ % ("Y", "y"))})
+        self.assertEqual(self.rules(), [("solo-sdd/specs/bar/spec.md", "requirement too long")])
+
+    def test_a_comment_sign_in_code(self):
+        put_change(self.root, "demo", **{"specs/foo/spec.md": DELTA.replace("do x", "read `<!--`")})
+        self.assertEqual(self.errs(), [])
+
+
+# %s is a name unique to the piece
+ONE = REQ % ("%s", "do it")
+PIECES = {"req": ONE, "commented": "<!--\n" + ONE + "-->\n", "inline": "<!-- note %s -->\n", "open": "<!-- open %s\n",
+          "close": "-->" + ONE, "fence": "```\n" + ONE + "```\n", "open fence": "```\n%s\n",
+          "span": "Reads `<!--` of %s.\n", "bare": "### Requirement: %s\nThe system SHALL.\n",
+          "scenario": "#### Scenario: %s\n- **WHEN** a\n- **THEN** b\n"}
+PIECE = st.sampled_from(["req"] * 4 + sorted(PIECES))
+
+
+class CommentsInASpecProperty(unittest.TestCase):
+    @settings(max_examples=200, deadline=None)
+    @given(st.lists(PIECE, max_size=6), st.lists(PIECE, min_size=1, max_size=6), st.booleans())
+    @example(["req"], ["req", "commented"], False)
+    @example(["req", "open"], ["req"], False)
+    @example(["req", "commented", "req"], ["span", "req", "fence", "open"], True)
+    @example(["req", "open", "close"], ["req"], True)
+    def test_comments_in_a_spec_one_reading_in_validate_and_archive(self, main, delta, modify):
+        """Requirement Comments in a spec: what validate counts in the written main spec is what it counted in the old one
+        with the counted changes of the delta applied."""
+        body = lambda kinds, tag: "".join(PIECES[k] % ("%s%d" % (tag, i)) + "\n" for i, k in enumerate(kinds))
+        text = "## ADDED Requirements\n\n" + body(delta, "N")
+        if modify:
+            text = "## MODIFIED Requirements\n\n" + REQ % ("M0", "changed") + "\n" + text
+        counted = {}
+
+        def spy(kind, real):
+            def call(lines, mask, *kinds):
+                found = real(lines, mask, *kinds)
+                if not kinds:
+                    counted[kind] = [n for n, _, _ in found]
+                return found
+            return call
+
+        with tempfile.TemporaryDirectory() as t:
+            write(t, "solo-sdd/project.md", "Intent: a toy.\n")
+            write(t, "solo-sdd/specs/bar/spec.md", "# bar\n\n## Purpose\n\nBar.\n\n## Requirements\n\n" + body(main, "M"))
+            put_change(t, "demo", **{"specs/foo/spec.md": None, "specs/bar/spec.md": text,
+                                     "tasks.md": TASKS.replace("- [ ] 1.1", "- [x] 1.1"),
+                                     "verification.md": VERIFICATION + "\n## Result\n\nRan.\n"})
+            tree = pathlib.Path(t) / "solo-sdd"
+            with mock.patch.object(pf, "main_blocks", spy("main", pf.main_blocks)), \
+                    mock.patch.object(pf, "delta_blocks", spy("delta", pf.delta_blocks)), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                errs = pf.validate(tree)
+                old, new = counted["main"], counted["delta"]
+                code = pc.run(["archive", "demo", "--yes"], t)
+                if errs:
+                    return
+                self.assertEqual(code, 0, out.getvalue())
+                pf.validate(tree)
+        self.assertEqual(counted["main"], old + [n for n in new if n != "M0"], (main, delta))
+
+
 class Output(Base):
     def test_without_openspec(self):
         self.assertEqual(cli(self.root, "--all", path="/usr/bin:/bin"), (0, "0 errors\n"))

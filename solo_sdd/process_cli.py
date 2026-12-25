@@ -34,14 +34,15 @@ def read_delta(path):
     return "\n".join(pf.read_doc(path))
 
 
-def blocks(lines, mask):
-    """(preamble lines, [[name, raw]]) of a section body: a block runs from `### Requirement:` to the next one or `##`."""
+def blocks(lines, mask, plain):
+    """(preamble lines, [[name, raw]]) of a section body: a block runs from `### Requirement:` to the next one or `##`;
+    plain is the lines with comments blanked, where the headers are read."""
     pre, out = [], []
-    for line, m in zip(lines, mask):
-        req = None if m else pf.DELTA_REQ.match(line)
+    for line, m, p in zip(lines, mask, plain):
+        req = None if m else pf.DELTA_REQ.match(p)
         if req:
             out.append([norm(req.group(1)), [line]])
-        elif not m and pf.H2.match(line):
+        elif not m and pf.H2.match(p):
             break
         elif out:
             out[-1][1].append(line)
@@ -51,23 +52,26 @@ def blocks(lines, mask):
 
 
 def split_main(text):
-    """(before, header, preamble, blocks, after) of a main spec around its `## Requirements` section."""
+    """(before, header, preamble, blocks, after) of a main spec around its `## Requirements` section; a header in an
+    HTML comment does not count, the comments stay in the parts."""
     lines = text.split("\n")
-    mask = pf.fence_mask(lines)
-    h = next((i for i, l in enumerate(lines) if not mask[i] and REQUIREMENTS.match(l)), None)
+    plain = pf.blank_comments(lines)
+    mask = pf.fence_mask(plain)
+    h = next((i for i, l in enumerate(plain) if not mask[i] and REQUIREMENTS.match(l)), None)
     if h is None:
         return text, "## Requirements", "", [], ""
-    end = next((i for i in range(h + 1, len(lines)) if not mask[i] and pf.H2.match(lines[i])), len(lines))
-    pre, found = blocks(lines[h + 1:end], mask[h + 1:end])
+    end = next((i for i in range(h + 1, len(lines)) if not mask[i] and pf.H2.match(plain[i])), len(lines))
+    pre, found = blocks(lines[h + 1:end], mask[h + 1:end], plain[h + 1:end])
     return "\n".join(lines[:h]), lines[h], "\n".join(pre), found, "\n".join(lines[end:])
 
 
 def collapse(text):
-    """Runs of blank lines outside code blocks become one blank line."""
+    """Runs of blank lines outside code blocks and HTML comments become one blank line."""
     lines = text.split("\n")
+    plain = pf.blank_comments([l or " " for l in lines])  # an empty line stays " " only outside a comment
     out = []
-    for line, m in zip(lines, pf.fence_mask(lines)):
-        if not m and line == "" and out and out[-1] == "":
+    for line, m, p in zip(lines, pf.fence_mask(plain), plain):
+        if not m and line == "" and p and out and out[-1] == "":
             continue
         out.append(line)
     return "\n".join(out)
@@ -88,7 +92,7 @@ def parse_delta(text, lenient=False):
         if title == "purpose" and plan["purpose"] is None:
             plan["purpose"] = "\n".join(body).strip()
         elif kind in ("added", "modified"):
-            plan[kind] += blocks(body, bmask)[1]
+            plan[kind] += blocks(body, bmask, body)[1]
         elif kind == "removed":
             for line, m in zip(body, bmask):
                 r = None if m else (pf.DELTA_REQ.match(line) or REMOVED_BULLET.match(line))
@@ -141,7 +145,8 @@ def apply(main, delta, cap):
         b = get(old, "RENAMED")
         if new in index:
             raise Refused("RENAMED %s: %s already exists" % (old, new))
-        b[0], b[1] = new, "\n".join(["### Requirement: %s" % new] + b[1].split("\n")[1:])
+        # only the name: a comment on the header line stays
+        b[0], b[1] = new, re.sub(r"(Requirement:\s*)" + re.escape(old), lambda m: m.group(1) + new, b[1], count=1, flags=re.I)
         index[new] = index.pop(old)
     for n in plan["removed"]:
         found.remove(get(n, "REMOVED"))
@@ -154,7 +159,12 @@ def apply(main, delta, cap):
         found.append([n, raw])
         index[n] = found[-1]
     body = "\n\n".join(([pre.rstrip()] if pre.strip() else []) + [raw for _, raw in found]).rstrip()
-    return collapse("\n\n".join(s for s in (before.rstrip(), header, body, after.strip()) if s)).rstrip() + "\n"
+    text = collapse("\n\n".join(s for s in (before.rstrip(), header, body, after.strip()) if s)).rstrip() + "\n"
+    want, got = [n for n, _ in found], [b[0] for b in split_main(text)[3]]
+    if got != want:
+        differ = [n for n in want if n not in got] + [n for n in got if n not in want]
+        raise Refused("a comment or a code block of the written spec would hide or uncover: %s" % ", ".join(differ or want))
+    return text
 
 
 def tasks(path):
