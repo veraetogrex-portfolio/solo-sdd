@@ -17,7 +17,7 @@ RELEASES = "https://github.com/veraetogrex-portfolio/solo-sdd/releases/tag/v"  #
 VERSION = re.compile(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}")
 REASONS = ("timed out", "no connection", "the registry refused the request", "the answer is not a version")
 PACKAGE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the folder holding this solo_sdd package
-# like the npm wrapper: the package folder before the current one, so a solo-sdd clone in cwd does not shadow it
+# run with -I like the npm wrapper: no module of the current folder or PYTHONPATH, only this package and the interpreter's own
 BOOT = "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module('solo_sdd', run_name='__main__', alter_sys=True)"
 
 
@@ -225,10 +225,12 @@ def row(network):
 
 
 def run(argv, cwd=None, capture=False):
-    """The only process call of the update: (exit code, output when captured); its output streams otherwise."""
+    """The only process call of the update: (exit code, output when captured); its output streams otherwise.
+    PYTHONPATH may name the project's folder, and no step needs it."""
     sys.stdout.flush()
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     try:
-        p = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=capture, text=True)
+        p = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=capture, text=True)
     except OSError as e:
         print("fail: cannot run %s: %s" % (argv[0], e.strerror))
         return 127, ""
@@ -237,7 +239,7 @@ def run(argv, cwd=None, capture=False):
 
 def program(*args):
     """argv of the solo-sdd installed in this package folder, the upgraded one after an upgrade."""
-    return [sys.executable, "-c", BOOT, PACKAGE, *args]
+    return [sys.executable, "-Ic", BOOT, PACKAGE, *args]
 
 
 def confirm(question):
@@ -252,7 +254,8 @@ def update(version, root=None):
     rules block doctor names as older `init` after a question. True when every step passed; a failed one stops."""
     _, hint, argv = method()
     print("solo-sdd %s -> %s: %s" % (__version__, version, hint))
-    code = run(argv)[0]
+    # python -m pip imports from the folder it starts in; -I would hide a per-user install from pip
+    code = run(argv, cwd=os.sep if argv[0] == sys.executable else None)[0]
     if code:
         print("fail: %s exited %d; solo-sdd install did not run" % (hint, code))
         return False

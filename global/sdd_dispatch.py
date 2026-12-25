@@ -124,11 +124,11 @@ def read_lines(path):
     return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
-def read_doc(path):
-    """Lines of a process document with HTML comments blanked: a comment never counts as a header, task or text.
+def blank_comments(lines):
+    """The lines with HTML comments blanked, one for one: a comment never counts as a header, task or text.
     `<!--` inside a code block or an inline code span is code, not a comment; an unclosed comment runs to the end."""
     out, comment, fence = [], False, None
-    for line in read_lines(path):
+    for line in lines:
         if fence:
             out.append(line)
             m = FENCE_CLOSE.match(line)
@@ -153,7 +153,15 @@ def read_doc(path):
             kept += line[pos:t.start()] if t.group() == "<!--" else line[pos:t.end()]
             comment, pos = t.group() == "<!--", t.end()
         out.append(kept)
+        m = FENCE_OPEN.match(kept)  # a fence right after a closing sign: fence_mask reads the blanked line
+        if m:
+            fence, comment = m.group(1), False
     return out
+
+
+def read_doc(path):
+    """Lines of a process document with its HTML comments blanked."""
+    return blank_comments(read_lines(path))
 
 
 def fence_mask(lines):

@@ -306,21 +306,43 @@ def setup_record(folder, cid):
     return rec if isinstance(rec, dict) and all(k in rec for k in RECORD) else None
 
 
+def hide_changes(copy, base, keep):
+    """Leaves the changes base tracks, but for the folders keep, out of the copy's checkout. The sparse checkout names
+    them one by one: git shows no deletion, a worktree made from the copy inherits it, a new change folder is added as usual."""
+    hide = []
+    for d in ("%s/changes/%s" % (t, sub) for t in ("solo-sdd", "openspec") for sub in ("", "archive/")):
+        for ent in git(copy, "ls-tree", "-z", base, d).split("\0"):
+            path = ent.partition("\t")[2]
+            if path and not ent.startswith("100") and path not in keep and path != d + "archive":
+                hide.append("!/" + re.sub(r"([\\*?\[ ])", r"\\\1", path))
+    if hide:
+        git(copy, "sparse-checkout", "set", "--no-cone", "/*", *hide)
+
+
 def build_copy(project, main, spec, cfg, out, c):
     """A copy of one change; returns (stdout lines, spec notes)."""
     cid, oracle = c["id"], c["oracle"]
     copy = os.path.join(out, cid)
     base = git(project, "rev-parse", oracle + "^1").strip()
     git(out, "clone", "-q", "--no-checkout", "-b", main, project, copy)
+    pt, arch, lines, notes = process_root(project), archived(project, cid), [], []
+    prop = os.path.join(arch, "proposal.md")
+    deps = []
+    for dep in plan_deps()(sections(read(prop), "Depends On")) if os.path.isfile(prop) else []:
+        da = archived(project, dep)
+        if da:
+            deps.append(da)
+        else:
+            lines.append("dependency not archived: %s %s" % (cid, dep))
+    hide_changes(copy, base, {"%s/changes/%s" % (pt, cid)} |
+                 {"%s/changes/archive/%s" % (pt, os.path.basename(da)) for da in deps})
     git(copy, "checkout", "-q", "-B", main, base)
     git(copy, "remote", "remove", "origin")
     for t in git(copy, "tag", "-l").split():
         git(copy, "tag", "-d", t)
-    lines, notes = [], []
     carry(project, copy, "CLAUDE.md")
     write(os.path.join(copy, "AGENTS.md"), patch_agents(read(os.path.join(project, "AGENTS.md")),
                                                         cfg.get("working_copy", [])))
-    pt = process_root(project)
     osp = os.path.join(project, pt)
     for f in sorted(os.listdir(osp)) if os.path.isdir(osp) else []:
         carry(project, copy, os.path.join(pt, f))
@@ -329,19 +351,14 @@ def build_copy(project, main, spec, cfg, out, c):
     for f in git(project, "ls-files", "-z", "-o", "-i", "--exclude-standard", "docs").split("\0"):
         if f and not os.path.islink(os.path.join(project, f)):
             carry(project, copy, f)
-    arch = archived(project, cid)
     dst = os.path.join(copy, pt, "changes", cid)
-    shutil.copytree(arch, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("CLAIM", "WAITING"))
+    if os.path.isdir(dst):  # the change as the base tracks it, CLAIM included
+        shutil.rmtree(dst)
+    shutil.copytree(arch, dst, ignore=shutil.ignore_patterns("CLAIM", "WAITING"))
     fix_file(os.path.join(dst, "tasks.md"), reset_tasks)
     fix_file(os.path.join(dst, "verification.md"), reset_verification)
-    prop = os.path.join(arch, "proposal.md")
-    for dep in plan_deps()(sections(read(prop), "Depends On")) if os.path.isfile(prop) else []:
-        da = archived(project, dep)
-        if da:
-            shutil.copytree(da, os.path.join(copy, pt, "changes", "archive", os.path.basename(da)),
-                            dirs_exist_ok=True)
-        else:
-            lines.append("dependency not archived: %s %s" % (cid, dep))
+    for da in deps:
+        shutil.copytree(da, os.path.join(copy, pt, "changes", "archive", os.path.basename(da)), dirs_exist_ok=True)
     specs = os.path.join(arch, "specs")
     for cap in sorted(os.listdir(specs)) if os.path.isdir(specs) else []:
         sp = os.path.join(specs, cap, "spec.md")

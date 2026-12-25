@@ -422,6 +422,109 @@ class OwnTreeCopy(unittest.TestCase):
         self.assertIn("process in openspec/: run solo-sdd import openspec", r.stderr)
 
 
+class Tracked:
+    """A project whose base commit tracks its tree: the archived and the open changes of each root in trees. main holds
+    the oracle commit and, as at the base, the archive of the replayed change `own`."""
+
+    def __init__(self, archive=(), opened=(), deps=(), trees=("solo-sdd",)):
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix="tracked-")).resolve()
+        self.proj = p = self.root / "proj"
+        p.mkdir()
+        git(p, "init", "-q", "-b", "main")
+        put(p, "AGENTS.md", AGENTS)
+        put(p, "solo-sdd/project.md", "intent\n")
+        for tree in trees:
+            put(p, tree + "/changes/archive/README.md", "about\n")
+            for n in archive:
+                put(p, "%s/changes/archive/2025-12-30-%s/proposal.md" % (tree, n), "## Why\n%s\n" % n)
+            for n in opened:
+                put(p, "%s/changes/%s/proposal.md" % (tree, n), "## Why\n%s\n" % n)
+        os.symlink("archive", p / "solo-sdd/changes/linked")
+        put(p, "solo-sdd/changes/own/CLAIM", "c\n")
+        put(p, "solo-sdd/changes/own/tasks.md", "- [ ] old\n")
+        self.base = self.commit("base")
+        put(p, "x.test.js", "test\n")
+        shutil.rmtree(p / "solo-sdd/changes/own")
+        own = "solo-sdd/changes/archive/2026-01-01-own"
+        put(p, own + "/tasks.md", TASKS)
+        put(p, own + "/proposal.md", "## Why\nw\n\n## Depends On\n\n" + "".join("- `%s`\n" % d for d in deps or ["none"]))
+        self.oracle = self.commit("own")
+
+    def commit(self, message):
+        git(self.proj, "add", "-A")
+        git(self.proj, "commit", "-qm", message)
+        return git(self.proj, "rev-parse", "HEAD")
+
+    def copy(self, out):
+        (self.root / out).mkdir()
+        return pathlib.Path(ev.build_copy(str(self.proj), "main", {}, {"name": "n"}, str(self.root / out),
+                                          {"id": "own", "oracle": self.oracle})[1])
+
+    def close(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
+def held(copy, tree="solo-sdd"):
+    """(changes, archived changes) in the working tree of the copy."""
+    ch = pathlib.Path(copy, tree, "changes")
+    dirs = lambda d: sorted(p.name for p in d.iterdir() if p.is_dir()) if d.is_dir() else []
+    return [n for n in dirs(ch) if n != "archive"], dirs(ch / "archive")
+
+
+@marks.release
+class TrackedTreeTests(unittest.TestCase):
+    """Requirement: Replay copy per change, on a project that keeps solo-sdd/changes/ in git."""
+
+    def tracked(self, **kw):
+        t = Tracked(**kw)
+        self.addCleanup(t.close)
+        return t
+
+    def test_archive_in_git(self):
+        t = self.tracked(archive=["a", "b[1]*", "\u0434"], opened=["o", "p"], trees=("solo-sdd", "openspec"))
+        c = t.copy("out")
+        git(c, "worktree", "add", "-q", "-b", "w", str(t.root / "wt"))
+        for d in (c, t.root / "wt"):
+            self.assertEqual(held(d), (["own"], []), d)
+            self.assertEqual(held(d, "openspec"), ([], []), d)
+            self.assertTrue((d / "solo-sdd/changes/archive/README.md").is_file(), d)
+        self.assertEqual(git(c, "rev-parse", "HEAD"), t.base)
+        self.assertEqual(git(c, "log", "--all", "--format=%H"), t.base)
+        self.assertEqual((c / "solo-sdd/changes/own/tasks.md").read_text(), "- [ ] a\n- [ ] b\n- [ ] c\n")
+        self.assertFalse((c / "solo-sdd/changes/own/CLAIM").exists())
+        gone = [ln for ln in git(c, "status", "--short").splitlines() if "D" in ln[:2]]
+        self.assertEqual([ln.split()[-1] for ln in gone], ["solo-sdd/changes/own/CLAIM"])
+        put(c, "solo-sdd/changes/archive/2026-02-02-own/f", "new\n")
+        git(c, "add", "-A")
+        git(c, "commit", "-qm", "archive")
+        names = git(c, "diff", "--name-status", "--no-renames", t.base, "HEAD").splitlines()
+        self.assertIn("A\tsolo-sdd/changes/archive/2026-02-02-own/f", names)
+        self.assertEqual([n for n in names if n.startswith("D")], ["D\tsolo-sdd/changes/own/CLAIM"])
+
+    def test_tracked_dependency(self):
+        t = self.tracked(archive=["a", "dep", "b"], deps=["dep"])
+        self.assertEqual(held(t.copy("out")), (["own"], ["2025-12-30-dep"]))
+
+    @settings(max_examples=marks.examples(60), deadline=None)
+    @given(st.lists(st.sampled_from(["a", "b", "a-b", "a b", "[a]", "a*", "!a", "#a", "a\\b", "\u0434", "own-2"]), unique=True,
+                    max_size=5), st.lists(st.sampled_from(["o", "o p", "o*", "[o]", "own-2", "2025-12-30-a"]), unique=True,
+                                          max_size=4), st.data())
+    def test_replay_copy_per_change_holds_no_other_change(self, archive, opened, data):
+        """Requirement: Replay copy per change: whatever the base tracks, the copy holds the change and its dependencies,
+        and a second setup gives the same HEAD and tree."""
+        usable = [n for n in archive if ev.re.fullmatch(r"[\w.-]+", n)]
+        deps = data.draw(st.lists(st.sampled_from(usable), unique=True)) if usable else []
+        t = Tracked(archive, opened, deps)
+        try:
+            x, y = t.copy("o1"), t.copy("o2")
+            for c in (x, y):
+                self.assertEqual(held(c), (["own"], sorted("2025-12-30-" + d for d in deps)))
+                self.assertEqual(git(c, "rev-parse", "HEAD"), t.base)
+            self.assertEqual(ev.tree_hash(x / "solo-sdd"), ev.tree_hash(y / "solo-sdd"))
+        finally:
+            t.close()
+
+
 @marks.release
 class ReplayCopyProperties(unittest.TestCase):
     @settings(max_examples=50, deadline=None)
