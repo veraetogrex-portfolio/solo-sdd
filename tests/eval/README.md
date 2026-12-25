@@ -69,7 +69,7 @@ The analysis counted Opus without the dispatcher session (2.82M per change), so 
 ## Limitations
 
 - A copy gets the current specs and documents of the main folder (the leak is the same for all configurations).
-- A project where `AGENTS.md` or `openspec/` are tracked by git is not supported: the copy comes out dirty and the dispatcher refuses to merge (this does not affect the working set, where they are ignored).
+- A project where `AGENTS.md`, `solo-sdd/` or `openspec/` are tracked by git is not supported: `setup` leaves the other changes out of the copy, but the copy comes out dirty, so the plan answers `not committed` for its change and the dispatcher refuses to merge (this does not affect the working set, where they are ignored).
 - `MODIFIED` of a requirement that changed later does not pass `openspec validate --strict` in the copy, with the error `omits scenario(s)` (one change of the working set); the orchestrator fixes the delta itself, this work is the same for all configurations and is part of the comparison.
 - `run` does not set the permission mode or a deadline.
 - Prices from the claude-api table of 2026-10-06; Sonnet 5.5 and Haiku 5.5 corrected by the actual values.
