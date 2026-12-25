@@ -5,7 +5,7 @@ A temporary git project with a solo-sdd/ tree and a temporary HOME; PATH is a st
 command running the package of this tree with this interpreter, then /usr/bin and /bin. The project holds the
 fictional marker-check: its check.sh reads the changed files on stdin, exits 1 when one holds a line FORBIDDEN and
 appends a line to a counter file outside the project on every start. Step 7 of the scenario (the whole suite) is the
-suite command itself, not run here. Run from the repository root: python3 tests/stands/integration-run.py. The
+suite command itself, not run here. The last step is of change fix-integration-descriptions: a renamed file. Run from the repository root: python3 tests/stands/integration-run.py. The
 temporary folder is removed; the last line is the summary."""
 import glob, json, os, pathlib, shutil, subprocess, sys, tempfile, time
 
@@ -116,6 +116,16 @@ def main():
         step("6 timeout", code == 1 and "FAIL marker-check: timeout 2s" in out.splitlines() and took < 8
              and not controls(out) and not controls("\n".join(rec)) and gone,
              "exit %d in %.1f s, child %s, recorded %r: %s" % (code, took, "gone" if gone else "running", rec, out))
+
+        put(os.path.join(integ, "integration"), MARKER + "applies: *.py\n")
+        put(os.path.join(integ, "check.sh"), "tr '\\n' ' '\n")
+        put(os.path.join(proj, "r.py"), "one\ntwo\nthree\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "before the rename")
+        git("mv", "r.py", "r.txt")
+        code, out, _ = sdd(*call)
+        step("7 a renamed file", code == 0 and out.splitlines()[-1:] == ["PASS marker-check: r.py r.txt"],
+             "exit %d: %s" % (code, out))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("integration-run: %d of %d checks passed" % (passed, total))

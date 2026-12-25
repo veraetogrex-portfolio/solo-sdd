@@ -23,6 +23,7 @@ INTEGRATION_FIELDS = {"name": None, "about": None, "points": None, "command": ""
                       "requires": "", "mode": "advice", "missing": "warn", "timeout": "120", "output": "20", "tags": ""}
 INTEGRATION_CHOICES = {"mode": ("gate", "advice"), "missing": ("warn", "fail")}
 INTEGRATION_MAX_BYTES = 65536
+INTEGRATION_MAX_DIGITS = 9  # of timeout and output: int() of a longer run may raise, a larger wait overflows
 INTEGRATION_PROGRAM_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+-"
 
 
@@ -63,9 +64,10 @@ def _integration_value(key, value, folder, base):
             raise IntegrationError("%s takes %s, not %r" % (key, ", ".join(INTEGRATION_CHOICES[key]), value))
         return value
     if key in ("timeout", "output"):
-        if not (value.isascii() and value.isdigit()) or int(value) < 1:
-            raise IntegrationError("%s takes a whole number from 1, not %r" % (key, value))
-        return int(value)
+        digits = value.lstrip("0")
+        if not (value.isascii() and value.isdigit()) or not 1 <= len(digits) <= INTEGRATION_MAX_DIGITS:
+            raise IntegrationError("%s takes a whole number from 1 to %s, not %r" % (key, "9" * INTEGRATION_MAX_DIGITS, value))
+        return int(digits)
     if key == "requires":
         if value.startswith("-") or any(c not in INTEGRATION_PROGRAM_CHARS for c in value):
             raise IntegrationError("requires takes one program name, not %r" % value)
@@ -177,12 +179,15 @@ def find_integrations(root, home, sources=INTEGRATION_SOURCES):
     out, seen = [], set()
     for source, rel in sources:
         base = os.path.join(home, rel[2:]) if rel.startswith("~/") else os.path.join(root, rel)
-        if not os.path.lexists(base):
-            continue
         try:
+            try:
+                os.lstat(base)
+            except (FileNotFoundError, NotADirectoryError):
+                continue  # only these say it is absent: a closed folder above it is an error
             if not os.path.isdir(base):
                 raise OSError("not a folder")
             names = sorted(os.listdir(base))
+            os.stat(os.path.join(base, "."))  # listed but not searchable: a folder in it would look like a plain file
         except OSError as e:
             out.append({"name": "", "source": source, "dir": base, "file": rel, "shadowed": False, "fields": None,
                         "error": "%s: %s" % (rel, e.strerror or e)})
@@ -254,11 +259,18 @@ RULES_MAX_BYTES = 8192
 
 def rules_sections(entries, names):
     """[(name, text)] of the rules.md of each name, in name order, entries from find_integrations; a name with no
-    readable description, no rules.md or a blank one gives none. IntegrationError naming the file for one that
-    integration_text refuses or that holds a line the block parser reads as a solo-sdd marker."""
-    used = {e["name"]: e for e in entries if e["name"] and not e["shadowed"] and not e["error"]}
+    folder, no rules.md or a blank one gives none. IntegrationError for a name with a broken description, for one not
+    found while a source cannot be listed, and for a rules.md integration_text refuses or that holds a line the block
+    parser reads as a solo-sdd marker: a section is never dropped because its integration could not be read."""
+    used = {e["name"]: e for e in entries if e["name"] and not e["shadowed"]}
+    closed = next((e["error"] for e in entries if not e["name"]), None)
     out = []
-    for name in sorted(set(names) & set(used)):
+    for name in sorted(set(names)):
+        error = used[name]["error"] if name in used else closed
+        if error:
+            raise IntegrationError(error)
+        if name not in used:
+            continue
         path = os.path.join(used[name]["dir"], RULES_FILE)
         if not os.path.lexists(path):
             continue
