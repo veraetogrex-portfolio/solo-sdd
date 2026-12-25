@@ -1155,11 +1155,13 @@ class ProjectInitIgnore(unittest.TestCase):
         hides nothing and the artifacts are committed, a hiding rule is printed with its path."""
         two, tree = ["AGENTS.md", "CLAUDE.md"], ["solo-sdd/config", "solo-sdd/project.md"]
         with tempfile.TemporaryDirectory() as home:
-            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            # XDG_CONFIG_HOME: git reads its git/ignore also without a global config
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "XDG_CONFIG_HOME"}
             env.update(HOME=home, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t",
                        GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
-            subprocess.run([sys.executable, str(REPO / "sync.py"), "push"], env=env, check=True, capture_output=True,
-                           stdin=subprocess.DEVNULL)
+            # the agent is named: `sync.py push` lays out only for the agents it finds on this computer
+            subprocess.run([sys.executable, "-m", "solo_sdd", "install", "--agents", "claude"], cwd=REPO, env=env,
+                           check=True, capture_output=True, stdin=subprocess.DEVNULL)
             text = pathlib.Path(home, ".claude/skills/project-init/SKILL.md").read_text(encoding="utf-8")
             step = text.split("7a. **Artifact commit.**", 1)[1].split("\n8. **", 1)[0]
             check = re.search(r"`(git check-ignore [^`]+)`", step).group(1)
