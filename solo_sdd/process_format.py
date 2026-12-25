@@ -99,6 +99,9 @@ def blank_comments(lines):
             kept += line[pos:t.start()] if t.group() == "<!--" else line[pos:t.end()]
             comment, pos = t.group() == "<!--", t.end()
         out.append(kept)
+        m = FENCE_OPEN.match(kept)  # a fence right after a closing sign: fence_mask reads the blanked line
+        if m:
+            fence, comment = m.group(1), False
     return out
 
 

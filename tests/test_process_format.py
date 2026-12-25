@@ -464,6 +464,10 @@ class CommentsInASpec(Base):
         put_change(self.root, "demo", **{"specs/foo/spec.md": PURPOSE + "<!-- ## ADDED Requirements -->\n" + REQ % ("X", "x")})
         self.assertEqual(self.rules(), [(self.FOO, "not a delta section")])
 
+    def test_a_fence_after_a_closing_sign(self):
+        lines = ["<!--", "-->```", "<!-- code -->", "```", "<!--", "### Requirement: Old", "-->"]
+        self.assertEqual(pf.blank_comments(lines), ["", "```", "<!-- code -->", "```", "", "", ""])
+
     def test_a_commented_modification_exempts_no_main_length(self):
         write(self.root, "solo-sdd/specs/bar/spec.md", MAIN.replace("do y", "a" * 600))
         put_change(self.root, "demo", **{"specs/bar/spec.md": "## MODIFIED Requirements\n\n" + commented(REQ % ("Y", "y"))})

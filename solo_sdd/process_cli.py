@@ -116,6 +116,16 @@ def parse_delta(text, lenient=False):
     return plan
 
 
+def crossed(before, header, pre, found, after):
+    """The header a comment of a main spec runs into from the part above it, else None: a cut there would tear it."""
+    parts = [("", before), (header, header), (header, pre), *found, (after.split("\n")[0], after)]
+    parts = [(n, raw) for n, raw in parts if raw.strip()]
+    for (_, raw), (name, _) in zip(parts, parts[1:]):
+        if pf.blank_comments(raw.split("\n") + ["x"])[-1] != "x":
+            return name
+    return None
+
+
 def apply(main, delta, cap):
     """The new main spec text (main is None for a new capability); raises Refused naming the requirement."""
     plan = parse_delta(delta)
@@ -134,6 +144,9 @@ def apply(main, delta, cap):
             raise Refused("new capability %s has no ## Purpose" % cap)
         main = "# %s Specification\n\n## Purpose\n%s\n\n## Requirements\n" % (cap, plan["purpose"])
     before, header, pre, found, after = split_main(main)
+    torn = crossed(before, header, pre, found, after)
+    if torn:
+        raise Refused("a comment of the main spec runs into %s: close it above that line" % torn)
     index = {b[0]: b for b in found}
 
     def get(n, kind):
@@ -146,7 +159,10 @@ def apply(main, delta, cap):
         if new in index:
             raise Refused("RENAMED %s: %s already exists" % (old, new))
         # only the name: a comment on the header line stays
-        b[0], b[1] = new, re.sub(r"(Requirement:\s*)" + re.escape(old), lambda m: m.group(1) + new, b[1], count=1, flags=re.I)
+        b[0] = new
+        b[1], n = re.subn(r"(Requirement:\s*)" + re.escape(old), lambda m: m.group(1) + new, b[1], count=1, flags=re.I)
+        if not n:
+            raise Refused("RENAMED %s: a comment stands inside its name in the header line" % old)
         index[new] = index.pop(old)
     for n in plan["removed"]:
         found.remove(get(n, "REMOVED"))

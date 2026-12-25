@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Archive keeps main spec comments
-`solo-sdd archive` SHALL keep each HTML comment of a main spec outside the requirements the delta modifies or removes; a requirement runs from its header to the next requirement or `##` header outside comments and code. When the spec it would write does not count exactly the requirements of the old one with the delta applied, it SHALL change no file and exit 1 naming each that differs; `solo-sdd validate` SHALL report the same as a `delta` error.
+`solo-sdd archive` SHALL keep each HTML comment of a main spec outside the requirements the delta modifies or removes; a requirement runs from its header to the next requirement or `##` header outside comments and code. When a comment there runs into the next header line, or the spec it would write does not count exactly the old requirements with the delta applied, it SHALL change no file and exit 1 naming them; `solo-sdd validate` SHALL report the same as a `delta` error.
 
 #### Scenario: A comment beside the change
 - **WHEN** a main spec holds a commented requirement `Old` between `A` and `B`, and a delta adds `C`
@@ -18,7 +18,7 @@
 - **THEN** only the name in that line changes, the comment stays and `Old` is not counted
 
 #### Scenario: A comment closed on the next header line
-- **WHEN** a comment opened in `A` closes on the line `-->### Requirement: B`, and a delta modifies `A`
+- **WHEN** a comment opened in `A` closes on the line `-->### Requirement: B`, and a delta modifies `A` or removes `B`
 - **THEN** `validate` and `archive` exit 1 naming `B`, no file changes
 
 #### Scenario: Modifying a commented requirement

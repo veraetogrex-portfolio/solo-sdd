@@ -371,7 +371,10 @@ class ArchiveKeepsMainSpecComments(Base):
                 ("modifying a commented requirement", (req("A"), OLD), MODIFY_A.replace(": A", ": Old"), "MODIFIED Old: not in the main spec"),
                 ("an unclosed comment", (req("A"), "<!-- open"), ADD_C, "C"),
                 ("an unclosed code block", (req("A") + "\n```\ncode",), ADD_C, "C"),
-                ("a comment closed on the next header", (req("A") + "\n<!-- open", "-->" + req("B")), MODIFY_A, "B")):
+                ("a comment closed on the next header", (req("A") + "\n<!-- open", "-->" + req("B")), MODIFY_A, "B"),
+                ("its second half removed", (req("A") + "\n<!-- open", "-->" + req("B"), "## Notes\n\nKept."),
+                 "## REMOVED Requirements\n\n### Requirement: B\n", "B"),
+                ("a comment before a renamed name", (req("A").replace(": A", ": <!-- id --> A"),), RENAME_A, "RENAMED A: a comment")):
             with self.subTest(name):
                 self.main(*parts)
                 out = self.refused({"export": delta}, item)
@@ -385,12 +388,16 @@ COMMENTS = st.sampled_from(["", "<!-- %s -->", "<!-- %s\n\n\n\nend -->", "<!--\n
 class ArchiveKeepsMainSpecCommentsProperty(unittest.TestCase):
     @settings(max_examples=200, deadline=None)
     @given(st.lists(st.tuples(st.sampled_from(["", "MODIFIED", "REMOVED", "RENAMED"]), COMMENTS), max_size=5), COMMENTS,
-           st.sampled_from(["", "<!-- open", "```\nopen"]), st.booleans())
-    def test_archive_keeps_main_spec_comments(self, reqs, first, tail, add):
+           st.sampled_from(["", "<!-- open", "```\nopen"]), st.booleans(), st.integers(0, 9))
+    def test_archive_keeps_main_spec_comments(self, reqs, first, tail, add, cross):
         """Requirement Archive keeps main spec comments: a comment outside a changed requirement is written verbatim, and
-        an open tail refuses exactly the delta whose requirement it would hide."""
+        an open tail refuses exactly the delta whose requirement it would hide, a comment across a header every delta."""
         note = lambda form, i: form % ("n%d" % i) if form else ""
         parts = [note(first, 99)] + ["%s\n\n%s" % (req("R%d" % i), note(c, i)) for i, (_, c) in enumerate(reqs)] + [tail]
+        across = 0 < cross < len(reqs)  # a comment from the requirement above into the header of R<cross>
+        if across:
+            parts[cross] += "\n<!-- across\n\n\n"
+            parts[cross + 1] = "-->" + parts[cross + 1]
         pick = lambda kind: ["R%d" % i for i, (k, _) in enumerate(reqs) if k == kind]
         delta = ""
         for kind, line in (("MODIFIED", lambda n: req(n, "changed")), ("REMOVED", lambda n: "### Requirement: " + n),
@@ -401,9 +408,12 @@ class ArchiveKeepsMainSpecCommentsProperty(unittest.TestCase):
         try:
             out = pc.apply(HEAD + "\n\n".join(p for p in parts if p) + "\n", delta, "export")
         except pc.Refused as e:
+            if across:
+                return self.assertIn("R%d" % cross, str(e))
             self.assertTrue(tail and add and not dropped, e)
             self.assertIn("C", str(e))
             return
+        self.assertFalse(across, out)
         self.assertFalse(tail and add and not dropped, out)
         for i, form in [(99, first)] + [(i, c) for i, (k, c) in enumerate(reqs) if k in ("", "RENAMED")]:
             self.assertIn(note(form, i), out)
