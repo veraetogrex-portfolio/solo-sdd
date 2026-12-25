@@ -42,5 +42,5 @@ On a terminal `init` SHALL ask for mode, agents and delivery with the proposal p
 - **THEN** exit 1 with one line naming the folder and the reason, and no file is created or changed
 
 #### Scenario: An answer config set would refuse
-- **WHEN** `init --reconfigure` runs on a terminal in a project with the branch `change/a` of the open change `a`, and the answer for `delivery.branch-prefix` is `feat/`
+- **WHEN** `init --reconfigure` runs on a terminal in a project with the branch `change/a` of the open change `a`, and the answer for `delivery.branch-prefix` is `feat/`; or the config holds `git.ignore: notes/`, `solo-sdd/specs/notes/` exists, and the answer for `git.ignore` is `notes/` or Enter
 - **THEN** exit 1 with the text `config set` prints after the questions, and no file is created or changed

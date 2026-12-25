@@ -283,8 +283,8 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
         if why:
             print("%s; nothing written" % why)
             return 1
-        key, ignore = settings.IGNORE_KEY, now[settings.IGNORE_KEY][0]
-        why = settings.project_refusal(folder, was, now, ignore if key in given or ignore != was[key][0] else None)
+        named = settings.IGNORE_KEY in given or interactive and old is not None  # by a flag or an answer, Enter included
+        why = settings.project_refusal(folder, was, now, now[settings.IGNORE_KEY][0] if named else None)
         if why:
             print(settings.shown(why))  # as `config set` prints it
             return 1

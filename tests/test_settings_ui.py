@@ -289,7 +289,7 @@ class PrefixGuardOnTheScreen(Base):
 
 
 class IgnoreGuardOnTheScreen(Base):
-    """Requirement: Questions and flags: the screen passes the one check `config set` and `init` pass."""
+    """Requirement: Process paths stay tracked: the screen refuses what `config set` refuses."""
 
     def test_an_item_that_hides_the_tree(self):
         s = self.open("git.ignore: dist/\n")

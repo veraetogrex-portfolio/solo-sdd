@@ -578,14 +578,18 @@ class RefusedLikeConfigSet(unittest.TestCase):
             self.assertEqual((code, e.config()), (0, "git.ignore: \n"), out)
 
     def test_an_answer(self):
-        with Env() as e:
-            self.project(e, config="mode: solo\n")
-            before = snapshot(e.proj)
-            asked = [*init.QUESTIONS, *(k for k in project_settings.REGISTRY if k not in init.QUESTIONS)]
-            code, out = e.init("--reconfigure", answers=["feat/" if k == "delivery.branch-prefix" else "" for k in asked])
-            self.assertEqual((code, snapshot(e.proj)), (1, before), out)
-            self.assertIn(self.config_set(e, "delivery.branch-prefix", "feat/")[1], out)
-            self.assertIn("integrations.off (", out)  # every question was asked first
+        asked = [*init.QUESTIONS, *(k for k in project_settings.REGISTRY if k not in init.QUESTIONS)]
+        for key, answer, value, config in (("delivery.branch-prefix", "feat/", "feat/", "mode: solo\n"),
+                                           ("git.ignore", "notes/", "notes/", "mode: solo\n"),
+                                           ("git.ignore", "notes/", "notes/", "git.ignore: notes/\n"),
+                                           ("git.ignore", "", "notes/", "git.ignore: notes/\n")):
+            with self.subTest(key=key, answer=answer, config=config), Env() as e:
+                self.project(e, config=config)
+                before = snapshot(e.proj)
+                code, out = e.init("--reconfigure", answers=[answer if k == key else "" for k in asked])
+                self.assertEqual((code, snapshot(e.proj)), (1, before), out)
+                self.assertIn(self.config_set(e, key, value)[1], out)
+                self.assertIn("integrations.off (", out)  # every question was asked first
 
     PREFIX = st.sampled_from(["change/", "plan/", "feat/", "p.lock/", "feat/*"])
     CASES = st.tuples(st.sampled_from(project_settings.BRANCH_KEYS), PREFIX) | st.tuples(
