@@ -75,4 +75,5 @@ A skill whose last two runs with a compared task each have full passes no more t
 - `fail changelog`: `CHANGELOG.md` has no section for the version, or the section lists nothing. Delete the tag as above, add the section by a change, tag again.
 - `fail repository ... is private`: make the repository public (step 0), then Re-run all jobs.
 - A failure after one registry got the version: run the workflow again (Re-run failed jobs). Each publishing job skips a version its registry already has, and the GitHub release step uploads the files again.
+- `npm does not list solo-sdd <v> after 15 minutes`: the npm job waits that long for npm to list the version it published, so that the GitHub release comes after both registries. Wait until `npm view solo-sdd@<v> version` prints the version, then Re-run failed jobs. Do the same when a rerun of the job fails in `npm publish` while npm still processes the version.
 - PyPI never takes the same version twice, even after a delete: a broken published version is fixed by the next patch version.
