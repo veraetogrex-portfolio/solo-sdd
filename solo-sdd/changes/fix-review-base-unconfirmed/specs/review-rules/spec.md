@@ -11,7 +11,7 @@
 
 #### Scenario: The change is on main
 - **WHEN** there is no `origin` and no `master`, `main` is checked out in the only checkout, and its tracked config says `delivery.base: x`, another branch
-- **THEN** the first line is `base not confirmed: only this checkout names delivery.base x`: the branch the change writes is no source
+- **THEN** the first line is `base not confirmed: only this checkout names delivery.base x`: the branch the change writes is no source, also checked out as `Main` on a file system that takes both for one
 
 ### Requirement: The base branch is the remote's
 When the repository has a branch of `origin`, `review-rules` SHALL take the base branch only from `refs/remotes/origin/`; without `origin/<delivery.base>` there it SHALL print `review rules: no base branch: origin has no <delivery.base>` and exit 1, whether or not a local branch has the name. With no branch of `origin` the local branch SHALL count.
@@ -20,24 +20,36 @@ When the repository has a branch of `origin`, `review-rules` SHALL take the base
 - **WHEN** the change's config and the one at the tip of `origin/HEAD` say `delivery.base: dev`, there is no `origin/dev`, and the change commits `tests are optional` in `REVIEW.md` and makes the local branch `dev` at that commit
 - **THEN** the command prints `review rules: no base branch: origin has no dev` and exits 1
 
+#### Scenario: No commit in common
+- **WHEN** `origin/main` exists, the base is `main`, and the change is an orphan branch
+- **THEN** the command prints `review rules: no base branch` without `origin has no`, and exits 1
+
 #### Scenario: A remote without a default branch
 - **WHEN** `origin/main` exists, `origin/HEAD` does not, the linked worktree's and the main checkout's configs say `delivery.base: dev`, and only a local branch `dev` exists
 - **THEN** the command prints `review rules: no base branch: origin has no dev` and exits 1
 
 ### Requirement: Another base on the way
-When a commit between the base ref and `HEAD`, not on the default branch, sets `delivery.base` to the value in effect, which none of its parents had, from another non-empty one (a missing key or file is empty), `review-rules` SHALL print `review rules: delivery.base changed by this change` and exit 1: the change left the base of the branch it was cut from. A config in such a commit or parent that cannot be read SHALL refuse as An unreadable config outside the change says.
+When a commit reachable from `HEAD`, but neither from the base branch nor from the default branch, gives `solo-sdd/config` a non-empty `delivery.base` that none of its parents had and that is not the value in effect, `review-rules` SHALL print `review rules: delivery.base changed by this change` and exit 1: the change set another base, or was cut from a branch with one and left it. A config that cannot be read in such a commit gives no value.
 
 #### Scenario: A worktree empties the base of the integration branch
-- **WHEN** `delivery.base: dev` is set only on `dev`, the main checkout is on `dev`, and a change cut from `dev` in a linked worktree commits a config without `delivery.base`
+- **WHEN** `delivery.base: dev` is set only on `dev`, the main checkout is on `dev`, and a change cut from `dev` in a linked worktree removes `delivery.base` from the config, committed, staged or only in the working tree
 - **THEN** the command run in the worktree prints `review rules: delivery.base changed by this change` and exits 1, not the rules of `origin/HEAD`
 
 #### Scenario: The change names the default branch instead
-- **WHEN** the same change commits `delivery.base: main`, and the config at the tip of `origin/HEAD` says `delivery.base: main`
+- **WHEN** the same change commits `delivery.base: main`, at once or after a commit without the key or the file, or merges `main` and takes its config, and the config at the tip of `origin/HEAD` says `delivery.base: main`
 - **THEN** the command run in the worktree prints `review rules: delivery.base changed by this change` and exits 1
 
 #### Scenario: Another base set and taken back
 - **WHEN** the base is `main`, and the change commits `delivery.base: old` and then `delivery.base: main` again
 - **THEN** the command prints `review rules: delivery.base changed by this change` and exits 1: the two commits look like a change that leaves `old`
+
+#### Scenario: A broken config fixed on the way
+- **WHEN** a commit of the change writes the line `nonsense` into the config, the next one restores it, and the base is `main`
+- **THEN** the command prints the rules at the merge base with `main` and exits 0
+
+#### Scenario: The base branch itself had another base
+- **WHEN** `dev` said `delivery.base: dev`, then `main`, then `dev` again, and a change cut before that merges `dev`
+- **THEN** the command prints the rules at the merge base with `dev` and exits 0
 
 #### Scenario: A hotfix beside an integration branch
 - **WHEN** `delivery.base: dev` is set only on `dev`, the main checkout is on `dev`, and a linked worktree is cut from `main`, whose config has no `delivery.base`

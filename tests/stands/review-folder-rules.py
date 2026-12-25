@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Steps 1-4 of the review-folder-rules Live Scenario and the ignored config of a worktree (step 5),
-a base the change sets itself (step 6), core.bare over a checkout (step 7) an integration branch (step 8)
+a base the change sets itself (step 6), core.bare over a checkout (step 7), an integration branch (step 8)
 and a base nothing outside the change confirms (step 9), without models.
 
 The branch's `sync.py push` into a temporary HOME lays out step 7a with the `solo-sdd review-rules` call; a temporary

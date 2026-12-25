@@ -60,6 +60,11 @@ def own_branch(top):
     return (found(top, "symbolic-ref", "-q", "--short", "HEAD") or b"").decode("utf-8", "replace").strip()
 
 
+def same(name):
+    """One key for the names a case- or form-blind file system takes for one ref."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
 def default_branch(top, own):
     """(ref, short name) of the default branch, whose config the change does not write: origin/HEAD, else origin/main or
     origin/master, else the local main or master that is not the change's own branch; (None, "") without one. No git
@@ -68,7 +73,7 @@ def default_branch(top, own):
     if git(top, "for-each-ref", "--format=%(refname)", remote + "HEAD"):  # not one whose branch is gone
         name = found(top, "symbolic-ref", "-q", remote + "HEAD") or b""
         return remote + "HEAD", name.decode("utf-8", "surrogateescape").strip()[len(remote):]
-    for name, ref in [(n, p + n) for p in (remote, local) for n in ("main", "master") if p == remote or n != own]:
+    for name, ref in [(n, p + n) for p in (remote, local) for n in ("main", "master") if p == remote or n != same(own)]:
         if found(top, "show-ref", "--verify", "-q", ref) is not None:
             return ref, name
     return None, ""
@@ -99,14 +104,13 @@ def base_setting(top, own):
 
 
 def base_ref(top):
-    """(the merge base of HEAD with the base branch, its delivery.base, whether it is confirmed), in the order of
+    """(the merge base of HEAD with the base branch, that branch, delivery.base, whether it is confirmed), in the order of
     integration_run.base_ref but by full ref names only, so a tag, a local branch named like the remote one, `@` or `HEAD`
     cannot stand for the base. With branches of origin the base is one of them: a local one the change can make."""
     if not found(top, "rev-parse", "--verify", "-q", "HEAD"):
         raise Refused("no base")
     branch = own_branch(top)
     value, confirmed = base_setting(top, branch)
-    same = lambda a: unicodedata.normalize("NFC", a).casefold()  # one ref on a case- or form-blind file system
     if not branch or (value and same(branch) == same(value)):
         # a detached HEAD, or a base that is the change's own branch, whose commits the change writes
         raise Refused("no base branch")
@@ -117,7 +121,8 @@ def base_ref(top):
         if exact and found(top, "show-ref", "--verify", "-q", ref) is not None:
             base = found(top, "merge-base", "HEAD", ref)
             if base is not None:
-                return base.decode().strip(), value, confirmed
+                return base.decode().strip(), ref, value, confirmed
+            remote = b""  # the branch is there, HEAD has no commit in common with it
     raise Refused("no base branch" + (": origin has no %s" % value if value and remote else ""))
 
 
@@ -148,25 +153,27 @@ def base_value(top, ref):
         raise Refused(str(e))
 
 
-def moved_on_the_way(top, ref, value, default):
-    """A commit between the base and HEAD, not one of the default branch, set delivery.base to value, which none of its
-    parents had, from another one: the change left the base of the branch it was cut from, which the diff from the new
-    base hides. A first value, one merged in from another line and one never in effect are no such move."""
-    commits = git(top, "rev-list", "--full-history", ref + "..HEAD", *(["^" + default] if default else []),
+def other_base(top, branch, value, default):
+    """A commit of HEAD, neither of the base branch nor of the default one, gave the config a delivery.base that none of
+    its parents had and that is not value: the change set another base, or was cut from a branch with one and left it,
+    which the diff from the new base hides. A config that cannot be read there gives none."""
+    def at(commit):
+        try:
+            return base_value(top, commit) or ""
+        except Refused as e:
+            if str(e).startswith("git: "):
+                raise
+            return ""
+
+    commits = git(top, "rev-list", "--full-history", "HEAD", "^" + branch, *(["^" + default] if default else []),
                   "--", settings.SETTINGS_FILE).decode().split()
-    for commit in commits:
-        if (base_value(top, commit) or "") == value:
-            parents = git(top, "rev-parse", commit + "^@").decode().split()
-            before = {base_value(top, p) or "" for p in parents}
-            if value not in before and before - {""}:
-                return True
-    return False
+    return any(at(c) not in ("", value, *map(at, git(top, "rev-parse", c + "^@").decode().split())) for c in commits)
 
 
 def lines(cwd):
     """The printed lines; raises Refused with the reason."""
     top = git(cwd, "rev-parse", "--show-toplevel").decode("utf-8", "surrogateescape").rstrip("\n")
-    ref, value, confirmed = base_ref(top)
+    ref, branch, value, confirmed = base_ref(top)
     out = git(top, "diff", "--name-only", "--no-renames", "-z", ref) + \
         git(top, "ls-files", "--others", "--exclude-standard", "-z")
     changed = {os.fsdecode(p) for p in out.split(b"\0") if p}
@@ -174,7 +181,7 @@ def lines(cwd):
         raise Refused("path with a newline")
     if settings.SETTINGS_FILE in changed and (base_value(top, ref) or "") != own_base(top):
         raise Refused(MOVED)
-    if moved_on_the_way(top, ref, value, default_branch(top, own_branch(top))[0]):
+    if other_base(top, branch, value, default_branch(top, own_branch(top))[0]):
         raise Refused(MOVED)
     folders = {""}
     for p in changed:

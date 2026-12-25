@@ -27,4 +27,6 @@ none
 - analyze: a fork whose `dev` lives in `upstream`, or a local `dev` never pushed, is refused → kept: the way out is one push or fetch into `origin`, named in `docs/cli.md`, and step 7a goes on with the root rules.
 - analyze: an ignored config that names the default branch, or is empty, gets no line → kept: the rules are then the default branch's, not the change's, and a line on every review of every such project would be read by nobody.
 - analyze: `SKILL.md` of `spec-next` does not name the line → it does not name its sibling `skipped:` either and stands 5 bytes below its size limit; the duty is in `acceptance.md`, which step 7a reads each time.
+- review: the first round found 3 Important: a branch name in another case, a base left by an uncommitted edit or in two commits, a false `origin has no` → fixed; the rule of the commits on the way asks now for a foreign value in the change's own history, not for the step that left it.
+- review: a feature cut from a `dev` that was retired by a squash merge is refused until it is rebased → kept: its history holds a base the default branch never had.
 - A change that set another base and took it back is refused too: the refusal costs one fallback of step 7a, a pass would need to tell the two apart.

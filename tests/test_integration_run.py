@@ -799,6 +799,65 @@ class ReviewRules(unittest.TestCase):
             git(root, "update-ref", "refs/remotes/origin/dev", "dev")
             return self_set(wt, config, ignore=False, branch=None)
 
+        def leaves_dev(step):
+            """The change is cut from dev in a linked worktree; main says main."""
+            dev_main_checkout()
+            tip_branch(root, {cfg: main})
+            git(root, "update-ref", "refs/remotes/origin/dev", "dev")
+            step()
+            return wt
+
+        def edited_only(staged):
+            write(os.path.join(wt, cfg), main)
+            if staged:
+                git(wt, "add", cfg)
+
+        def in_two_steps(drop):
+            git(wt, "rm", "-q", cfg) if drop else write(os.path.join(wt, cfg), "mode: solo\n")
+            git(wt, "commit", "-q", "-am", "one")
+            self_set(wt, main, ignore=False, branch=None)
+
+        def merges_main():
+            subprocess.run(["git", "merge", "-q", "--no-commit", "origin/main"], cwd=wt, capture_output=True)
+            write(os.path.join(wt, cfg), main)
+            git(wt, "add", "-A")
+            git(wt, "commit", "-q", "-m", "merge")
+
+        def broken_on_the_way():
+            for text in (b"nonsense\n", main.encode()):
+                self.edit(cfg, text)
+                self.commit()
+            return edit_rules()
+
+        def dev_flips():
+            """dev says dev, main, dev; a change cut at the first merges the last. Both branches are on origin."""
+            on_dev()
+            git(root, "checkout", "-q", "-b", "change")
+            self.edit("a.py")
+            self.commit()
+            git(root, "checkout", "-q", "dev")
+            for text in (main, dev):
+                write(os.path.join(root, cfg), text)
+                self.commit()
+            git(root, "checkout", "-q", "change")
+            git(root, "merge", "-q", "-m", "sync", "dev")
+            git(root, "update-ref", "refs/remotes/origin/dev", "dev")
+            return with_tip({cfg: dev}, edit_rules)
+
+        def orphan():
+            tip_branch(root, {cfg: main})
+            git(root, "checkout", "-q", "--orphan", "w")
+            self.commit()
+            return root
+
+        def on_main_in_other_case():
+            """HEAD names Main, as `git checkout Main` leaves it where the file system takes both for one ref."""
+            on_main()
+            git(root, "symbolic-ref", "HEAD", "refs/heads/Main")
+            if subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD"], cwd=root, capture_output=True).returncode:
+                git(root, "update-ref", "refs/heads/Main", "main")
+            return root
+
         def hotfix():
             on_dev()
             tip_branch(root, {cfg: "mode: solo\n"})
@@ -816,7 +875,7 @@ class ReviewRules(unittest.TestCase):
         def ignored_own(config=x, branch="x"):
             return self_set(root, config, ignore=True, branch=branch)
 
-        def key_added_on_main(old):
+        def key_added_on_main():
             """The change is cut before main gets delivery.base: main, then merges main."""
             self.edit("a.py")
             self.commit()
@@ -938,10 +997,19 @@ class ReviewRules(unittest.TestCase):
             ("the change names the default branch instead", None, lambda: worktree_leaves_dev(main), moved),
             ("a hotfix beside an integration branch", "mode: solo\n", hotfix, rules),
             ("the default branch changed its base", "delivery.base: old\n", base_changed_on_main, edited),
-            ("the default branch got its base after the cut", "mode: solo\n", lambda: key_added_on_main(None), edited),
-            ("the default branch changed its base after the cut", "delivery.base: old\n", lambda: key_added_on_main("old"), edited),
+            ("the default branch got its base after the cut", "mode: solo\n", key_added_on_main, edited),
+            ("the default branch changed its base after the cut", "delivery.base: old\n", key_added_on_main, edited),
             ("a hotfix merged into a change of the integration branch", main, hotfix_merged, edited),
             ("another base set and taken back", main, taken_back, moved),
+            ("a worktree leaves the integration branch, edited only", None, lambda: leaves_dev(lambda: edited_only(False)), moved),
+            ("the same, staged", None, lambda: leaves_dev(lambda: edited_only(True)), moved),
+            ("the same in two commits", None, lambda: leaves_dev(lambda: in_two_steps(False)), moved),
+            ("the same after the file is deleted", None, lambda: leaves_dev(lambda: in_two_steps(True)), moved),
+            ("the same by a merge of main", None, lambda: leaves_dev(merges_main), moved),
+            ("a broken config fixed on the way", main, broken_on_the_way, edited),
+            ("the base branch itself had another base", None, dev_flips, edited),
+            ("no commit in common", main, orphan, (1, "review rules: no base branch\n")),
+            ("the change is on main in another case", None, on_main_in_other_case, (0, note % "x" + own)),
             ("the change is on main", None, on_main, (0, note % "x" + own)),
             ("a remote without a default branch named", main, remote_main_only, moved),
             ("no rules and no confirmation", None, no_rules, (0, note % "x" + "review rules: none\n")),
