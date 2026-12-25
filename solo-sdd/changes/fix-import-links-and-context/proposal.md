@@ -9,8 +9,8 @@ Reproduced on 2026-12-25 at 430a8ad, in temporary projects.
 
 ## What Changes
 
-- The import refuses a link anywhere in what it reads, names it and writes nothing.
-- The import reads every form of a YAML text value of `context`, and refuses a form it cannot read instead of writing an empty project.
+- The import refuses a link anywhere in what it reads, names it and writes nothing. `fix-writes-through-links` (merged after this change was written) refuses project writes through a link that leads out of the project and does not cover the import; its check `link_refusal` of `solo_sdd/settings.py` refuses any link, today only at `solo-sdd/config`; it gets an optional path argument (the default keeps its callers as they are), and every read of the import passes it. A link inside the project is refused too: it can lead to an ignored file such as `.env`.
+- The import reads every form of a YAML text value of `context` (block, folded, plain, quoted), and refuses a form it cannot read instead of writing an empty project.
 
 ## Capabilities
 
@@ -21,13 +21,13 @@ Reproduced on 2026-12-25 at 430a8ad, in temporary projects.
 
 ## Impact
 
-`solo_sdd/import_openspec.py`, `tests/test_import_openspec.py`, `tests/stands/openspec-import.py`, `docs/cli.md`
+`solo_sdd/import_openspec.py`, `solo_sdd/settings.py`, `tests/test_import_openspec.py`, `tests/stands/openspec-import.py`, `docs/cli.md`, `docs/migrate.md`
 
 ## Out of Scope
 
 - A YAML library: the package has no dependency.
 - An open change that holds only `.openspec.yaml`.
-- The other findings of the same audit: the neighbouring changes of this plan take the P1 ones, the P2 and P3 ones wait for a next batch.
+- The other findings of the same audit: the neighbouring changes of this plan (`fix-owner-gate-blind-spots`, `fix-init-refusals-and-old-keywords`, `fix-integration-descriptions` and others) take the P1 ones, the P2 and P3 ones wait for a next batch.
 
 ## Depends On
 

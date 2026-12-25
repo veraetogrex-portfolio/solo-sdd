@@ -3,24 +3,40 @@
 ## ADDED Requirements
 
 ### Requirement: Links in the imported tree refused
-`solo-sdd import openspec` SHALL read no file through a symlink: `openspec/` itself, `config.yaml`, `analyze.md`, `specs/`, `changes/` or any file or folder under them that is a link, wherever it leads, SHALL refuse the plan and the write with one line naming the link, exit 1, and `solo-sdd/` SHALL stay as it was; a `solo-sdd` that is a link SHALL refuse the same way.
+`solo-sdd import openspec` SHALL read no file through a symlink: `openspec/` itself, `config.yaml`, `analyze.md`, `specs/`, `changes/` or any file or folder under them that is a link, wherever it leads, SHALL refuse the plan and the write with one line naming the link, exit 1, and `solo-sdd/` SHALL stay as it was; a link at `solo-sdd` or under it SHALL refuse the same way. Every read SHALL pass one check.
 
 #### Scenario: A linked spec
 - **WHEN** `openspec/specs/a/spec.md` is a link to a file outside the project and `import openspec --write` runs
-- **THEN** exit 1, the line names `openspec/specs/a/spec.md`, no `solo-sdd/` is created, and the outside text is in no output
+- **THEN** exit 1, the line names `openspec/specs/a/spec.md` and its target, control characters written as escapes, no `solo-sdd/` is created, and the outside text is in no output
 
 #### Scenario: A linked top folder
-- **WHEN** `openspec/changes` or `openspec` is a link to a folder
+- **WHEN** `openspec/changes` or `openspec` is a link to a folder, or a link to nothing
 - **THEN** exit 1, the line names it, nothing is written
 
 #### Scenario: Linked project files
 - **WHEN** `openspec/config.yaml` or `openspec/analyze.md` is a link, a broken one included
 - **THEN** exit 1, the line names it, nothing is written
 
+#### Scenario: A link inside the project
+- **WHEN** `openspec/changes/c0/tasks.md` is a link to `.env` of the same project
+- **THEN** exit 1, the line names `openspec/changes/c0/tasks.md`, nothing is written, and no text of `.env` is in the output
+
+#### Scenario: A linked solo-sdd
+- **WHEN** `solo-sdd` is a link to a folder, or a link to nothing
+- **THEN** exit 1, the line names `solo-sdd`, the link and its target stay as they were
+
+#### Scenario: A project under a linked folder
+- **WHEN** the project folder is reached through a link, as `/tmp` is on macOS, and has no link of its own
+- **THEN** it is imported as before
+
+#### Scenario: A link and another refusal
+- **WHEN** `openspec/` holds a link and `solo-sdd/` differs from the plan, or several links
+- **THEN** the only line names one link, one in `openspec/` before one in `solo-sdd/`
+
 ## MODIFIED Requirements
 
 ### Requirement: Import project files
-The import SHALL write `solo-sdd/project.md` from the `context` text of `openspec/config.yaml`, in any form YAML gives a text value, with the lines `Language:` and `Mode:` taken from it when present, copy `openspec/analyze.md` to `solo-sdd/analyze.md`, add `Specs: none` under `## Capabilities` for a change whose `.openspec.yaml` has `skip_specs: true`, and keep `CLAIM` and `WAITING` files.
+The import SHALL write `solo-sdd/project.md` from the `context` text of `openspec/config.yaml` (a plain, single-quoted, double-quoted, literal or folded value, read as YAML 1.2 reads it; any other form refused), with the lines `Language:` and `Mode:` taken from it when present, copy `openspec/analyze.md` to `solo-sdd/analyze.md`, add `Specs: none` under `## Capabilities` for a change whose `.openspec.yaml` has `skip_specs: true`, and keep `CLAIM` and `WAITING` files.
 
 #### Scenario: Context and language
 - **WHEN** `config.yaml` has a `context` block with `Language: en.` and `Mode: prod`
@@ -31,9 +47,17 @@ The import SHALL write `solo-sdd/project.md` from the `context` text of `openspe
 - **THEN** its imported `proposal.md` has `Specs: none` under `## Capabilities`
 
 #### Scenario: Forms of the context
-- **WHEN** `context` is a plain value on the following indented lines, a single- or double-quoted value over several lines, a value under the key `"context"`, or the file starts with a byte order mark
+- **WHEN** `context` is a plain value on the following indented lines, a single- or double-quoted value over several lines, a folded block (`>`), a value under the key `"context"`, or the file starts with a byte order mark
 - **THEN** `project.md` holds the whole text, with the line breaks and escapes read as YAML reads them
 
+#### Scenario: Keys in a folded text
+- **WHEN** a folded or quoted `context` holds the source lines `Language: en`, `Mode: prod` and two lines of text
+- **THEN** `project.md` holds the lines `Language: en` and `Mode: prod`, each on its own line, and the text folded into one line
+
 #### Scenario: A context the import cannot read
-- **WHEN** `context` is a list, a mapping, an anchor or alias, or an unclosed quote
+- **WHEN** `context` is a list, a mapping, an anchor, an alias or a tag, an unclosed quote, a text with a character YAML does not allow raw (a control character other than a tab, a line break or U+0085), or stands twice, or the top level of the file is a flow mapping that names `context`
 - **THEN** exit 1, the line names `openspec/config.yaml` and `context`, nothing is written
+
+#### Scenario: No context
+- **WHEN** `context` is missing, empty or null (`null`, `Null`, `NULL`, `~`), or there is no `config.yaml`
+- **THEN** exit 0, `project.md` holds only its heading
