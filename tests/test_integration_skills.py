@@ -15,7 +15,7 @@ from hypothesis import given, settings as hsettings, strategies as st
 
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
-from solo_sdd import layout  # noqa: E402
+from solo_sdd import doctor, layout  # noqa: E402
 import marks
 
 AGENTS = ["claude", "codex", "other"]
@@ -130,6 +130,124 @@ class IntegrationSkillStatusRows(Base):
                                               for r in ROOTS))
         out = self.call(layout.status)[1]
         self.assertIn("ok integration:dup-scan", " ".join(out.split()))
+
+    CLAUDE, CODEX = ("~/%s/dup-scan-review/SKILL.md" % r for r in ROOTS[:2])
+
+    def laid(self):
+        self.integration("dup-scan", {"dup-scan-review": "review\n"})
+        self.call(layout.push, agents=["claude"])
+
+    def edit(self, root=ROOTS[0], text="my edit\n"):
+        self.put(self.home, root + "/dup-scan-review/SKILL.md", text)
+
+    def seen(self):
+        """({copy path: state} of the integration rows, the layout row of doctor)."""
+        rows = [(t, k) for k, n, t in self.rows() if n == "integration:dup-scan"]
+        self.assertEqual(len(rows), len(dict(rows)), rows)
+        (level, _, detail), = doctor._layout(layout.load_state())
+        return dict(rows), level, detail
+
+    def test_integration_skill_status_rows_without_a_source(self):
+        gone = lambda: shutil.rmtree(os.path.join(self.owner, "dup-scan"))  # noqa: E731
+        refused = lambda: self.integration("dup-scan", {"dup-scan-review": b"\xff"})  # noqa: E731
+        ship = lambda text: self.put(self.home, ".claude/skills/ship/SKILL.md", text)  # noqa: E731
+        lost = "no source 1: solo-sdd update removes them"
+        for case, acts, state, level, detail in (
+                ("gone", [gone], "no source", "warn", lost),
+                ("refused", [refused], "no source", "warn", lost),
+                ("edited, kept by update", [self.edit, gone, self.update], "drift", "fail",
+                 "missing 0, drift 1, unreachable 0; see solo-sdd status"),
+                ("not UTF-8", [lambda: self.edit(text=b"\xff"), gone], "unreachable", "fail",
+                 "missing 0, drift 0, unreachable 1; see solo-sdd status"),
+                ("copy gone too", [lambda: os.remove(self.copy(ROOTS[0], "dup-scan-review")), gone], None, "ok", "copies 1"),
+                ("removed by update", [gone, self.update], None, "ok", "copies 1"),
+                ("next to a drift", [gone, lambda: ship("my ship\n")], "no source", "fail",
+                 "missing 0, drift 1, unreachable 0; see solo-sdd status; " + lost),
+                ("next to an outdated", [gone, lambda: self.put(self.repo, "skills/ship/SKILL.md", "ship v2\n")],
+                 "no source", "warn", "first 0, outdated 1; solo-sdd install; " + lost)):
+            with self.subTest(case):
+                shutil.rmtree(self.home)
+                self.put(self.repo, "skills/ship/SKILL.md", SHIP)
+                self.laid()
+                for act in acts:
+                    act()
+                self.assertEqual(self.seen(), ({self.CLAUDE: state} if state else {}, level, detail))
+
+    def test_integration_skill_status_rows_of_a_dropped_agent(self):
+        self.integration("dup-scan", {"dup-scan-review": "review\n"})
+        self.call(layout.push, agents=["claude", "codex"])
+        self.edit(ROOTS[1])
+        self.call(layout.push, agents=["claude"])
+        self.assertEqual(self.seen()[0], {self.CLAUDE: "ok"})
+        shutil.rmtree(os.path.join(self.owner, "dup-scan"))
+        self.assertEqual(self.seen()[0], {self.CLAUDE: "no source", self.CODEX: "drift"})
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a closed file")
+    def test_integration_skill_status_rows_of_a_closed_source(self):
+        for rel in ("", "dup-scan", "dup-scan/skills", "dup-scan/integration", "dup-scan/skills/dup-scan-review/SKILL.md"):
+            for act, state, level in ((lambda: None, "ok", "ok"), (self.edit, "drift", "fail"),
+                                      (lambda: os.remove(self.copy(ROOTS[0], "dup-scan-review")), None, "ok")):
+                with self.subTest(rel=rel, state=state):
+                    shutil.rmtree(self.home)
+                    self.laid()
+                    act()
+                    closed = os.path.join(self.owner, rel) if rel else self.owner
+                    os.chmod(closed, 0)
+                    try:
+                        rows, got, detail = self.seen()
+                    finally:
+                        os.chmod(closed, 0o755)
+                    self.assertEqual((rows, got), ({self.CLAUDE: state} if state else {}, level))
+                    self.assertNotIn("solo-sdd update", detail)
+
+    @marks.slow
+    @unittest.skipIf(os.geteuid() == 0, "root reads a closed file")
+    @hsettings(max_examples=100, deadline=None)
+    @given(st.lists(st.sampled_from(["delete", "add", "close", "open", "update", "edit 0", "edit 1", "edit 2",
+                                     "remove 0", "remove 1", "remove 2"]), max_size=8))
+    def test_integration_skill_status_rows_property(self, ops):
+        folder = os.path.join(self.owner, "dup-scan")
+        shutil.rmtree(self.home, True)
+        self.integration("dup-scan", {"dup-scan-review": "review\n"})
+        self.install()
+        source = "present"
+        try:
+            for op in ops:
+                op, _, at = op.partition(" ")
+                path = self.copy(ROOTS[int(at or 0)], "dup-scan-review")
+                if op in ("delete", "add", "open") and source == "closed":
+                    os.chmod(folder, 0o755)
+                    source = "present"
+                if op == "delete":
+                    shutil.rmtree(folder, True)
+                    source = "gone"
+                elif op == "add":
+                    self.integration("dup-scan", {"dup-scan-review": "review\n"})
+                    source = "present"
+                elif op == "close" and source == "present":
+                    os.chmod(folder, 0)
+                    source = "closed"
+                elif op == "update":
+                    self.update()
+                elif op == "edit" and os.path.exists(path):
+                    self.edit(ROOTS[int(at)])
+                elif op == "remove" and os.path.exists(path):
+                    os.remove(path)
+                want = {}
+                for root in ROOTS:
+                    path = self.copy(root, "dup-scan-review")
+                    key = layout.short(path)
+                    if not os.path.exists(path):
+                        if source == "present":
+                            want[key] = "missing"
+                    elif self.text(path) != "review\n":
+                        want[key] = "drift"
+                    else:
+                        want[key] = "no source" if source == "gone" else "ok"
+                self.assertEqual(self.seen()[0], want, (op, ops))
+        finally:
+            if source == "closed":
+                os.chmod(folder, 0o755)
 
 
 class SkillNameTaken(Base):
