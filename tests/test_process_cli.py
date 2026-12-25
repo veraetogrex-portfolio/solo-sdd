@@ -308,14 +308,16 @@ class ArchiveAtomic(Base):
     def test_a_link_on_the_way_is_refused(self):
         """Requirement: Archive writes through no link; BROKEN: the link leads nowhere."""
         rows = ["specs/export/spec.md", "specs/export", "specs", "changes/demo", "changes/archive", "changes", "",
-                "specs/export/spec.md BROKEN", "specs/export BROKEN", "specs BROKEN"]
+                "specs/export/spec.md BROKEN", "specs/export BROKEN", "specs BROKEN",
+                "changes/archive/%s-demo BROKEN" % TODAY]
         self.change("demo", {"export": "## ADDED Requirements\n\n" + req("Csv") + "\n"})
         (self.tree / "changes" / "archive").mkdir()
         for row in rows:
             with self.subTest(row), tempfile.TemporaryDirectory() as out:
                 rel, _, broken = row.partition(" ")
                 path, aside = self.tree / rel if rel else self.tree, pathlib.Path(out) / "aside"
-                os.rename(path, aside)
+                if path.exists():
+                    os.rename(path, aside)
                 path.symlink_to(pathlib.Path(out) / "none" if broken else aside)
                 before = snapshot(self.root), snapshot(out)
                 code, text = self.run_cli("archive", "demo", "--yes")
@@ -323,7 +325,8 @@ class ArchiveAtomic(Base):
                 self.assertIn("%s is a link to " % path.relative_to(self.root).as_posix(), text)
                 self.assertIn(os.readlink(path), text)
                 path.unlink()
-                os.rename(aside, path)
+                if aside.exists():
+                    os.rename(aside, path)
 
     def test_a_failed_archive_keeps_a_file_of_the_old_temporary_name(self):
         """Requirement: Archive writes through no link."""

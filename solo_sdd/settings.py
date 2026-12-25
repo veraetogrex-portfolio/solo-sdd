@@ -721,7 +721,7 @@ def run(args, cwd=".", registry=REGISTRY):
         agents = agents_delivery(root, registry)
         values = effective(parse_settings(text, registry), registry, agents)
     except (OSError, ValueError) as e:
-        say(e)
+        say(args[0] in ("set", "unset") and isinstance(e, OSError) and link_refusal(root) or e)
         return 1
     for line in project_lines(root, registry)[1]:
         say("%s: %s" % (PROJECT_FILE, line), file=sys.stderr)

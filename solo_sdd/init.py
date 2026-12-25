@@ -179,11 +179,12 @@ def rules_state(folder, scope, sections=(), create=True):
 
 
 def rules_writes(state, claude):
-    """The project files project_rules writes for a rules_state answer, claude: with CLAUDE.md. An unreadable
-    AGENTS.md counts, so a broken link is named as a link."""
+    """The project files project_rules writes for a rules_state answer, claude: with CLAUDE.md. After a failed
+    read both files count, so a broken or looped link is named as a link."""
     outcome, _, body, recorded = state
     return ([RULES] if outcome in ("created", "updated", "unreadable") else []) + (
-        [RECORD] if outcome in ("ok", "created", "updated") and recorded != _digest(body) else []) + (
+        [RECORD] if outcome == "unreadable" or (
+            outcome in ("ok", "created", "updated") and recorded != _digest(body)) else []) + (
         [providers.PROVIDERS["claude"]["project_rules"]] if claude else [])
 
 
@@ -283,7 +284,10 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
     try:  # the rules are refused before the first write; a broken config is named where the scope is read below
         text = new if new is not None else settings.read_settings_text(folder)
     except (OSError, ValueError):  # a non-UTF-8 config: named where the scope is read
-        text = ""
+        text, why = "", settings.link_out(folder, settings.SETTINGS_FILE)
+        if why:
+            print("%s; nothing written" % why)
+            return 1
     try:
         sections = rules_sections(folder, home if home is not None else os.path.expanduser("~"), text)
     except integrations.IntegrationError as e:

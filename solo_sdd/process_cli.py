@@ -259,10 +259,10 @@ def new(tree, cid):
     return 0
 
 
-def links(tree, change):
-    """The refusal line of each symlink among solo-sdd/, the folders and files the archive of change writes or moves."""
+def links(tree, change, dest):
+    """The refusal line of each symlink among solo-sdd/ and the files and folders the archive of change to dest writes."""
     caps = sorted(d.parent.name for d in change.glob("specs/*/spec.md"))
-    paths = [tree, tree / "changes", change, tree / "changes" / "archive", tree / "specs"]
+    paths = [tree, tree / "changes", change, dest.parent, dest, tree / "specs"]
     paths += [p for c in caps for p in (tree / "specs" / c, tree / "specs" / c / "spec.md")]
     return ["%s is a link to %s: archive writes through no link" % (
         p.relative_to(tree.parent).as_posix(), settings.shown(os.readlink(p))) for p in paths if os.path.islink(p)]
@@ -272,7 +272,8 @@ def plan_archive(tree, cid, today, force=False):
     """{main spec path: new text}, the archive folder and what was open (archived only with force),
     or raises Refused; reads only."""
     root = tree.parent
-    linked = links(tree, tree / "changes" / cid) if pf.CHANGE_ID.fullmatch(cid) else []
+    dest = tree / "changes" / "archive" / ("%s-%s" % (today, cid))
+    linked = links(tree, tree / "changes" / cid, dest) if pf.CHANGE_ID.fullmatch(cid) else []
     if linked:
         raise Refused("\n".join(linked))
     errs = pf.validate(tree, cid)
@@ -283,7 +284,6 @@ def plan_archive(tree, cid, today, force=False):
     if opened and not force:
         raise Refused("\n".join("%s: %s" % (("empty section", n) if n == "Result" else ("open task", n))
                                 for n in opened) + "\n%s is not finished; the owner may pass --force" % cid)
-    dest = tree / "changes" / "archive" / ("%s-%s" % (today, cid))
     if dest.exists():
         raise Refused("archive folder exists: %s" % dest.relative_to(root).as_posix())
     writes, problems = {}, []

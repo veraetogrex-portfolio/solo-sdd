@@ -515,17 +515,21 @@ class ProjectFilesStayInTheProject(unittest.TestCase):
         os.makedirs(os.path.join(out, "dir"), exist_ok=True)
         with open(os.path.join(out, "rules.md"), "w") as f:
             f.write("mine\n")
+        os.makedirs(os.path.dirname(os.path.join(e.proj, rel)), exist_ok=True)
         os.symlink(target.replace("OUT", out), os.path.join(e.proj, rel))
         return out
 
     def state(self, e, out):
         with open(os.path.join(e.proj, ".git", "config"), "rb") as f:
-            return snapshot(out), sorted(os.listdir(e.proj)), f.read()
+            return snapshot(out), sorted(os.path.join(d, n) for d, dirs, names in os.walk(e.proj)
+                                         if ".git" not in d for n in dirs + names), f.read()
 
     def test_refused_before_the_first_write(self):
         rows = [("AGENTS.md", "OUT/rules.md"), ("AGENTS.md", "OUT/none"), ("AGENTS.md", "AGENTS.md"),
                 ("docs", "OUT/dir"), ("docs", "OUT/none"), ("docs", "docs"), ("solo-sdd", "OUT/dir"),
                 (".gitignore", "OUT/rules.md"), (".gitignore", ".git/config")]
+        rows += [("solo-sdd/rules-block", "OUT/rules.md"), ("solo-sdd/rules-block", "OUT/none"),
+                 ("solo-sdd/rules-block", "rules-block"), ("solo-sdd/config", "config")]
         with Env() as e:
             if os.path.exists(os.path.join(e.proj, ".GIT")):
                 rows.append((".gitignore", ".GIT/config"))

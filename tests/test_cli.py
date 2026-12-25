@@ -2589,7 +2589,7 @@ class FilesStayInTheProject(IgnoreRepo):
         with contextlib.redirect_stdout(out):
             code = call()
         self.assertEqual((code, state()), (1, before), out.getvalue())
-        self.assertIn("%s is a link to %s" % (link, target), out.getvalue())
+        self.assertRegex(out.getvalue(), "%s is a (sym)?link to %s" % (re.escape(link), re.escape(target)))
 
     def outside(self, rel, text):
         path = os.path.join(self.tmp, "outside", rel)
@@ -2600,7 +2600,7 @@ class FilesStayInTheProject(IgnoreRepo):
 
     def test_ignore(self):
         path = os.path.join(self.repo, ".gitignore")
-        for target in (self.outside("ignore", "x\n"), os.path.join(self.tmp, "none"), os.path.join(self.repo, ".git", "config")):
+        for target in (self.outside("ignore", "x\n"), os.path.join(self.tmp, "none"), os.path.join(self.repo, ".git", "config"), ".gitignore"):
             with self.subTest(target):
                 os.symlink(target, path)
                 self.refused(lambda: cli.ignore(self.repo, True), ".gitignore", target)
@@ -2609,6 +2609,23 @@ class FilesStayInTheProject(IgnoreRepo):
     def test_migrate_agents(self):
         os.symlink(self.outside("rules.md", OLD_AGENTS), os.path.join(self.repo, "AGENTS.md"))
         self.refused(lambda: cli.migrate_agents(self.repo, True), "AGENTS.md", os.path.join(self.tmp, "outside", "rules.md"))
+        for target in (os.path.join(self.tmp, "none"), "AGENTS.md"):
+            os.unlink(os.path.join(self.repo, "AGENTS.md"))
+            os.symlink(target, os.path.join(self.repo, "AGENTS.md"))
+            self.refused(lambda: cli.migrate_agents(self.repo, True), "AGENTS.md", target)
+
+    def test_a_linked_record_or_a_looped_config(self):
+        self.put("AGENTS.md", rules_block.block("old\n"))
+        self.put("solo-sdd/project.md", "Intent.\n")
+        self.outside("../.local/share/solo-sdd/integrations/dup/integration",
+                     "name: dup\nabout: finds\npoints: checks\nmode: advice\ncommand: true\n")
+        for target in (os.path.join(self.tmp, "none"), "rules-block"):
+            os.symlink(target, os.path.join(self.repo, "solo-sdd", "rules-block"))
+            self.refused(lambda: integrations.run(["enable", "dup"], self.repo, self.tmp), "solo-sdd/rules-block", target)
+            os.unlink(os.path.join(self.repo, "solo-sdd", "rules-block"))
+        os.symlink("config", os.path.join(self.repo, "solo-sdd", "config"))
+        self.refused(lambda: integrations.run(["enable", "dup"], self.repo, self.tmp), "solo-sdd/config", "config")
+        self.refused(lambda: project_settings.run(["set", "mode", "team"], self.repo), "solo-sdd/config", "config")
 
     def test_a_linked_solo_sdd_folder(self):
         self.outside("tree/project.md", "Intent.\n")

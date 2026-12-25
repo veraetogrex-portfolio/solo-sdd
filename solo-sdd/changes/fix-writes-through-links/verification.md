@@ -31,3 +31,5 @@ none
 - `solo-sdd/config` as a link stays refused wherever it leads, as before this change.
 - analyze (repeat): the exit code on the settings screen, `.GIT` on a disk that ignores case, folders `init` creates, and "would write it" in the scenarios → added to the requirement and the scenarios.
 - `archive` opens its new file itself (a random name, exclusive creation) instead of through `write_file`: every link on its path is refused, and a write-protected main spec is replaced as before.
+- Review round 1: a broken or looped `solo-sdd/rules-block` or a looped `solo-sdd/config` was named as a read error after `init` had written files → the link is named before the first write, and the other commands name it with its target too.
+- A broken link at `solo-sdd/changes/archive/<date>-<id>` is refused by `archive` with the other links (review, Nit).

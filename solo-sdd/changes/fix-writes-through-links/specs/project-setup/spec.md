@@ -34,7 +34,7 @@
 - **THEN** the screen shows the link and its target as its message and stays open, the outside file keeps its bytes
 
 #### Scenario: A broken link and a link loop
-- **WHEN** `AGENTS.md` or `docs` is a link to a missing outside path, or a link to itself, and `init --yes` runs
+- **WHEN** `AGENTS.md`, `docs` or `solo-sdd/rules-block` is a link to a missing outside path, or one of them or `solo-sdd/config` a link to itself, and `init --yes` runs
 - **THEN** exit 1 naming the link, no file is created inside or outside
 
 #### Scenario: A link into the git folder

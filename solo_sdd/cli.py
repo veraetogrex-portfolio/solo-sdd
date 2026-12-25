@@ -173,7 +173,7 @@ def ignore(folder=".", write=False):
     except FileNotFoundError:
         text = ""
     except (OSError, ValueError) as e:
-        print("%s; nothing written" % e)
+        print(write and settings.link_out(top, name) or "%s; nothing written" % e)
         return 1
     try:
         ignore_block(text, name)  # a broken block is named with its folder; the calls below meet none
@@ -346,7 +346,7 @@ def migrate_agents(folder=".", write=False):
         with open(path, encoding="utf-8", newline="") as f:
             old = f.read()
     except OSError as e:
-        print(f"no AGENTS.md: {path}: {e.strerror}")
+        print(write and settings.link_out(folder, "AGENTS.md") or f"no AGENTS.md: {path}: {e.strerror}")
         return 1
     new, found = keywords.migrate_agents(old)
     if new == old:
