@@ -1,5 +1,6 @@
 """Checks the helpers of change slow-tests-cost: tests/shared_repo.py (Shared repository fixtures), the example counts
-of tests/marks.py (Example budgets) and the counter of its stand tests/stands/slow-tests-cost.py (No check lost)."""
+of tests/marks.py (Example budgets), tests/script_group.py (Drawn scripts leave nothing
+behind) and the counter of the stand tests/stands/slow-tests-cost.py (No check lost)."""
 import importlib.util
 import os
 import pathlib
@@ -8,11 +9,14 @@ import subprocess
 import sys
 import itertools
 import tempfile
+import time
 import unittest
+from unittest import mock
 import marks
+import script_group
 import shared_repo
 
-from hypothesis import Phase, given, settings, strategies as st
+from hypothesis import Phase, example, given, settings, strategies as st
 
 HERE = pathlib.Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("slow_tests_cost", HERE / "stands/slow-tests-cost.py")
@@ -216,6 +220,93 @@ class ExampleBudgets(unittest.TestCase):
         self.assertEqual(self.counts("slow"), 20)
         self.assertEqual(self.counts("release"), 120)
         self.assertEqual(self.counts(None), 20)
+
+
+def group_left(group):
+    """The processes of the group, zombies left out, as ps lists them."""
+    rows = subprocess.run(["ps", "-axo", "pgid=,stat=,command="], capture_output=True, text=True, check=True,
+                          stdin=subprocess.DEVNULL, timeout=30).stdout.splitlines()
+    return [r for r in rows if r.split(None, 2)[0] == str(group) and not r.split(None, 2)[1].startswith("Z")]
+
+
+LIMIT = 1 << 16
+SELF_COPY = "echo x > n; cat n >> n"  # with no size limit endless on macOS; GNU cat refuses to copy a file into itself
+SCRIPT_PARTS = ["echo a", "sleep 0.1", "true | cat", "(sleep 0.1; echo b)", "false", SELF_COPY, "yes"]
+DRAWN = st.lists(st.tuples(st.sampled_from(SCRIPT_PARTS), st.sampled_from(["", " &"])), min_size=1, max_size=4)
+
+
+def check_drawn(run, phases=tuple(Phase)):
+    """Requirement Drawn scripts leave nothing behind as a property of this run function: no process of the group is
+    left, the output is at most the limit and a file at most the limit for each part that may write to it."""
+    @settings(max_examples=marks.examples(40), deadline=None, database=None, report_multiple_bugs=False, phases=phases)
+    @given(DRAWN)
+    @example([(SELF_COPY, " &"), ("yes", "")])
+    @example([("sleep 3", " &")])
+    def test_drawn(parts):
+        script = "echo $$ > pid\n" + "\n".join("{ %s; }%s" % p for p in parts)
+        with tempfile.TemporaryDirectory() as d:
+            out = run(["bash", "-c", script], cwd=d, timeout=5, limit=LIMIT).stdout
+            assert group_left(pathlib.Path(d, "pid").read_text().strip()) == [], script
+            assert len(out) <= LIMIT, script
+            assert max(p.stat().st_size for p in pathlib.Path(d).iterdir()) <= LIMIT * len(parts), script
+    test_drawn()
+
+
+@marks.slow
+class DrawnScripts(unittest.TestCase):
+    """Requirement: Drawn scripts leave nothing behind."""
+
+    def run_script(self, script, **kw):
+        """(output or None at a timeout, seconds, the files' sizes) of the script; no process of its group is left."""
+        with tempfile.TemporaryDirectory() as d:
+            start = time.monotonic()
+            try:
+                out = script_group.run(["bash", "-c", "echo $$ > pid; " + script], cwd=d, **kw).stdout
+            except subprocess.TimeoutExpired:
+                out = None
+            took = time.monotonic() - start
+            self.assertEqual(group_left(pathlib.Path(d, "pid").read_text().strip()), [], script)
+            return out, took, [p.stat().st_size for p in pathlib.Path(d).iterdir()]
+
+    def test_a_child_outlives_the_shell(self):
+        for script in ("sleep 30 & echo ok", "{ %s; } & echo ok" % SELF_COPY):
+            for timeout in (1, 30):
+                out, took, _ = self.run_script(script, timeout=timeout)
+                self.assertEqual(out, b"ok\n")
+                self.assertLess(took, 5)
+
+    def test_a_script_that_never_ends(self):
+        out, took, _ = self.run_script("sleep 30", timeout=1)
+        self.assertIsNone(out)
+        self.assertLess(took, 5)
+
+    def test_a_script_that_starts_processes_at_the_timeout(self):
+        """A child forked while the group is killed misses the signal on macOS; five runs, most of which hit it."""
+        for _ in range(5):
+            out, took, _ = self.run_script("i=0; while [ $i -lt 600 ]; do sleep 12 & i=$((i+1)); done; wait", timeout=0.15)
+            self.assertIsNone(out)
+            self.assertLess(took, 5)
+
+    def test_output_without_end(self):
+        out, _, _ = self.run_script("yes", timeout=20)
+        self.assertEqual(len(out), 1 << 20)
+        _, _, sizes = self.run_script("yes > n; " + SELF_COPY, timeout=20)
+        self.assertLessEqual(max(sizes), 1 << 20)  # one writer each
+
+    def test_output_of_a_late_child(self):
+        self.assertEqual(self.run_script("{ sleep 0.3; echo late; } & echo ok")[0], b"ok\nlate\n")
+
+    def test_drawn_scripts_leave_nothing_behind_property(self):
+        check_drawn(script_group.run)
+
+    def test_mutant_ends_the_shell_only(self):
+        with mock.patch.object(script_group, "end_group", lambda p: (p.kill(), p.wait())), \
+                self.assertRaises(AssertionError):
+            check_drawn(script_group.run, NO_SHRINK)
+
+    def test_mutant_has_no_size_limit(self):
+        with self.assertRaises(AssertionError):
+            check_drawn(lambda args, limit, **kw: script_group.run(args, limit=4 * limit, **kw), NO_SHRINK)
 
 
 class NoCheckLost(unittest.TestCase):

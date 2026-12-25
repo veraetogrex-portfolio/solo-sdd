@@ -7,6 +7,7 @@ Only the output of failed files is printed, one `ok`/`FAIL` line per file, a sum
 code is 1 when a file fails and 2 on a usage error or when this interpreter cannot find a module a selected file
 imports in its module body (one `missing module` line each, no file runs). --tier (default slow) sets SOLO_SDD_TESTS
 for every file, the variable tests/marks.py reads; in the fast tier an unmarked test longer than 2 s fails its file.
+In every tier a property test that starts a process per example with a count not from marks.examples fails its file.
 The failed files are kept in tests/.last-failed, the map of --affected is tests/affected.json.
 """
 import argparse
@@ -35,9 +36,13 @@ f, out = sys.argv[1], os.environ.pop("SOLO_SDD_TIMES")
 if getattr(sys.flags, "safe_path", 0):  # -P or PYTHONSAFEPATH: sys.path[0] is a real entry, keep it
     sys.path.insert(0, "")
 sys.argv, sys.path[0], rows, run, depth = [f], os.path.dirname(f), [], unittest.TestCase.run, [0]
+import marks
 from cpu_clock import cpu
+marks.watch(f)
 def timed(self, result=None):
     n, t, c = len(getattr(result, "skipped", ())), time.monotonic(), cpu()
+    if not depth[0]:
+        marks.running[0] = self.id()[len("__main__."):] if self.id().startswith("__main__.") else self.id()
     depth[0] += 1
     try:
         return run(self, result)
@@ -52,6 +57,12 @@ try:
 finally:
     with open(out, "w", encoding="utf-8") as h:
         h.writelines(rows)
+    bad = marks.fixed(f)
+    if bad:
+        sys.stdout.flush()
+        sys.stderr.write("".join(bad))
+        if sys.exc_info()[0] in (None, SystemExit):  # any other exception keeps its traceback and its code
+            sys.exit(1)
 """
 
 

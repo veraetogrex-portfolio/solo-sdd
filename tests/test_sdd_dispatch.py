@@ -1252,7 +1252,7 @@ class StatusComparisonCutMarkerPropertyTest(Base):
     more than three lines, and the kept lines are its last three."""
     put_verification, status, block = AcceptTest.put_verification, AcceptTest.status, AcceptTest.block
 
-    @settings(max_examples=20, deadline=None)
+    @settings(max_examples=marks.examples(20), deadline=None)
     @example(field="VALIDATE", lines=list("abc"))
     @example(field="VALIDATE", lines=list("abcd"))
     @example(field="LIVE", lines=list("abc"))

@@ -148,7 +148,7 @@ class Prepare(unittest.TestCase):
                          ["t1-full.prompt.md", "t1-none.prompt.md", "t2-full.prompt.md", "t2-none.prompt.md"])
 
     @marks.slow
-    @settings(max_examples=40, deadline=None)
+    @settings(max_examples=marks.examples(40), deadline=None)
     @given(st.integers(1, 4), st.integers(0, 15), st.booleans())
     def test_ablation_runner_budget_property(self, n, budget, method):
         """Requirement: Ablation runner: at most the budget, the not-made count, exit 3 only below the total, the ban
@@ -496,7 +496,7 @@ class TaskSets(unittest.TestCase):
             self.assertEqual(marks, {".env": True, "logs/.env.prod.log": True, ".DS_Store": True, "logs/a.log": False})
 
     @marks.slow
-    @settings(max_examples=20, deadline=None)
+    @settings(max_examples=marks.examples(20), deadline=None)
     @given(st.lists(st.tuples(st.lists(st.sampled_from(["a", "b c", "ä", "ä", "d"]), min_size=1, max_size=3),
                               st.booleans()), min_size=1, max_size=6, unique_by=lambda f: "/".join(f[0])))
     def test_fixture_files_tracked_by_git_property(self, files):

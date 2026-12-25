@@ -646,7 +646,7 @@ class SyncTest(unittest.TestCase):
                 self.assertEqual(self.source_bytes(), source, "the repository source changed")
 
     @marks.slow
-    @settings(max_examples=25, deadline=None)
+    @settings(max_examples=marks.examples(25), deadline=None)
     @given(st.sampled_from([("status",), ("push",), ("pull", "alpha")]),
            st.one_of(st.sampled_from(["--force", "--quiet", "--global-rules", "--replace-foreign", "--from", "--help"])
                      .flatmap(lambda o: st.sampled_from([o[:-1], o[:3], o.upper(), o.title(), o[1:], o + "=yes",
