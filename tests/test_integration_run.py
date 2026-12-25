@@ -908,7 +908,7 @@ class ReviewRules(unittest.TestCase):
                 self.commit()
             git(root, "checkout", "-q", "-b", "change", "dev~2")
             self.edit("a.py")
-            with mock.patch.dict(os.environ, GIT_COMMITTER_DATE="2100-01-01T00:00:00Z"):
+            with mock.patch.dict(os.environ, GIT_COMMITTER_DATE="2098-01-01T00:00:00Z"):
                 self.commit()
             own_commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
             git(root, "merge", "-q", "-m", "sync", "dev")
