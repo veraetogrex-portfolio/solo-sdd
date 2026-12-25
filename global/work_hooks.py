@@ -486,10 +486,16 @@ def change_project(cdir):
     return os.path.dirname(os.path.dirname(os.path.dirname(cdir)))
 
 
+def no_locks():
+    """The environment of a git read without the optional index lock: git status holds it through its whole walk, and a
+    git killed by the timeout leaves the empty .git/index.lock behind, which stops every later commit."""
+    return dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+
+
 def sh(args, cwd=None, timeout=5):
     try:
         r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout,
-                           stdin=subprocess.DEVNULL)
+                           stdin=subprocess.DEVNULL, env=no_locks())
         return r.stdout if r.returncode == 0 else ""
     except Exception:
         return ""
@@ -498,7 +504,7 @@ def sh(args, cwd=None, timeout=5):
 def git_strict(args, cwd=None, timeout=5):
     """Like sh, but a git failure (non-zero code, timeout) raises: a status check must not guess on failure."""
     return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout,
-                          stdin=subprocess.DEVNULL, check=True).stdout
+                          stdin=subprocess.DEVNULL, env=no_locks(), check=True).stdout
 
 
 _roots = {}
