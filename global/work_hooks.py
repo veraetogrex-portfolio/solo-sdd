@@ -1916,8 +1916,8 @@ def sed_writes_config(w):
     return in_place and any(is_env_config(x) for x in args)
 
 
-# a quoted text is stepped over whole; group 1 is a $'…', group 2 a comment
-QUOTE_SHIFTS = re.compile(r"""\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|(\$'(?:\\[\s\S]|[^'\\])*')|((?<![^\s;&|()])#[^\n]*)""")
+# a quoted text and a ${…} are stepped over whole; group 1 is a $'…', group 2 a comment
+QUOTE_SHIFTS = re.compile(r"""\\[\s\S]|\$\{[^{}\n]*\}|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|(\$'(?:\\[\s\S]|[^'\\])*')|((?<![^\s;&|()])#[^\n]*)""")
 # a quoted text is stepped over whole; group 1 is the target of an output redirection (zsh `>!` too), its quoted parts whole
 WRITE_TO = re.compile(r"""\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|"""
                       r""">>?[|&!]*[ \t]*((?:\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^\s;&|<>()'"\\])+)|>+""")
@@ -1930,14 +1930,26 @@ def plain_quotes(cmd):
     return QUOTE_SHIFTS.sub(lambda m: "" if m.group(2) else text(m.group(1)[2:-1]) if m.group(1) else m.group(0), cmd)
 
 
+def bodiless(cmd):
+    """cmd without the body of any heredoc, its receiver and the quotes around its marker not looked at."""
+    out, ends = [], []
+    for line in cmd.split("\n"):
+        if ends:
+            if (line.lstrip("\t") if ends[0][0] else line) == ends[0][1]:
+                ends.pop(0)
+            continue
+        out.append(line)
+        ends = [(m.group(1), m.group(3)) for m in HEREDOC.finditer(line)]
+    return "\n".join(out)
+
+
 def command_readings(cmd):
     """Every text the shell may run in cmd: the line, its substitutions, the words of eval and a shell's -c string, three
-    levels deep. Each is read as it stands and with plain_quotes after and around strip_heredocs: a `#` that is no comment
-    (${x%% #*}) and an apostrophe in a comment before a heredoc each mislead one of the readings, not all."""
+    levels deep. Each is read as it stands, with plain_quotes, and with every heredoc body cut too: a `#` that is no comment
+    (a\\ #b) and an apostrophe in a comment or in a body strip_heredocs keeps each mislead one of the readings, not all."""
     level = {cmd}
     for _ in range(4):
-        texts = {r for c in level for h in [strip_heredocs(c)]
-                 for r in (h, plain_quotes(h), plain_quotes(strip_heredocs(plain_quotes(c))))}
+        texts = {r for c in level for h in [strip_heredocs(c)] for r in (h, plain_quotes(h), plain_quotes(bodiless(c)))}
         yield from texts
         level = set()
         for text in texts:

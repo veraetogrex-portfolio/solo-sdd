@@ -245,7 +245,8 @@ OVERRIDE_WRITE = "echo 'export " + wh.OVERRIDE_VAR + "=1' %s"
 _X = "export " + wh.OVERRIDE_VAR + "=1"
 # line starts whose `#` or apostrophe moves the quotes a word reader sees
 _SHIFTS = ("x=${line%% #*}; ", "echo a\\ #b; ", "# don't\ncat <<'EOF' > notes.md\nit's\nEOF\n",
-           "# don't\ncat <<'EOF' > notes.md\nit's\nEOF\n# that's\n")
+           "# don't\ncat <<'EOF' > notes.md\nit's\nEOF\n# that's\n", "git commit -F - <<'EOF'\nfix: don't\nEOF\n",
+           "cat > notes.md <<EOF\nBuilt $(date), don't edit\nEOF\n# it's\n", "# don't\nx=${l%% #*}; ")
 # the forms the guard passed before fix-override-write-forms, which its stand replays on the base commit
 OVERRIDE_SED = tuple(c % _X for c in (
     "sed -i '' 's|^x|%s|' ~/.zshrc", "sed -i '' 's/a/b/;s/x/%s/' ~/.zshrc", "sed -i '' 's/x/& %s/' ~/.zshrc",
@@ -612,8 +613,9 @@ class Models(HookCase):
             assert wh.OVERRIDE_VAR in reason({"tool_name": "Bash", "tool_input": {"command": c}}), c
         for c in OVERRIDE_PASSES:
             assert not bash(c), "no carrier file is written: " + c
-        # a known false refusal: a comment's words are read as words of sed
-        assert bash("sed -n '/%s/p' ~/.zshrc # -i no" % wh.OVERRIDE_VAR), "it passes now, move it to the passing rows"
+        # known false refusals: a comment's words read as words of sed, a quoted text after a comment with an apostrophe
+        for c in ("sed -n '/%s/p' ~/.zshrc # -i no", "# where it's refused\nrg -n '%s.*>& ~/.zshrc' docs"):
+            assert bash(c % wh.OVERRIDE_VAR), "it passes now, move it to the passing rows: " + c
 
     @marks.slow
     def test_agent_cannot_enable_override_broken_input_around_tee(self):
