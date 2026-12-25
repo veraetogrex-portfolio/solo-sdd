@@ -348,12 +348,19 @@ class ArchiveKeepsMainSpecComments(Base):
     """Requirement: Archive keeps main spec comments."""
     refused = ArchiveAtomic.refused
 
+    @staticmethod
+    def text(parts):
+        """A main spec of the parts, the first of which may be the head."""
+        return ("" if parts[0].startswith("# ") else HEAD) + "\n\n".join(parts) + "\n"
+
     def main(self, *parts):
-        write(self.root, "solo-sdd/specs/export/spec.md", HEAD + "\n\n".join(parts) + "\n")
+        write(self.root, "solo-sdd/specs/export/spec.md", self.text(parts))
 
     def test_written_spec(self):
         opened = req("A").replace("\n", " <!-- a note\n### Requirement: Old\n-->\n", 1)
+        noted = HEAD.rstrip() + " <!-- note\n\n\nmore -->"
         for name, parts, delta, want in (
+                ("a comment opened on the section header", (noted, req("A")), ADD_C, (noted, req("A"), req("C"))),
                 ("a comment beside the change", (req("A"), OLD, req("B")), ADD_C, (req("A"), OLD, req("B"), req("C"))),
                 ("a comment inside a modified requirement", (req("A"), OLD, req("B")), MODIFY_A, (req("A", "changed"), req("B"))),
                 ("a comment on a renamed header", (opened, req("B")), RENAME_A, (opened.replace(": A ", ": A2 "), req("B")))):
@@ -361,7 +368,7 @@ class ArchiveKeepsMainSpecComments(Base):
                 self.main(*parts)
                 self.change("demo", {"export": delta})
                 self.assertEqual(self.run_cli("archive", "demo", "--yes")[0], 0)
-                self.assertEqual(self.spec(), HEAD + "\n\n".join(want) + "\n")
+                self.assertEqual(self.spec(), self.text(want))
                 counted = sum(p.startswith("### ") for p in want)
                 self.assertEqual(self.run_cli("list", "--specs"), (0, "export %d\n" % counted))
                 shutil.rmtree(self.tree / "changes" / "archive")
@@ -374,6 +381,11 @@ class ArchiveKeepsMainSpecComments(Base):
                 ("a comment closed on the next header", (req("A") + "\n<!-- open", "-->" + req("B")), MODIFY_A, "B"),
                 ("its second half removed", (req("A") + "\n<!-- open", "-->" + req("B"), "## Notes\n\nKept."),
                  "## REMOVED Requirements\n\n### Requirement: B\n", "B"),
+                ("from the purpose", (HEAD.rstrip().replace("Exports.", "Exports. <!-- open").replace("## R", "-->## R"), req("A")),
+                 ADD_C, "## Requirements"),
+                ("from the section header", (HEAD.rstrip() + " <!-- open\nnote", "-->" + req("A")), ADD_C, "into A"),
+                ("from the preamble", ("<!-- open", "-->" + req("A")), ADD_C, "A"),
+                ("into the next section", (req("A") + "\n<!-- open", "-->## Notes\n\nKept."), ADD_C, "## Notes"),
                 ("a comment before a renamed name", (req("A").replace(": A", ": <!-- id --> A"),), RENAME_A, "RENAMED A: a comment")):
             with self.subTest(name):
                 self.main(*parts)

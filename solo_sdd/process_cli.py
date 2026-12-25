@@ -51,6 +51,11 @@ def blocks(lines, mask, plain):
     return pre, [[n, "\n".join(b).rstrip()] for n, b in out]
 
 
+def opens(raw):
+    """True when a comment of this part of a main spec is still open at its end."""
+    return pf.blank_comments(raw.split("\n") + ["x"])[-1] != "x"
+
+
 def split_main(text):
     """(before, header, preamble, blocks, after) of a main spec around its `## Requirements` section; a header in an
     HTML comment does not count, the comments stay in the parts."""
@@ -62,7 +67,10 @@ def split_main(text):
         return text, "## Requirements", "", [], ""
     end = next((i for i in range(h + 1, len(lines)) if not mask[i] and pf.H2.match(plain[i])), len(lines))
     pre, found = blocks(lines[h + 1:end], mask[h + 1:end], plain[h + 1:end])
-    return "\n".join(lines[:h]), lines[h], "\n".join(pre), found, "\n".join(lines[end:])
+    header = lines[h]
+    while pre and opens(header):  # a comment opened on the header line stays in one part
+        header += "\n" + pre.pop(0)
+    return "\n".join(lines[:h]), header, "\n".join(pre), found, "\n".join(lines[end:])
 
 
 def collapse(text):
@@ -118,10 +126,10 @@ def parse_delta(text, lenient=False):
 
 def crossed(before, header, pre, found, after):
     """The header a comment of a main spec runs into from the part above it, else None: a cut there would tear it."""
-    parts = [("", before), (header, header), (header, pre), *found, (after.split("\n")[0], after)]
+    parts = [("", before), (header.split("\n")[0], header), ("", pre), *found, (after.split("\n")[0], after)]
     parts = [(n, raw) for n, raw in parts if raw.strip()]
     for (_, raw), (name, _) in zip(parts, parts[1:]):
-        if pf.blank_comments(raw.split("\n") + ["x"])[-1] != "x":
+        if opens(raw):
             return name
     return None
 

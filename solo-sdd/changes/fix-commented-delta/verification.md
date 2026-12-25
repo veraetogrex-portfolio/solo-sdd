@@ -27,4 +27,5 @@ none
 - review round 1, Important: a comment from one requirement into the next header line was torn when either was removed → every delta to such a main spec is refused, naming the header; moving the cut was rejected, the comment belongs to both.
 - review round 1, Nit: a rename with a comment inside the name got a misleading refusal → its own message.
 - review round 1, Pre-existing 1: a fence right after `-->` was read by one half of the reader only → fixed here, the requirement asks for one reading. Pre-existing 2 is refused by the Important fix. Pre-existing 3 (an unclosed fence in a delta hides a following `##` section) and 4 (the comment pattern is slow on thousands of backticks in a row) stay: the behaviour is that of the base.
+- review round 2, Important: a comment opened on the `## Requirements` line and closed under it was refused → it stays one part with the header and is kept; Nit: rows for a comment crossing from the purpose, the section header, the preamble and into the next `##` section.
 - analyze (repeat): squeezed blank lines inside a comment and a comment on a renamed header line were lost → both kept, a scenario and a task for each.
