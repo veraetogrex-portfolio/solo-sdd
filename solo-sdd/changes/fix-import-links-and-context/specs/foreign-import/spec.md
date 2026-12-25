@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Links in the imported tree refused
-`solo-sdd import openspec` SHALL read no file through a symlink: `openspec/` itself, `config.yaml`, `analyze.md`, `specs/`, `changes/` or any file or folder under them that is a link, wherever it leads, SHALL refuse the plan and the write with one line naming the link, exit 1, and `solo-sdd/` SHALL stay as it was; a link at `solo-sdd` or under it SHALL refuse the same way. Every read SHALL pass one check.
+`solo-sdd import openspec` SHALL read no file through a symlink: `openspec/` itself, `config.yaml`, `analyze.md`, `specs/`, `changes/` or any file or folder under these two that is a link, wherever it leads, SHALL refuse the plan and the write with one line naming the link, exit 1, and `solo-sdd/` SHALL stay as it was; a link at `solo-sdd` or under it SHALL refuse the same way. Every read SHALL pass one check.
 
 #### Scenario: A linked spec
 - **WHEN** `openspec/specs/a/spec.md` is a link to a file outside the project and `import openspec --write` runs
@@ -29,8 +29,12 @@
 - **WHEN** the project folder is reached through a link, as `/tmp` is on macOS, and has no link of its own
 - **THEN** it is imported as before
 
+#### Scenario: A link the import does not read
+- **WHEN** `openspec/AGENTS.md` is a link and `import openspec --write` runs
+- **THEN** exit 0, the import neither reads nor copies it
+
 #### Scenario: A link and another refusal
-- **WHEN** `openspec/` holds a link and `solo-sdd/` differs from the plan, or several links
+- **WHEN** what the import reads of `openspec/` holds a link and `solo-sdd/` differs from the plan, or several links
 - **THEN** the only line names one link, one in `openspec/` before one in `solo-sdd/`
 
 ## MODIFIED Requirements

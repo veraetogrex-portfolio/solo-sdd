@@ -603,14 +603,13 @@ def write_file(folder, rel, text):
     layout.write_raw(os.path.join(folder, rel), text)
 
 
-def link_refusal(root, rel=SETTINGS_FILE, what="not written"):
-    """Why the file or folder rel at root is `what`, or None: a symlink, wherever it leads, or link_out for the folders
+def link_refusal(root, rel=SETTINGS_FILE, then="not written, put the file itself in its place"):
+    """Why the file or folder rel at root is refused, or None: a symlink, wherever it leads, or link_out for the folders
     above it. solo-sdd/config is written, and `import openspec` reads, through no link."""
     path = os.path.join(root, rel)
     if not os.path.islink(path):
         return link_out(root, rel)
-    return "%s is a symlink to %s: %s, put the %s itself in its place" % (
-        rel, os.readlink(path), what, "folder" if os.path.isdir(path) else "file")
+    return "%s is a symlink to %s: %s" % (rel, os.readlink(path), then)
 
 
 def read_error(root, e):

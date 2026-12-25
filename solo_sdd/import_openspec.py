@@ -11,6 +11,7 @@ SKIP_SPECS = re.compile(r"^\s*skip_specs:\s*(['\"]?)true\1\s*(#.*)?$", re.I | re
 SPECS_NONE = re.compile(r"^\s*Specs:\s*none\s*$", re.I)
 CAPABILITIES = re.compile(r"^##\s+Capabilities\s*$")
 KEYS = re.compile(r"(Language|Mode):(.*)", re.S)
+START = re.compile(r"---([ \t]+#.*)?[ \t]*$")
 KEY = re.compile(r"(?:context|\"context\"|'context')[ \t]*:(?=[ \t]|$)")
 NOT_YAML = re.compile("[^\t\n\x20-\x7e\x85\xa0-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 ESCAPES = dict(zip("0abt\tnvfre \"/\\N_LP", "\0\a\b\t\t\n\v\f\r\x1b \"/\\\x85\xa0\u2028\u2029"))
@@ -34,7 +35,7 @@ def context(config):
     never a cut or empty text."""
     # ponytail: a reader for the one key, not YAML; an error elsewhere in the file goes unseen
     lines = config.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    start = next((i for i, l in enumerate(lines) if not comment(l) and l[:1] != "%" and l.rstrip(" \t") != "---"), None)
+    start = next((i for i, l in enumerate(lines) if not comment(l) and l[:1] != "%" and not START.match(l)), None)
     if start is None:
         return ""
     root, value = indent(lines[start]), None
@@ -51,12 +52,12 @@ def context(config):
             value.append(lines[i])
             i += 1
         if i < len(lines) and not re.match(r"(---|\.\.\.)([ \t]|$)", lines[i]) and (
-                lines[i][root:root + 1] in ("-", "\t") or not re.search(r":([ \t]|$)", lines[i])):
+                lines[i][root:root + 1] in ("-", "\t") or not re.search(r"^\?[ \t]|:([ \t]|$)", lines[i][root:])):
             raise unread("a list, or a line below it that is not indented with spaces")
     if value is not None:
         return scalar(value, root)
-    if "context" in config and (re.match(r"[{\[]|-(--)?[ \t]", lines[start][root:])
-                                or any(re.match(r"[?&!]", l[root:]) for l in lines[start:] if indent(l) == root)):
+    if re.match(r"[{\[]|-(--)?[ \t]", lines[start][root:]) and re.search(r"\bcontext['\"]?\s*:", config) or any(
+            re.match(r"(\?|[&!]\S*)[ \t]+['\"]?context\b", l[root:]) for l in lines[start:] if indent(l) == root):
         raise unread("the top level of the file is not a plain list of keys")
     return ""
 
@@ -199,9 +200,9 @@ def mark_specs_none(proposal):
 def source(root, rel):
     """The path of rel under root, checked: every file and folder the import reads passes here, a tree from its top
     down, so no part of a path is a link."""
-    why = settings.link_refusal(root, rel, "not read")
+    why = settings.link_refusal(root, rel, "not read, put the file or folder itself in its place")
     if why:
-        raise OSError("linked %s not supported: %s" % ("folder" if (root / rel).is_dir() else "file", why))
+        raise OSError("linked %s not supported: %s" % ("folder" if os.path.isdir(root / rel) else "file", why))
     return root / rel
 
 

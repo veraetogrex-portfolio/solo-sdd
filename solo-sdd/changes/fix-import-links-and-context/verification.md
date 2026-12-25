@@ -27,6 +27,8 @@ none
 - analyze: "any form YAML gives" against the refused anchor and tag → a finite list of forms, YAML 1.2; the rest is refused.
 - analyze: `Language:` and `Mode:` lines inside a folding form → such a source line keeps its line breaks, the rest folds — read strictly, the project mode would be lost without a word.
 - analyze: the stand crashed before its first step (`git archive` of a commit this history no longer has) → it builds its tree from `examples/demo`. `tests/stands/change-format.py` reads the history the same way and is left as it is: outside this change.
+- review I1: a link in `openspec/` outside `config.yaml`, `analyze.md`, `specs/` and `changes/` (an old `openspec/AGENTS.md`) is not refused: the import does not read it; the spec and the documents say so.
+- review nits dropped: blank lines at the start of a block indented deeper than its text are kept, not refused (no text is lost); a key written with escapes (`"cont\u0065xt"`) is not recognised; `test_linked_folder_refused` stays, an existing assertion.
 - `context: null` is no context; a number or a boolean is kept as its written text.
 
 <!-- Filled during apply: choices made without asking, and new changes created for out-of-scope work. -->

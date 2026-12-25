@@ -177,13 +177,14 @@ FORMS = [
     ("context: >\n\n  folded\n  line\n\n  next\n  line\n    * bullet\n\n    * list\n    * lines\n\n  last\n  line\n",
      "\nfolded line\nnext line\n  * bullet\n\n  * list\n  * lines\n\nlast line"),
     ("%YAML 1.2\n---\n  schema: x\n  context: one\n   two\n  z: 1\n---\ncontext: other\n", "one two"),
+    ("--- # note\ncontext: |\n  a\n", "a"), ("context: a\n? rules\n: x\n", "a"),
     ("context: one\r  two\r", "one two"), ("context: 5\n", "5")]
 UNREAD = [
     "context:\n  - a\n", "context:\n- a\n", "context:\n- a: b\n", "context: [a, b]\n", "context: {a: b}\n", "context:\n  a: b\n",
     "context: a: b\n", "context: &x text\n", "context: *x\n", "context: !!str text\n", 'context: "a\n', "context: 'a\n  b\nz: 1\n",
     'context: "a" b\n', 'context: "\\q"\n', 'context: "\\ud800"\n', 'context: "\\U00110000"\n', "context: a\0b\n",
     "context: a\x1b[2J\n", "context: a\x7f\n", "context: a\ncontext: b\n", "{context: a}\n", '{\n "context": "a"}\n',
-    "--- {context: a}\n", "? context\n: a\n", "context: |\n\ta\n", "context: |\n   a\n  b\n", "context: |x\n  a\n",
+    "--- {context: a}\n", "? context\n: a\n", "&x context: a\n", "context: |\n\ta\n", "context: |\n   a\n  b\n", "context: |x\n  a\n",
     "context: a\nb\n", "context: a # c\n  b\n", "context: `a`\n"]
 
 
@@ -235,7 +236,8 @@ class ImportProjectFiles(Tmp):
 
     def test_no_context(self):
         for config in ("", "# context: x\n", "schema: solo\n", "context:\n", "context: # later\nschema: solo\n", "context: null\n",
-                       "context: Null", "context: NULL\n", "context:\n  ~\n", "rules:\n- context\n", "a:\n  context: x\n"):
+                       "context: Null", "context: NULL\n", "context:\n  ~\n", "rules:\n- context\n", "{schema: x, rules: [context]}\n",
+                       "? rules # context\n: x\n", "a:\n  context: x\n"):
             with self.subTest(config=config):
                 self.assertEqual(io_.project_text(config), "# Project\n\n")
 
@@ -384,6 +386,16 @@ class LinksInTheImportedTreeRefused(Tmp):
         toy(self.root)
         self.replace("openspec/analyze.md", "a\x1b[2J\nb")
         self.assertIn("a\\x1b[2J\\x0ab", self.refused("openspec/analyze.md"))
+
+    def test_target_that_cannot_be_read(self):
+        toy(self.root)
+        self.replace("openspec/analyze.md", "x" * 300)
+        self.assertIn("x" * 300, self.refused("openspec/analyze.md"))
+
+    def test_link_the_import_does_not_read(self):
+        toy(self.root)
+        (self.root / "openspec/AGENTS.md").symlink_to("../AGENTS.md")
+        self.assertEqual(run(self.root, "--write")[0], 0)
 
     def test_project_under_a_linked_folder(self):
         toy(self.root / "real")
