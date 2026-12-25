@@ -506,6 +506,132 @@ def body():
         return rules_block.norm(f.read())
 
 
+class RefusedLikeConfigSet(unittest.TestCase):
+    """Requirement: Questions and flags (a flag or answer `config set` would refuse in this project)."""
+
+    def project(self, e, branches=("change/a",), config=None):
+        """The project of e with the branches, the open change a, the capability notes and the config text."""
+        ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+        for args in (("commit", "-q", "--allow-empty", "-m", "x"),) + tuple(("branch", b) for b in branches):
+            subprocess.run(["git", *ident, "-C", e.proj, *args], check=True, capture_output=True, stdin=subprocess.DEVNULL)
+        for rel in ("solo-sdd/changes/a", "solo-sdd/specs/notes"):
+            os.makedirs(os.path.join(e.proj, rel))
+        if config is not None:
+            e.write(CONFIG, config)
+
+    def config_set(self, e, key, value):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = project_settings.run(["set", key, value], e.proj)
+        return code, out.getvalue()
+
+    def refused(self, key, value, words, config):
+        with self.subTest(key=key, value=value, config=config), Env() as e:
+            self.project(e, config=config)
+            before = snapshot(e.proj)
+            code, text = self.config_set(e, key, value)
+            self.assertEqual((code, snapshot(e.proj)), (1, before), text)
+            code, out = e.init("--yes", *([] if config is None else ["--reconfigure"]), "--set", "%s=%s" % (key, value))
+            self.assertEqual((code, snapshot(e.proj)), (1, before), out)
+            self.assertIn(text, out)
+            for word in words:
+                self.assertIn(word, out)
+            self.assertNotIn("next:", out)
+
+    def test_refused_before_any_file(self):
+        for key, value, words, own in (
+                ("delivery.branch-prefix", "feat/", ["change/a"], "mode: solo\n"),
+                ("git.ignore", "notes/", ["solo-sdd/specs/notes/"], "mode: solo\n"),
+                ("git.ignore", "notes/", ["solo-sdd/specs/notes/"], "git.ignore: notes/\n"),
+                ("delivery.plan-prefix", "change/", ["delivery.branch-prefix", "delivery.plan-prefix"], "mode: solo\n")):
+            self.refused(key, value, words, None)
+            self.refused(key, value, words, own)
+
+    @unittest.skipIf(os.geteuid() == 0, "root lists any folder")
+    def test_changes_that_cannot_be_listed(self):
+        with Env() as e:
+            self.project(e)
+            changes = os.path.join(e.proj, "solo-sdd", "changes")
+            os.chmod(changes, 0)
+            try:
+                results = [self.config_set(e, "delivery.branch-prefix", "feat/"),
+                           e.init("--yes", "--set", "delivery.branch-prefix=feat/")]
+            finally:
+                os.chmod(changes, 0o755)
+            for code, out in results:
+                self.assertEqual(code, 1, out)
+                self.assertRegex(out, r"cannot list .*solo-sdd/changes.*: Permission denied")
+            self.assertEqual(sorted(snapshot(e.proj)), ["solo-sdd", "solo-sdd/changes", "solo-sdd/changes/a",
+                                                        "solo-sdd/specs", "solo-sdd/specs/notes"])
+
+    def test_two_prefixes_swapped_at_once(self):
+        with Env() as e:
+            code, out = e.init("--yes", "--set", "delivery.branch-prefix=plan/", "--set", "delivery.plan-prefix=change/")
+            self.assertEqual(code, 0, out)
+            self.assertIn("delivery.branch-prefix: plan/\n", e.config())
+            self.assertIn("delivery.plan-prefix: change/\n", e.config())
+
+    def test_an_emptied_ignore_list(self):
+        with Env() as e:
+            self.project(e, config="git.ignore: notes/\n")
+            code, out = e.init("--yes", "--reconfigure", "--set", "git.ignore=")
+            self.assertEqual((code, e.config()), (0, "git.ignore: \n"), out)
+
+    def test_an_answer(self):
+        asked = [*init.QUESTIONS, *(k for k in project_settings.REGISTRY if k not in init.QUESTIONS)]
+        for key, answer, value, config in (("delivery.branch-prefix", "feat/", "feat/", "mode: solo\n"),
+                                           ("git.ignore", "notes/", "notes/", "mode: solo\n"),
+                                           ("git.ignore", "notes/", "notes/", "git.ignore: notes/\n"),
+                                           ("git.ignore", "", "notes/", "git.ignore: notes/\n")):
+            with self.subTest(key=key, answer=answer, config=config), Env() as e:
+                self.project(e, config=config)
+                before = snapshot(e.proj)
+                code, out = e.init("--reconfigure", answers=[answer if k == key else "" for k in asked])
+                self.assertEqual((code, snapshot(e.proj)), (1, before), out)
+                self.assertIn(self.config_set(e, key, value)[1], out)
+                self.assertIn("integrations.off (", out)  # every question was asked first
+
+    PREFIX = st.sampled_from(["change/", "plan/", "feat/", "p.lock/", "feat/*"])
+    CASES = st.tuples(st.sampled_from(project_settings.BRANCH_KEYS), PREFIX) | st.tuples(
+        st.just(project_settings.IGNORE_KEY), st.sampled_from(["notes/", "NOTES", "a/", "*.md", "dist/", "!notes/", ""]))
+    BRANCHES = st.lists(st.sampled_from(["change/a", "change/b", "feat/a"]), unique=True)
+    CONFIGS = st.sampled_from([None, "", "mode: team\n", "delivery.branch-prefix: feat/\n", "git.ignore: notes/\n"])
+
+    def check(self, case, branches, config):
+        with Env() as e:
+            self.project(e, branches, config)
+            before = snapshot(e.proj)
+            flags = [] if config is None else ["--reconfigure"]
+            code, out = e.init("--yes", "--agents", "other", *flags, "--set", "%s=%s" % case)
+            after = snapshot(e.proj)
+            shutil.rmtree(os.path.join(e.proj, "solo-sdd"))
+            for rel in ("solo-sdd/changes/a", "solo-sdd/specs/notes"):
+                os.makedirs(os.path.join(e.proj, rel))
+            if config is not None:
+                e.write(CONFIG, config)
+            want, text = self.config_set(e, *case)
+            if want:
+                assert (code, after) == (1, before) and text in out, (case, branches, config, out)
+            else:
+                assert "solo-sdd/project.md" in after, (case, branches, config, out)
+
+    @marks.slow
+    @settings(max_examples=marks.examples(100, 40), deadline=None)
+    @given(CASES, BRANCHES, CONFIGS)
+    def test_questions_and_flags_property(self, case, branches, config):
+        """Questions and flags: init refuses exactly when config set does, and a refusal leaves every file as it was."""
+        self.check(case, branches, config)
+
+    def test_init_that_asks_nothing_fails_the_property(self):
+        real = project_settings.project_refusal
+
+        def not_asked_by_init(*args):
+            return None if sys._getframe(1).f_code is init.run.__code__ else real(*args)
+        with mock.patch.object(project_settings, "project_refusal", not_asked_by_init):
+            with self.assertRaises(AssertionError):
+                self.check(("git.ignore", "notes/"), [], None)
+
+
 class ProjectFilesStayInTheProject(unittest.TestCase):
     """Requirement: Project files stay in the project (init; the other writers are in their own test files)."""
 

@@ -105,7 +105,7 @@ def reconfigured(text, given, interactive, read, agents=None):
     agents: the old sources of settings.agents_delivery (AGENTS.md items, solo-sdd/project.md lines)."""
     current = settings.effective(settings.parse_settings(text), agents=agents)
     for key in list(QUESTIONS) + [k for k in settings.REGISTRY if k not in QUESTIONS]:
-        got = given.get(key) or (ask(key, current[key][0], read=read) if interactive else None)
+        got = given[key] if key in given else ask(key, current[key][0], read=read) if interactive else None
         if got is not None and value(key, got) != value(key, current[key][0]):  # agents: same names, other spelling
             text = settings.set_text(text, key, got)
             current = settings.effective(settings.parse_settings(text), agents=agents)
@@ -272,14 +272,21 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
         interactive = not yes and sys.stdin is not None and sys.stdin.isatty()  # stdin closed: sys.stdin is None
         try:
             old = settings.read_settings_text(folder) if os.path.lexists(config) else None
+            agents = settings.agents_delivery(folder)
             new = first_config(folder, given, interactive, read) if old is None else reconfigured(
-                old, given, interactive, read, settings.agents_delivery(folder))
+                old, given, interactive, read, agents)
+            was, now = (settings.effective(settings.parse_settings(t or ""), agents=agents) for t in (old, new))
         except (OSError, ValueError) as e:
             print(settings.read_error(folder, e))
             return 1
         why = settings.link_refusal(folder) if new != old else None
         if why:
             print("%s; nothing written" % why)
+            return 1
+        named = settings.IGNORE_KEY in given or interactive and old is not None  # by a flag or an answer, Enter included
+        why = settings.project_refusal(folder, was, now, now[settings.IGNORE_KEY][0] if named else None)
+        if why:
+            print(settings.shown(why))  # as `config set` prints it
             return 1
     try:  # the rules are refused before the first write; a broken config is named where the scope is read below
         text = new if new is not None else settings.read_settings_text(folder)

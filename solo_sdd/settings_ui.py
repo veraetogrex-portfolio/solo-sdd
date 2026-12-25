@@ -106,11 +106,11 @@ class Screen:
 
     def keep(self, value, key=None):
         """Record an edit of a key (the selected one by default); one that leaves the file as it is drops the edit.
-        A branch prefix `config set` would refuse is not recorded: the message says why. True if recorded."""
+        A value `config set` would refuse in this project is not recorded: the message says why. True if recorded."""
         key = key or self.key
         after = settings.effective(settings.parse_settings(settings.set_text(self.edited_text(), key, value)),
                                    agents=self.agents)
-        why = settings.prefix_refusal(self.root, self.base, after)
+        why = settings.project_refusal(self.root, self.base, after, value if key == settings.IGNORE_KEY else None)
         if why:
             self.message = why
             return False
@@ -272,10 +272,6 @@ class Screen:
             value = settings.check_value(key, raw)
         except settings.SettingsError as e:
             self.message = str(e)
-            return False
-        why = settings.tree_refusal(self.root, value) if key == settings.IGNORE_KEY else None
-        if why:
-            self.message = why
             return False
         try:
             settings.parse_settings(settings.set_text(self.edited_text(), key, value))
