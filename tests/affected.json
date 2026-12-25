@@ -262,6 +262,7 @@
    "tests/test_skill_ablation.py",
    "tests/test_skill_commands.py",
    "tests/test_sync.py",
+   "tests/test_update_check.py",
    "tests/test_work_hooks.py"
   ],
   "tests/run.py": [
