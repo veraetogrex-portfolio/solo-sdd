@@ -74,7 +74,7 @@ class Screen:
             text = settings.read_settings_text(root)
             settings.parse_settings(text)
         except (OSError, UnicodeDecodeError, ValueError) as e:
-            return cls(root, None, agents, ci, error=str(e), home=home)
+            return cls(root, None, agents, ci, error=settings.read_error(root, e), home=home)
         return cls(root, text, agents, ci, home=home, folder=root)
 
     def read_integrations(self):
@@ -573,7 +573,7 @@ class Screen:
         try:
             disk = settings.read_settings_text(self.root)
         except (OSError, UnicodeDecodeError) as e:
-            self.message = "cannot read %s: %s; nothing written" % (settings.SETTINGS_FILE, e)
+            self.message = "cannot read %s: %s; nothing written" % (settings.SETTINGS_FILE, settings.read_error(self.root, e))
             return False
         if disk != self.text:
             self.message = "%s changed on disk since the screen read it; nothing written" % settings.SETTINGS_FILE

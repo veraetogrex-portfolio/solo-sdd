@@ -173,7 +173,7 @@ def ignore(folder=".", write=False):
     except FileNotFoundError:
         text = ""
     except (OSError, ValueError) as e:
-        print("%s; nothing written" % e)
+        print(write and settings.link_out(top, name) or "%s; nothing written" % e)
         return 1
     try:
         ignore_block(text, name)  # a broken block is named with its folder; the calls below meet none
@@ -204,10 +204,12 @@ def ignore(folder=".", write=False):
         print("not written: solo-sdd ignore --write writes it")
     else:
         try:
-            with open(path, "w", encoding="utf-8", newline="") as f:
-                f.write(new)
+            settings.write_file(top, name, new)
         except OSError as e:
             print("cannot write %s: %s" % (name, e.strerror))
+            return 1
+        except settings.SettingsError as e:
+            print(e)
             return 1
         print("%s the solo-sdd block of %s" % ("wrote" if lines else "removed", name))
     return 0
@@ -344,7 +346,7 @@ def migrate_agents(folder=".", write=False):
         with open(path, encoding="utf-8", newline="") as f:
             old = f.read()
     except OSError as e:
-        print(f"no AGENTS.md: {path}: {e.strerror}")
+        print(write and settings.link_out(folder, "AGENTS.md") or f"no AGENTS.md: {path}: {e.strerror}")
         return 1
     new, found = keywords.migrate_agents(old)
     if new == old:
@@ -352,8 +354,14 @@ def migrate_agents(folder=".", write=False):
         return 0
     sys.stdout.writelines(difflib.unified_diff(old.splitlines(True), new.splitlines(True), "a/AGENTS.md", "b/AGENTS.md"))
     if write:
-        with open(path, "w", encoding="utf-8", newline="") as f:
-            f.write(new)
+        try:
+            settings.write_file(folder, "AGENTS.md", new)
+        except OSError as e:
+            print(f"cannot write {path}: {e.strerror}")
+            return 1
+        except settings.SettingsError as e:
+            print(e)
+            return 1
         print(f"{path}: rewritten ({', '.join(found)})")
     else:
         print(f"{path}: not changed; apply with: solo-sdd migrate-agents {folder} --write")
