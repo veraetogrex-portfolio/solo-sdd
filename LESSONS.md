@@ -159,6 +159,10 @@ An input check covers the edge forms of its input: a whole-number or name check 
 
 A copy between two trees asks about links on the side it writes as on the side it reads, in one function: `sdd-worktree.py transport` asked only in WORKTREE, so a change that committed the link `notes/s` to `../secret` wrote `notes/s/new.md` into the owner-only `secret/`, whose name the owner check never saw, and `undo` deleted through a link that `git reset --keep` had put back (2026-12-25, change fix-owner-gate-blind-spots).
 
+Refined on 2026-12-25 (fix-writes-through-links): the readers of a project refused links leading out of it, but each command wrote with its own plain `open`, so a link a cloned repository holds sent the write to a file outside; the check of the real path moved into the one function every project write passes, called before the first write, and a read that fails on such a link names it too.
+
+Line in `AGENTS.md` until 2026-12-25: Every edge form of an input (digits, a closed stdin, line endings, links, escaping, an over-long text, a long run or token a pattern backtracks on, a wrapper option's value, a falsy wrong type) is checked at one point every reader passes, never on one path only or behind one caller's switch. ([full text](LESSONS.md#input-edge-forms))
+
 Line in `AGENTS.md` until 2026-12-18: Every edge form of an input (digits, a closed stdin, line endings, links, escaping, an over-long text, a backtracking markup run, a wrapper option's value, a falsy wrong type) is checked at one point every reader passes, never on one path only or behind one caller's switch. ([full text](LESSONS.md#input-edge-forms))
 
 Line in `AGENTS.md` until 2026-11-26: Every edge form of an input (digits, a closed stdin, line endings, links, escaping, a text longer than the screen, a long markup run a pattern backtracks on, a wrapper option's value) is checked at one point every reader passes, never on one path only or behind one caller's switch. ([full text](LESSONS.md#input-edge-forms))

@@ -93,6 +93,18 @@ class ResultLineWrittenByTheCLI(Project):
         self.assertEqual(read(self.vpath).decode(), VERIFICATION)
         self.assertIsNone(R.run(["--point", "checks", "--change"], self.root, self.home), "--change without a name")
 
+    def test_a_verification_file_linked_outside(self):
+        """Requirement: Project files stay in the project."""
+        outside = os.path.join(os.path.realpath(self.tmp), "outside.md")
+        write(outside, VERIFICATION)
+        os.unlink(self.vpath)
+        os.symlink(outside, self.vpath)
+        for config in ("integrations: marker-check\n", ""):
+            self.config(config)
+            code, out = self.check("--point", "checks", "--change", "marker-demo")
+            self.assertEqual((code, self.starts(), read(outside).decode()), (1, 0, VERIFICATION), out)
+            self.assertIn("solo-sdd/changes/marker-demo/verification.md is a link to %s" % outside, out)
+
 
 # The property: for any verification.md text and any sequence of runs of the two points, the Result section holds at
 # most one line per point, the last one, and every other line keeps its bytes.
