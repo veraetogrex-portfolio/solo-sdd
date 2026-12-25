@@ -6,7 +6,7 @@
 In a command that is not plain `guard` SHALL NOT count a `.env` name or a dump word in the body of a heredoc with a quoted marker, outside any substitution, that only Heredoc text readers get, nor a `.env` name in a `grep` or `rg` pattern that is one quoted word, piped to them only. Such text SHALL count when the call elsewhere names a word of Words that run text, runs a program by path or variable or defines a function, and wherever the guard cannot tell text from commands as the shell does.
 
 #### Scenario: Words that run text
-- **WHEN** a command holds, outside the text, in quotes and substitutions too, a word `sh`, `bash`, `zsh`, `dash`, `ksh`, `csh`, `tcsh`, `fish`, `source`, `eval`, `alias`, `function`, `xargs`, `trap`, `builtin`, `parallel`, `script`, `stdbuf`, `setsid`, `arch`, `watch`, `noglob`, `nocorrect`, `coproc` or `repeat`, an option `-exec`, `-execdir`, `-ok` or `-okdir`, or a word `.` before a file name or `--`
+- **WHEN** a command holds, outside that heredoc body or pattern, in quotes, another pattern and substitutions too, a word `sh`, `bash`, `zsh`, `dash`, `ksh`, `csh`, `tcsh`, `fish`, `source`, `eval`, `alias`, `function`, `xargs`, `trap`, `builtin`, `parallel`, `script`, `stdbuf`, `setsid`, `arch`, `watch`, `noglob`, `nocorrect`, `coproc` or `repeat`, an option `-exec`, `-execdir`, `-ok` or `-okdir`, or a word `.` before a file name or `--`
 - **THEN** its text counts, also where the word runs nothing: a known false refusal
 
 #### Scenario: Text written by a heredoc

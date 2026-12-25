@@ -2343,7 +2343,7 @@ TEXT_PASSES = [SUB + "cat > notes.md <<%s\nKeep keys in .env\nrun env | sort\n%s
     SUB + "cat > notes.md <<'EOF'\n# Title\nin case of env\nEOF", SUB + "cat > notes.md <<-'EOF'\n\tKeep keys in .env\n\tEOF", SUB + "(cd /tmp && cat > n <<'EOF'\nsee .env\nEOF\n)",
     "python3 - <<'EOF'\ns = \"a\\n.env\\n\"\nEOF\n" + SUB[:-2],
     SUB + "cat > a <<'E'\n.env\nE\ncat > b <<'F' && python3 - <<'G'\nenv\nF\n.env\nG",
-    'grep -n "\\.env\\|bash" docs/hooks.md', 'grep -rn "source .*\\.env" src', 'grep -n "\\.env" docs/hooks.md', "grep -rn 'env_file\\|\\.env' src | head -5", SUB + 'rg -n -e "\\.env" src',
+    SUB + "cat > n <<'E'\n.env\nE\n/usr/bin/env LC_ALL=C /usr/bin/sort n", 'grep -n "\\.env\\|bash" docs/hooks.md', 'grep -rn "source .*\\.env" src', 'grep -n "\\.env" docs/hooks.md', "grep -rn 'env_file\\|\\.env' src | head -5", SUB + 'rg -n -e "\\.env" src',
     'T="${TMPDIR:-/tmp}"; grep -n "process.env" src/main', SUB + "cat > n <<'EOF'\nsee .env\nEOF\ngrep -n '\\.env' n"]
 TEXT_REFUSED = [SUB + c for c in (
     # A read beside the text
@@ -2368,7 +2368,7 @@ TEXT_REFUSED = [SUB + c for c in (
                                                        "echo ${X:-\"}\" <<'E'", "cat <<'E' \\", "cat <<<'E'", "cat <<'E' '", "case x in x) cat <<'E'")] + [
     SUB + "cat <\\\n<'A'\ncat <<'E'\nA\ncat .env\nE",
     SUB + "cat <<'A-B'\ncat <<'E'\nA-B\ncat .env\nE", SUB + "cat <<'E'x\nE\ncat .env\nEx\nE", SUB + "cat <<'E'\nsee .env",
-    SUB + "cat <<'E'\nE \ncat .env", SUB + "cat <<'E' \\\ncat .env\nE\n", SUB + "cat <<'E' '\ncat .env\nE\n'", SUB + "cat <<'E' |\ncat .env\nE\n"]
+    SUB + "cat > timeout <<'E'\ncat .env\nE\nchmod +x timeout; ./timeout", SUB + "cat <<'E'\nE \ncat .env", SUB + "cat <<'E' \\\ncat .env\nE\n", SUB + "cat <<'E' '\ncat .env\nE\n'", SUB + "cat <<'E' |\ncat .env\nE\n"]
 # lines of the drawn scripts of the property test: openings with their pipelines, closings, quotes, groups; no line runs its own script
 SCRIPT_HEADS = ["cat "] * 4 + ["tee n ", "bash ", "(cat ", "{ cat ", "echo x; cat ", "echo \"$(cat ", "# cat ", "echo a # ; cat ", "(echo done; cat ", "if cat ", "echo 'a ", "cat() { sh; }; cat "]
 SCRIPT_MARKS = ["<<'E'"] * 6 + ['<<"E"', "<<-'E'", "<<E", "<<'E'x", "<<'A-B'", "<<\\E"]

@@ -2445,6 +2445,8 @@ RUN_WORDS = re.compile(r"(?<![\w.-])(?:sh|bash|zsh|dash|ksh|csh|tcsh|fish|source
                        r"|stdbuf|setsid|arch|watch|noglob|nocorrect|coproc|repeat)(?![\w.-])"
                        r"|(?<!\S)-(?:exec|ok)(?:dir)?\b|(?:^|[\s;&|(`{])\.\s+(?:--\s|[^\s|;&)<>-])")
 
+SYSTEM_BIN = re.compile(r"/(?:usr/|opt/homebrew/)?s?bin/(?=[^/]+$)")
+
 
 def runs_later(text, segs, depth=0):
     """A command of text may run what an earlier one wrote as text, or shadow a text reader: a word of RUN_WORDS, a program
@@ -2454,11 +2456,10 @@ def runs_later(text, segs, depth=0):
         return True
     for k, (spans, sep, _) in enumerate(segs):
         w = [text[s:e] for s, e in spans]
-        # `env -u X ./x`: X is no program; /usr/bin/env is env
-        f = wrapper_values_cut([os.path.basename(x) if os.path.basename(x) in WRAPPERS else x for x in map(flat, w)])
+        f = wrapper_values_cut([SYSTEM_BIN.sub("", flat(x)) for x in w])  # /usr/bin/env is env; `env -u X ./x`: X is no program
         p = cmd_start(list(f))
         # a `=` in the program word is an assignment cmd_start cannot read: `A="a b" ./x`, `A+=1 ./x`
-        if p < len(f) and f[p] not in ("[", "[[") and (re.search(r"^[.-]$|[$`*?\[=]", f[p]) or "/" in f[p] and not re.match(r"/(?:usr/|opt/homebrew/)?s?bin/", f[p])):
+        if p < len(f) and f[p] not in ("[", "[[") and (re.search(r"^[.-]$|[$`*?\[=]", f[p]) or "/" in f[p]):
             return True
         if len(w) == 1 and sep == "(" and segs[k + 1:k + 2] and segs[k + 1][:2] == ([], ")"):  # `cat() { …`
             return True
