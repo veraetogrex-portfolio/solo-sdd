@@ -2,7 +2,7 @@
 
 1. In a temporary project with an enabled `mc` that has rules: a broken line in its description, then `solo-sdd init --yes` exits 1 naming the file and `AGENTS.md` keeps the section.
 2. `git mv r.py r.txt` and `solo-sdd check --point checks --changed` runs the check of `applies: *.py`.
-3. After `solo-sdd install` into a temporary home, the laid-out `context` hook by its entry point (`~/.claude/hooks/work_hooks.py context`, JSON on stdin) in a project with `integrations: antislop` prints no `integration errors`. The stands `tests/stands/integration-rules.py`, `tests/stands/integration-run.py` and `tests/stands/integration-doctor.py` hold one step each and print every check passed.
+3. After `solo-sdd install` into a temporary home, the laid-out `context` hook by its entry point (`~/.claude/hooks/work_hooks.py context`, JSON on stdin) in a project with `integrations: antislop` prints no `integration errors`. The stands `/usr/bin/python3 tests/stands/integration-rules.py`, `/usr/bin/python3 tests/stands/integration-run.py` and `/usr/bin/python3 tests/stands/integration-doctor.py` hold one step each and print every check passed.
 
 ## Needs
 
@@ -29,3 +29,4 @@ none
 - analyze: the four test files, the review scenario, the old path on stdin, a key without a line, "write no file", the names of neighbouring changes, the wording of the bound → fixed in the artifacts.
 - analyze: an enabled name whose folder is gone → Out of Scope, with the reason.
 - analyze: the `stop` hook counts only files the session edited → its scenario says so; a rename by the shell alone is seen when Claude Code reports the old path in `bashEditDiff`, not checked here.
+- Two stands were red on the base (steps older than the bundled integrations and the step files of `spec-next`): `integration-doctor` now switches the bundled ones off for its rows and `integration-rules` reads step 7a from `acceptance.md`; no check was dropped.

@@ -131,6 +131,74 @@ class IntegrationRulesInTheProjectBlock(Project):
         self.assertEqual(self.body()[1], base())
 
 
+class RulesOfABrokenIntegrationStay(Project):
+    """Requirement: Rules of a broken integration stay."""
+
+    WHERE = "solo-sdd/integrations/%s/integration:5: unknown key nosuchkey"
+
+    def setUp(self):
+        super().setUp()
+        self.initialised()
+        for name in ("mc", "other", "zz"):
+            self.integration(name, MARKER.replace("marker-check", name), name + " rules\n")
+        self.assertEqual(self.cli("enable", "mc")[0], 0)
+
+    def broken(self, name):
+        self.integration(name, MARKER.replace("marker-check", name) + "nosuchkey: 1\n")
+
+    def refused(self, where, fn, *args, **kw):
+        def files():
+            paths = [os.path.join(d, n) for d, dirs, names in os.walk(self.root) for n in dirs + names]
+            return {p: None if os.path.isdir(p) else self.read(p) for p in paths}
+        before = files()
+        code, out = call(fn, *args, **kw)
+        self.assertEqual(code, 1, out)
+        self.assertIn(where, out)
+        self.assertEqual(files(), before)
+
+    def test_init_with_a_broken_description(self):
+        self.broken("mc")
+        for scope in ("", "rules.scope: global\n"):
+            with self.subTest(scope or "project"):
+                self.put(self.cfg, scope + "integrations: mc\n")
+                self.refused(self.WHERE % "mc", init.run, self.root, yes=True, home=self.home)
+                self.refused(self.WHERE % "mc", I.run, ["enable", "other"], self.root, self.home)
+
+    def test_the_broken_one_is_disabled(self):
+        self.assertEqual(self.cli("enable", "other")[0], 0)
+        self.broken("mc")
+        self.assertEqual(self.cli("disable", "mc")[0], 0)
+        self.assertEqual(self.body()[1], base() + section("other", "other rules\n"))
+
+    def test_two_broken_ones(self):
+        self.assertEqual(self.cli("enable", "zz")[0], 0)
+        self.broken("mc")
+        self.broken("zz")
+        self.refused(self.WHERE % "zz", I.run, ["disable", "mc"], self.root, self.home)
+        self.integration("zz", MARKER.replace("marker-check", "zz"))
+        self.assertEqual(self.cli("disable", "mc")[0], 0)
+        self.assertEqual(self.body()[1], base() + section("zz", "zz rules\n"))
+
+    def test_another_enabled_one_is_broken(self):  # integrations: Integrations command
+        self.put(self.cfg, "integrations: mc, other, no-such\n")
+        self.broken("mc")
+        for name in ("other", "no-such"):
+            self.refused(self.WHERE % "mc", I.run, ["disable", name], self.root, self.home)
+
+    def test_the_owner_folder_cannot_be_listed(self):
+        owner = os.path.join(self.home, ".local", "share", "solo-sdd", "integrations")
+        os.makedirs(os.path.join(owner, "dup-scan"))
+        self.put(os.path.join(owner, "dup-scan", "integration"), MARKER.replace("marker-check", "dup-scan"))
+        self.put(os.path.join(owner, "dup-scan", "rules.md"), "dup rules\n")
+        self.assertEqual(self.cli("enable", "dup-scan")[0], 0)
+        self.assertIn("## Integration: dup-scan", self.body()[1])
+        shutil.rmtree(owner)
+        self.put(owner, "a file, not a folder\n")
+        self.refused("~/.local/share/solo-sdd/integrations: not a folder", init.run, self.root, yes=True, home=self.home)
+        self.put(self.cfg, "integrations: mc, antislop\n")  # found in the project and in the bundled set
+        self.assertEqual(call(init.run, self.root, yes=True, home=self.home)[0], 0)
+
+
 class RulesWithoutAProjectBlock(Project):
     """Requirement: Rules without a project block."""
 

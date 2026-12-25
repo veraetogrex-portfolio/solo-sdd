@@ -133,7 +133,7 @@ def rules_sections(folder, home, text):
         listed = integrations.listed_names(settings.parse_settings(text).get(integrations.LISTED, ""))
     except ValueError:
         listed = []
-    return integrations.rules_sections(integrations.find_integrations(folder, home), listed)
+    return integrations.rules_sections(integrations.find_integrations(folder, home, integrations.all_sources()), listed)
 
 
 def rules_state(folder, scope, sections=(), create=True):

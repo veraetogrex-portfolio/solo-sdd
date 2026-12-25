@@ -6,13 +6,15 @@ A temporary git project with a solo-sdd/ tree and a temporary HOME; PATH is a st
 command running the package of this tree with this interpreter, then /usr/bin and /bin. The project holds the
 fictional marker-check with the command ./check.sh at the project root. `solo-sdd install` lays the copies out in
 the temporary HOME first, so the exit code of `doctor` comes from its integration rows. Step 6 of the scenario (the whole suite) is
-the suite command itself, not run here. Run from the repository root: python3 tests/stands/integration-doctor.py.
+the suite command itself, not run here. Step 7 is of change fix-integration-descriptions: a bundled integration listed
+by name, read by the laid-out copy of the hook. Run from the repository root: python3 tests/stands/integration-doctor.py.
 The temporary folder is removed; the last line is the summary."""
 import datetime, json, os, pathlib, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILE = "solo-sdd/integrations/marker-check/integration"
 LINES = ["name: marker-check", "about: refuses a marker line", "points: checks", "command: ./check.sh"]
+OFF = "integrations.off: antislop, security-audit\n"  # the bundled ones are on by default and would add their rows
 passed, total = 0, 0
 
 
@@ -50,24 +52,25 @@ def main():
         def rows(out, prefix):
             return [ln for ln in out.splitlines() if ln.split(":")[0].split(" ", 1)[-1].startswith(prefix)]
 
-        def context():
-            p = subprocess.run(["/usr/bin/python3", str(ROOT / "global" / "work_hooks.py"), "context"], env=env,
+        def context(hook=ROOT / "global" / "work_hooks.py"):
+            p = subprocess.run(["/usr/bin/python3", str(hook), "context"], env=env,
                                input=json.dumps({"cwd": proj, "source": "startup"}), capture_output=True, text=True,
                                timeout=60)
             text = json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"] if p.stdout.strip() else ""
             return [ln for ln in text.splitlines() if ln.startswith("integration errors")], "### git" in text
 
         subprocess.run(["git", "init", "-q", "-b", "main"], cwd=proj, env=env, check=True, stdin=subprocess.DEVNULL)
+        put("solo-sdd/config", OFF)
         put("check.sh", "#!/bin/sh\necho no marker\n", 0o755)
 
-        code, out = sdd("install")
+        code, out = sdd("install", "--agents", "claude")
         step("0 install into the temporary home", code == 0, "exit %d" % code)
         _, out = sdd("doctor")
         found = rows(out, "integration")
         step("1 nothing enabled", found == ["ok integrations: none enabled"], "; ".join(found) or out)
 
         put(FILE, "\n".join(LINES + ["requires: sh"]) + "\n")
-        put("solo-sdd/config", "integrations: marker-check\n")
+        put("solo-sdd/config", OFF + "integrations: marker-check\n")
         code, run_out = sdd("check", "--point", "checks")
         doctor_code, out = sdd("doctor")
         found = rows(out, "integration")
@@ -98,6 +101,15 @@ def main():
         put(FILE, "\n".join(LINES) + "\n")
         lines, rest = context()
         step("5b no line once fixed", rest and lines == [], "; ".join(lines) or "no integration errors line")
+
+        laid = os.path.join(home, ".claude", "hooks", "work_hooks.py")
+        put("solo-sdd/config", "integrations: antislop\n")
+        lines, rest = context(laid)
+        put("solo-sdd/config", "integrations: antislop, no-such\n")
+        more, rest2 = context(laid)
+        step("7 a bundled integration listed by name", rest and rest2 and lines == [] and len(more) == 1
+             and more[0].startswith("integration errors: no-such: ") and "antislop" not in more[0],
+             "%s; with no-such: %s" % ("; ".join(lines) or "no integration errors line", "; ".join(more)))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("integration-doctor: %d of %d checks passed" % (passed, total))
