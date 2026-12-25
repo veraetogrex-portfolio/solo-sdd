@@ -55,47 +55,70 @@ def main_checkout(top):
     return top if git(main, "rev-parse", "--is-bare-repository").strip() == b"true" else main
 
 
-def base_setting(top):
-    """delivery.base for the base ref, confirmed by a config the change does not write: the main checkout's or the one
-    at the tip of origin/HEAD. An indexed value counts when one of them has it, or when there is neither. Git shows no
-    change of an unindexed config, so there the main checkout's value counts and another one of the worktree is
-    refused; without a main checkout to read, the file at the tip, if any, stands for it."""
-    main, tip = main_checkout(top), "refs/remotes/origin/HEAD"
-    if not git(top, "for-each-ref", "--format=%(refname)", tip):  # none, or one whose branch is gone
+def own_branch(top):
+    """The short name of the branch checked out at top ("" for a detached HEAD)."""
+    return (found(top, "symbolic-ref", "-q", "--short", "HEAD") or b"").decode("utf-8", "replace").strip()
+
+
+def default_branch(top, own):
+    """(ref, short name) of the default branch, whose config the change does not write: origin/HEAD, else origin/main or
+    origin/master, else the local main or master that is not the change's own branch; (None, "") without one. No git
+    setting names it: a worktree can set it for all."""
+    remote, local = "refs/remotes/origin/", "refs/heads/"
+    if git(top, "for-each-ref", "--format=%(refname)", remote + "HEAD"):  # not one whose branch is gone
+        name = found(top, "symbolic-ref", "-q", remote + "HEAD") or b""
+        return remote + "HEAD", name.decode("utf-8", "surrogateescape").strip()[len(remote):]
+    for name, ref in [(n, p + n) for p in (remote, local) for n in ("main", "master") if p == remote or n != own]:
+        if found(top, "show-ref", "--verify", "-q", ref) is not None:
+            return ref, name
+    return None, ""
+
+
+def base_setting(top, own):
+    """(delivery.base for the base ref, whether a source the change does not write confirms it): the main checkout's
+    config or the one at the tip of the default branch (a local one only without a main checkout). An indexed value counts
+    when one of them has it, or when there is neither. Git shows no change of an unindexed config, so there the main
+    checkout's value counts and another one of the worktree is refused; without a main checkout to read, the file at the
+    tip, if any, stands for it. With no source only the name of the default branch itself is confirmed."""
+    main, (tip, default) = main_checkout(top), default_branch(top, own)
+    if main != top and tip and tip.startswith("refs/heads/"):
         tip = None
     if git(top, "ls-files", "-z", "--", settings.SETTINGS_FILE):
         value = own_base(top)
         outside = ([own_base(main)] if main != top else []) + ([base_value(top, tip) or ""] if tip else [])
         if value and outside and value not in outside:
             raise Refused(MOVED)
-        return value
+        return value, bool(outside)
     value = own_base(main)
+    other = None
     if os.path.lexists(os.path.join(top, settings.SETTINGS_FILE)):
         other = own_base(top) if main != top else base_value(top, tip) if tip else None
         if other not in (None, value):
             raise Refused(MOVED)
-    return value
+    return value, main != top or other is not None or value in ("", default)
 
 
 def base_ref(top):
-    """The merge base of HEAD with the base branch, in the order of integration_run.base_ref but by full ref names
-    only, so a tag, a local branch named like the remote one, `@` or `HEAD` cannot stand for the base."""
-    value = base_setting(top)
+    """(the merge base of HEAD with the base branch, its delivery.base, whether it is confirmed), in the order of
+    integration_run.base_ref but by full ref names only, so a tag, a local branch named like the remote one, `@` or `HEAD`
+    cannot stand for the base. With branches of origin the base is one of them: a local one the change can make."""
     if not found(top, "rev-parse", "--verify", "-q", "HEAD"):
         raise Refused("no base")
-    branch = found(top, "symbolic-ref", "-q", "--short", "HEAD")
+    branch = own_branch(top)
+    value, confirmed = base_setting(top, branch)
     same = lambda a: unicodedata.normalize("NFC", a).casefold()  # one ref on a case- or form-blind file system
-    if branch is None or (value and same(branch.decode("utf-8", "replace").strip()) == same(value)):
+    if not branch or (value and same(branch) == same(value)):
         # a detached HEAD, or a base that is the change's own branch, whose commits the change writes
         raise Refused("no base branch")
-    for ref in (["refs/remotes/origin/" + value, "refs/heads/" + value] if value else ["refs/remotes/origin/HEAD"]):
+    remote = git(top, "for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes/origin/")
+    for ref in ["refs/remotes/origin/" + (value or "HEAD")] + (["refs/heads/" + value] if value and not remote else []):
         # an exact ref name only: no reflog (`@{0}`), revision or abbreviated form
         exact = found(top, "check-ref-format", ref) is not None
         if exact and found(top, "show-ref", "--verify", "-q", ref) is not None:
             base = found(top, "merge-base", "HEAD", ref)
             if base is not None:
-                return base.decode().strip()
-    raise Refused("no base branch")
+                return base.decode().strip(), value, confirmed
+    raise Refused("no base branch" + (": origin has no %s" % value if value and remote else ""))
 
 
 def found(top, *args):
@@ -125,16 +148,33 @@ def base_value(top, ref):
         raise Refused(str(e))
 
 
+def moved_on_the_way(top, ref, value, default):
+    """A commit between the base and HEAD, not one of the default branch, set delivery.base to value, which none of its
+    parents had, from another one: the change left the base of the branch it was cut from, which the diff from the new
+    base hides. A first value, one merged in from another line and one never in effect are no such move."""
+    commits = git(top, "rev-list", "--full-history", ref + "..HEAD", *(["^" + default] if default else []),
+                  "--", settings.SETTINGS_FILE).decode().split()
+    for commit in commits:
+        if (base_value(top, commit) or "") == value:
+            parents = git(top, "rev-parse", commit + "^@").decode().split()
+            before = {base_value(top, p) or "" for p in parents}
+            if value not in before and before - {""}:
+                return True
+    return False
+
+
 def lines(cwd):
     """The printed lines; raises Refused with the reason."""
     top = git(cwd, "rev-parse", "--show-toplevel").decode("utf-8", "surrogateescape").rstrip("\n")
-    ref = base_ref(top)
+    ref, value, confirmed = base_ref(top)
     out = git(top, "diff", "--name-only", "--no-renames", "-z", ref) + \
         git(top, "ls-files", "--others", "--exclude-standard", "-z")
     changed = {os.fsdecode(p) for p in out.split(b"\0") if p}
     if any(p.splitlines() != [p] for p in changed):  # every line break str.splitlines knows
         raise Refused("path with a newline")
     if settings.SETTINGS_FILE in changed and (base_value(top, ref) or "") != own_base(top):
+        raise Refused(MOVED)
+    if moved_on_the_way(top, ref, value, default_branch(top, own_branch(top))[0]):
         raise Refused(MOVED)
     folders = {""}
     for p in changed:
@@ -160,7 +200,8 @@ def lines(cwd):
                 body.extend(without_unconfirmed(text).splitlines())
         if f in changed:
             body.append("changed by this change: %s" % f)
-    return body if shown else ["review rules: none"] + body
+    note = [] if confirmed else ["base not confirmed: only this checkout names delivery.base %s" % value]
+    return note + (body if shown else ["review rules: none"] + body)
 
 
 def run(cwd="."):

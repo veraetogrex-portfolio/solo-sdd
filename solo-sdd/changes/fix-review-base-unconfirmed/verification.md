@@ -23,4 +23,8 @@ none
 
 - A base nothing can confirm is named, not refused: a project that keeps its config out of git and works on `dev` has no second copy, and a refusal would stop every review there.
 - The local default branch is `main`, then `master`; `init.defaultBranch` is not asked: a worktree can set it for the whole repository.
+- analyze: one outside run on the main model with every pass instead of three attackers and a judge → its findings all count as kept: 1 CRITICAL and 11 HIGH, fixed in the artifacts or named in Out of Scope.
+- analyze: a fork whose `dev` lives in `upstream`, or a local `dev` never pushed, is refused → kept: the way out is one push or fetch into `origin`, named in `docs/cli.md`, and step 7a goes on with the root rules.
+- analyze: an ignored config that names the default branch, or is empty, gets no line → kept: the rules are then the default branch's, not the change's, and a line on every review of every such project would be read by nobody.
+- analyze: `SKILL.md` of `spec-next` does not name the line → it does not name its sibling `skipped:` either and stands 5 bytes below its size limit; the duty is in `acceptance.md`, which step 7a reads each time.
 - A change that set another base and took it back is refused too: the refusal costs one fallback of step 7a, a pass would need to tell the two apart.

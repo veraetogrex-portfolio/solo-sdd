@@ -11,27 +11,30 @@
 
 ## What Changes
 
-- In the only checkout without a remote the config at the tip of the local `main` or `master` confirms `delivery.base`; another value is refused.
-- With a remote the base branch is a branch of `origin`; a local branch of that name no longer counts, and the refusal says `origin has no <name>`.
-- A change that had another `delivery.base` in a commit between its base and its last commit is refused, so removing the key or naming the default branch does not leave the integration branch.
+- Without a branch of `origin`, where no main checkout is read, the config at the tip of the local `main` or `master` confirms `delivery.base`; another value is refused.
+- When the repository has a branch of `origin`, the base branch is one of them; a local branch of that name no longer counts, and the refusal says `origin has no <name>`.
+- A change with a commit that moves `delivery.base` from another value to the one in effect is refused, so removing the key or naming the default branch does not leave the integration branch.
 - Where nothing outside the change can confirm the value, `review-rules` says so in its first line, `base not confirmed: …`, and step 7a of `spec-next` puts that line into its report.
-- `docs/cli.md` names the four rules.
+- `docs/cli.md` names the four rules and the ways out of their refusals.
 
 ## Capabilities
 
 ### New Capabilities
 
 ### Modified Capabilities
-- `review-rules`: The base branch is the remote's, Another base on the way, An unconfirmed base is named (new requirements); The base setting is confirmed outside the change, An unindexed config without a main checkout, The base of an unindexed config
+- `review-rules`: The base branch is the remote's, Another base on the way, An unconfirmed base is named (new requirements); The base setting is confirmed outside the change, An unindexed config without a main checkout, The base of an unindexed config, An unreadable config outside the change
+- `spec-next`: Lines of the review rules in the report (new requirement)
 
 ## Impact
 
-`solo_sdd/review_rules.py`, `docs/cli.md`, `skills/spec-next/acceptance.md`, `tests/test_integration_run.py`, `tests/stands/review-folder-rules.py`
+`solo_sdd/review_rules.py`, `docs/cli.md`, `skills/spec-next/acceptance.md`, `tests/test_integration_run.py`, `tests/test_skill_commands.py`, `tests/stands/review-folder-rules.py`
 
 ## Out of Scope
 
-- Refs, the `index` or the main checkout's config rewritten by hand (`git update-ref`, `git branch -f main`): an edit of the shared repository, not of the change.
-- A project with no remote whose confirmed base branch does not exist until the change makes it: nothing tells it from a base made by the owner.
+- A branch the rules trust, or the main checkout, that the change creates, moves, deletes or repoints: `git push origin HEAD:dev` for a missing `origin/dev`, a merge into the local `main`, a new `main` in a project of another trunk, `git remote set-head`, the change's own branch checked out in the main checkout. The command guards against a base chosen in the config, not against an agent that rewrites the shared repository; branch protection is that boundary.
+- History rewritten so that no commit shows the integration branch (`git rebase --onto main dev`): the rules are then those of the other confirmed branch, never the change's own.
+- A remote not named `origin`.
+- The text the reviewer gets after a refusal (the root `REVIEW.md` at the diff's base, step 7a of `spec-next`): which base that is, stays with the skill, as in `fix-review-base-self-set`.
 - `base_ref` of `solo_sdd/integration_run.py` and of the hooks, which pick files for `solo-sdd check --changed` and give no rules.
 - The secret guard and its limits: `fix-guard-text-not-plain`, archived.
 

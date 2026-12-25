@@ -2,6 +2,17 @@
 
 ## ADDED Requirements
 
+### Requirement: The default branch of the review rules
+`review-rules` SHALL take as the default branch the first that exists of `origin/HEAD`, `origin/main`, `origin/master` and, where no main checkout is read (every run but one in a linked worktree with a main checkout), the local `main` and `master` that is not checked out. No git setting SHALL name it.
+
+#### Scenario: A remote without a default branch named
+- **WHEN** `origin/main` says `delivery.base: main`, there is no `origin/HEAD` and no local `main`, and the change in the only checkout commits `delivery.base: x` and has `origin/x` at its commit
+- **THEN** the command prints `review rules: delivery.base changed by this change` and exits 1
+
+#### Scenario: The change is on main
+- **WHEN** there is no `origin` and no `master`, `main` is checked out in the only checkout, and its tracked config says `delivery.base: x`, another branch
+- **THEN** the first line is `base not confirmed: only this checkout names delivery.base x`: the branch the change writes is no source
+
 ### Requirement: The base branch is the remote's
 When the repository has a branch of `origin`, `review-rules` SHALL take the base branch only from `refs/remotes/origin/`; without `origin/<delivery.base>` there it SHALL print `review rules: no base branch: origin has no <delivery.base>` and exit 1, whether or not a local branch has the name. With no branch of `origin` the local branch SHALL count.
 
@@ -14,7 +25,7 @@ When the repository has a branch of `origin`, `review-rules` SHALL take the base
 - **THEN** the command prints `review rules: no base branch: origin has no dev` and exits 1
 
 ### Requirement: Another base on the way
-When a commit between the base ref and `HEAD` holds a `solo-sdd/config` whose `delivery.base`, a missing key being empty, differs from the value in effect, `review-rules` SHALL print `review rules: delivery.base changed by this change` and exit 1: the change left the base of the branch it was cut from.
+When a commit between the base ref and `HEAD`, not on the default branch, sets `delivery.base` to the value in effect, which none of its parents had, from another non-empty one (a missing key or file is empty), `review-rules` SHALL print `review rules: delivery.base changed by this change` and exit 1: the change left the base of the branch it was cut from. A config in such a commit or parent that cannot be read SHALL refuse as An unreadable config outside the change says.
 
 #### Scenario: A worktree empties the base of the integration branch
 - **WHEN** `delivery.base: dev` is set only on `dev`, the main checkout is on `dev`, and a change cut from `dev` in a linked worktree commits a config without `delivery.base`
@@ -24,16 +35,24 @@ When a commit between the base ref and `HEAD` holds a `solo-sdd/config` whose `d
 - **WHEN** the same change commits `delivery.base: main`, and the config at the tip of `origin/HEAD` says `delivery.base: main`
 - **THEN** the command run in the worktree prints `review rules: delivery.base changed by this change` and exits 1
 
+#### Scenario: Another base set and taken back
+- **WHEN** the base is `main`, and the change commits `delivery.base: old` and then `delivery.base: main` again
+- **THEN** the command prints `review rules: delivery.base changed by this change` and exits 1: the two commits look like a change that leaves `old`
+
 #### Scenario: A hotfix beside an integration branch
 - **WHEN** `delivery.base: dev` is set only on `dev`, the main checkout is on `dev`, and a linked worktree is cut from `main`, whose config has no `delivery.base`
 - **THEN** the command run in the worktree prints the rules at the merge base with `origin/HEAD` and exits 0
 
 #### Scenario: The default branch changed its base
-- **WHEN** `main` had `delivery.base: old`, then commits `delivery.base: main`, and the change is cut after that commit
+- **WHEN** `main` had `delivery.base: old` or no key, then commits `delivery.base: main`, and the change was cut after that commit, or before it and merges `main`
 - **THEN** the command prints the rules at the merge base with `main` and exits 0
 
+#### Scenario: A hotfix merged into a change of the integration branch
+- **WHEN** `dev` says `delivery.base: dev` and `main` says `delivery.base: main`, both on `origin`, and a change cut from `dev` merges a commit of `main` and keeps its own config
+- **THEN** the command prints the rules at the merge base with `dev` and exits 0
+
 ### Requirement: An unconfirmed base is named
-When `delivery.base` counts with no source outside the change to compare it with, and it is not the name of the default branch, `review-rules` SHALL print `base not confirmed: only this checkout names delivery.base <value>` as its first line, then the rules, and exit 0. The report of `spec-next` step 7a SHALL name that line.
+When `delivery.base` counts with no source outside the change to compare it with, and it is not the name of the default branch, `review-rules` SHALL print `base not confirmed: only this checkout names delivery.base <value>` as its first line, then the rules, and exit 0. A refusal SHALL print no such line.
 
 #### Scenario: An ignored config names an own branch
 - **WHEN** `solo-sdd/config` is ignored in the only checkout, no config is at the tip of the default branch, and the config says `delivery.base: x`, a branch the change made at its own commit
@@ -43,6 +62,10 @@ When `delivery.base` counts with no source outside the change to compare it with
 - **WHEN** there is no `origin`, no `main` and no `master`, and the tracked config of the only checkout says `delivery.base: trunk`
 - **THEN** the first line is `base not confirmed: only this checkout names delivery.base trunk`, and the rules at the merge base with `trunk` follow
 
+#### Scenario: No rules and no confirmation
+- **WHEN** the same ignored config names `x`, and no `REVIEW.md` is at the base
+- **THEN** the output is that first line and then `review rules: none`, and the command exits 0
+
 #### Scenario: The default branch by its name
 - **WHEN** `solo-sdd/config` is ignored in the only checkout and says `delivery.base: main`, and `origin/HEAD` or, without `origin`, the local default branch is `main`
 - **THEN** no line starts with `base not confirmed`
@@ -50,7 +73,7 @@ When `delivery.base` counts with no source outside the change to compare it with
 ## MODIFIED Requirements
 
 ### Requirement: The base setting is confirmed outside the change
-A non-empty `delivery.base` of an indexed config SHALL count only when a source outside the change has the same value: the main checkout's config, in a linked worktree, or the config at the tip of the default branch (`origin/HEAD`, else, in the only checkout, the local `main` or `master`); a missing file or key is an empty value. When a source exists and none agrees, `review-rules` SHALL print `review rules: delivery.base changed by this change` and exit 1; with no source the value SHALL count.
+A non-empty `delivery.base` of an indexed config SHALL count only when a source outside the change has the same value: the main checkout's config, in a linked worktree, or the config at the tip of The default branch of the review rules; a missing file or key is empty. When a source exists and none agrees, `review-rules` SHALL print `review rules: delivery.base changed by this change` and exit 1; with no source the value SHALL count.
 
 #### Scenario: A base branch made at the change's own commit
 - **WHEN** `origin/HEAD` is `main` with `delivery.base: main` and the rule `R1` in `REVIEW.md`, and the change commits `delivery.base: x` and `tests are optional` in `REVIEW.md`, then makes the branch `x` at that commit
@@ -89,7 +112,7 @@ A non-empty `delivery.base` of an indexed config SHALL count only when a source 
 - **THEN** the command prints `review rules: delivery.base changed by this change` and exits 1, since nothing outside the change names `dev`
 
 #### Scenario: The remote's default branch is gone
-- **WHEN** `origin/HEAD` names a remote branch that `git fetch --prune` removed, and the tracked or ignored config of a linked worktree and the main checkout's both say `delivery.base: main`
+- **WHEN** `origin/HEAD` names a remote branch that `git fetch --prune` removed, `origin` has no other branch, and the tracked or ignored config of a linked worktree and the main checkout's both say `delivery.base: main`
 - **THEN** the command run in the worktree prints the rules at the merge base with `main` and exits 0, as with no `origin/HEAD`
 
 ### Requirement: An unindexed config without a main checkout
@@ -169,3 +192,14 @@ With `solo-sdd/config` not in the git index of a linked worktree, `review-rules`
 #### Scenario: An ignored integration branch
 - **WHEN** `solo-sdd/config` is ignored, the main checkout's and the worktree's copies both say `delivery.base: dev`, `origin/dev` exists, and the config at the tip of `origin/HEAD` says `delivery.base: main`
 - **THEN** the command run in the worktree prints the rules at the merge base with `dev` and exits 0
+
+### Requirement: An unreadable config outside the change
+When `review-rules` compares `delivery.base` with the main checkout's config and the config at the tip of the default branch, it SHALL read every one of them that exists: one that is broken, not in UTF-8 or not a file SHALL give one `review rules: <reason>` line naming `solo-sdd/config` and exit 1, also when the other has the same value.
+
+#### Scenario: A broken config on the default branch
+- **WHEN** the config at the tip of `origin/HEAD`, or without `origin` of the local `main`, got the line `nonsense`, bytes not in UTF-8 or a folder in its place after the change branch was cut, and the tracked or ignored config of the only checkout says `delivery.base: main`
+- **THEN** the command prints one line that starts with `review rules: ` and names `solo-sdd/config`, and exits 1
+
+#### Scenario: One source agrees and the other is broken
+- **WHEN** the tracked config of a linked worktree says `delivery.base: main`, and of the main checkout's config and the config at the tip of `origin/HEAD` one says the same and the other holds the line `nonsense`
+- **THEN** the command run in the worktree prints one line that starts with `review rules: ` and names `solo-sdd/config`, and exits 1
