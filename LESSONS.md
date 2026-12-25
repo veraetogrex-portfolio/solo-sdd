@@ -111,6 +111,8 @@ Line in `AGENTS.md` until 2026-11-21: A reader of a format or of a command's arg
 
 A check of a command's printed output finds a line by its prefix, not by its position, a check of a document reads a step or item whole up to the next one, not one physical line, and both collapse whitespace in both sides before comparing with a stated text: a new output line or a reflowed paragraph must not break old checks, and tools align output with runs of spaces.
 
+A check of a pointer (a table row that names the file holding a rule) reads the text at the target: `docs/stop-conditions.md` kept naming `SKILL.md` files after their text had moved to step files, and the test, which only asked whether the files exist, stayed green (`fix-stop-list-and-hidden-check`, 2026-12-25).
+
 ### judgement-stands
 
 A stand that grades a judgement call expects one answer only for an input where every correct reading gives it; otherwise it grades what all correct answers share.

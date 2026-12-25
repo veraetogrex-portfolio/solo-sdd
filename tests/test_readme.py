@@ -207,14 +207,175 @@ def broken_links(rel, text=None):
     return bad
 
 
-class StopConditions(unittest.TestCase):
-    """Requirement: Stop conditions in the README: every enforcing file exists; README and docs links resolve."""
+NEXT, DISPATCH = "skills/spec-next/SKILL.md", "skills/spec-dispatch/SKILL.md"
+ACCEPT, CLOSE, MERGE = "skills/spec-next/acceptance.md", "skills/spec-next/closing.md", "skills/spec-dispatch/merge.md"
+SHIP, RULES, ALGO = "skills/ship/SKILL.md", "global/AGENTS.md", "ALGORITHM.md"
+LEGACY = "The project has `openspec/` and no `solo-sdd/`: stop before any change work"
+FAILED_CALL = "After any other failed call this step stops and the report quotes the command's error"
+# The first cell of a row of docs/stop-conditions.md -> each file the row names -> words of that file that state the
+# condition itself, never the pointer of a SKILL.md to its step file; a row that joins several has a tuple.
+STOPS = {
+    "One run, one change": {NEXT: "**Stop.** Do not start the next change."},
+    "Review: at most `process.review-rounds`, default 5": {
+        ACCEPT: 'an open `Important` after the last round means the findings and "reconsider the approach" in `Not Verified`',
+        ALGO: "there is no second extra round"},
+    "Reviewer failure": {ACCEPT: "a second failure in the same round puts the requirements without a verdict into `Not Verified`",
+                         ALGO: "two reviewer failures in one round means `Not Verified`, no archive"},
+    "The same edit did not help twice": {
+        RULES: "The same edit did not help twice: stop and find the cause instead of a third attempt the same way.",
+        "skills/relay/SKILL.md": "The same edit did not help twice: stop and look for the cause."},
+    "A running service: the second edit did not help": {
+        "skills/debug-profile/SKILL.md": "A third edit the same way is forbidden.",
+        ALGO: "After two failed edits, stop and analyse"},
+    "The live scenario failed, no allowed Fallback": {
+        ALGO: "If the mandatory live scenario did not pass and there is no allowed Fallback, there is no archive",
+        CLOSE: "If the mandatory live scenario or a fallback allowed by the rules did not pass, do not archive"},
+    "Open CRITICAL or HIGH findings of `spec-analyze`, or a dependency from `Depends On` not archived": {
+        ALGO: "no open CRITICAL and HIGH; everything from `Depends On` is archived. Otherwise the change is not ready",
+        "skills/spec-analyze/SKILL.md": "Do not bypass an unarchived dependency: the change is not ready",
+        NEXT: "an unarchived dependency: do not choose another change: remove `CLAIM` and hand back `STATUS: not_ready`"},
+    "The change has another agent's `CLAIM` or a `WAITING`": {
+        ALGO: "A change with a `CLAIM` file (taken by another agent) or `WAITING` is skipped.",
+        NEXT: "Skip a change whose folder has a `CLAIM` from another agent or `WAITING`",
+        RULES: "If either is there, take another.",
+        "global/work_hooks.py": "is taken by another agent: CLAIM"},
+    "The dispatcher's worktree misses something": {NEXT: "Something is missing: `STATUS: blocked` with what is missing."},
+    "The session ends with work left": {"global/work_hooks.py": (
+        "has uncommitted edits of this session", "every task is checked but it is not archived", "is open and not merged",
+        "apply to this session's edits and no run is recorded for the", "the CLAIM of change %s is still in the main folder",
+        "but the session had no browser check", "The final reply is not in %s.")},
+    "Interface Hard Gate FAIL": {
+        "skills/ui-check/SKILL.md": "Any Hard Gate FAIL means the interface is not ready: a fix, one repeat, then the FAIL stays"},
+    "A codebase map file missing or empty": {
+        "skills/project-init/SKILL.md": "its subagent runs once more; still missing or empty: the report names the file as not written"},
+    "A change grows past 10 tasks": {ALGO: "If it comes out bigger, it is several changes linked through `Depends On`."},
+    "Orchestrators at once": {"global/sdd_dispatch_plan.py": '"dispatch.limit": ("int", None, "2", None)'},
+    "Subagent depth below 2": {DISPATCH: "an orchestrator cannot launch the reviewer and search: launch nobody"},
+    "An orchestrator status does not match the checks": {DISPATCH: (
+        'Code 1 or 2 again: the change is "not ready"', "Continuing is possible only by the user's decision")},
+    "The dispatcher's returns": {MERGE: (
+        'A repeated conflict in the same files as last time, or the third for the change: "not merged: conflict"',
+        'A repeated `red` means "not merged: CI"', 'a repeated one means "not merged: CI (infrastructure)"',
+        'A repeated `codeql` means "not merged: CodeQL"', "The return for a build failure is one per change on all paths",
+        "`land` is repeated once")},
+    "Main is red after a merge, the main folder is not clean, or the branch touches an owner-only path": {
+        MERGE: ("`main red: <command>`: do not launch or merge new changes, ask the user", '"not merged: main folder not clean"',
+                "the branch touches, or the transfer would carry, a path of `solo-sdd config get delivery.owner-only`")},
+    "The CI wait": {"global/sdd_pr.py": (
+        'print(head + ("red" if test else "infra"))',
+        'if verdict == "stuck" or elapsed >= timeout or no_rows_end: print(head + "infra")')},
+    "A paid call, deleting or overwriting data, an action on prod": {
+        ALGO: "Asking is allowed only before three things: a paid call, deleting or overwriting data, an action on prod.",
+        RULES: "Ask only before: paid requests, deleting or overwriting data, actions on prod.",
+        SHIP: "If it is a prod rollout, stop before this push or merge and ask"},
+    "A secret in the diff": {SHIP: "Found a secret in the diff: stop and say so."},
+    "A blocker without a workaround": {
+        ALGO: "No workaround: what is unchecked goes into `verification.md`",
+        RULES: "No workaround: record what stayed unchecked and what is needed for it"},
+    "`agent-quality`": {"skills/agent-quality/SKILL.md": "the number of calls, the model, the amount, the stop condition"},
+    "An enabled `gate` integration FAILs": {
+        SHIP: "Code 1 (a `gate` FAIL) stops before the commit", NEXT: "Code 1 (a `gate` FAIL) holds the step as a red test does",
+        ALGO: "a `gate` FAIL stops before the commit"},
+    "A project with `openspec/` and no `solo-sdd/`": {
+        NEXT: LEGACY, "skills/spec-plan/SKILL.md": LEGACY,
+        "skills/spec-analyze/SKILL.md": "the project has `openspec/` and no `solo-sdd/`: stop before any change work",
+        "skills/spec-dispatch/preparation.md": "`MAIN` has `openspec/` and no `solo-sdd/`: stop before any change work, launch nobody",
+        ALGO: "a project with `openspec/` and no `solo-sdd/` stops here"},
+    "The outside fact check: two passes": {
+        RULES: "a second `Check:` pass gets only the fixed lines and there is no third",
+        "skills/evidence-research/SKILL.md": "a second `Check:` pass gets only the fixed lines, and there is no third"},
+    "The dispatcher cannot start: a needed loopback is blocked, or `solo-sdd/config` is broken": {
+        DISPATCH: ("its tests need local sockets: launch nobody",
+                   "a broken `solo-sdd/config` gives exit 1 with `solo-sdd/config:<line>` and the reason: the user fixes it, launch")},
+    "`solo-sdd config get` fails for a reason other than no command or no tree": {
+        "skills/spec-plan/SKILL.md": FAILED_CALL, "skills/spec-plan/creation.md": FAILED_CALL,
+        "skills/ui-check/SKILL.md": FAILED_CALL,
+        "skills/project-init/SKILL.md": "After any other failed call of `config get` this step stops"},
+    "The count of light commits of `spec-plan` fails": {
+        "skills/spec-plan/SKILL.md": "When the count command fails, planning stops: the report quotes its error and no change is created."},
+    "A change is not issued by the plan, or its worktree cannot be made or prepared": {
+        DISPATCH: ("Exactly the changes from the `launch:` line", 'the report says "not launched: worktree" with the error',
+                   'the report says "not launched: worktree preparation"')},
+    "`delivery.mode` `pr`: the main branch changed a planned change folder since the fork": {
+        "skills/spec-plan/plan-commit.md": "a folder that `origin/<main branch>` changed since the fork point (`git diff --quiet "
+                                           "HEAD...origin/<main branch> -- <folder>` exits 1) stops the step here"},
+    "The target of `plan-input` is no git repository or has no `solo-sdd/` tree": {
+        "skills/plan-input/SKILL.md": "or has no `solo-sdd/` tree: stop here, before any item check"},
+    "A PR waits for a person, or its checks cannot be read twice": {
+        SHIP: ("stop with the printed line, the PR stays open for the owner",
+               "a second `checks not read` stops as not done with the gh error"),
+        MERGE: ('a repeated "checks not read" means "not merged: PR"', "`waits for human merge: <url>`")},
+    "The merge or PR tool refuses or fails (code 1), or a merge would overwrite ignored files": {
+        SHIP: "1: stop, not done, with the printed reason",
+        MERGE: ('Code 1: the script\'s line into the report: "not merged: <step>"', 'Code 1: "not merged: PR" with the step',
+                'Code 1: "not merged: merge" with the reason', "any code but 0 means no merge, hand back `STATUS: not_ready`")},
+    "`solo-sdd validate` fails at closing": {
+        ALGO: "`solo-sdd validate`, archive | Do not archive |",
+        CLOSE: 'its delta error in `validate --all`, like other errors of other changes, means the status "not done"'},
+    "Any other gate G0-G7 is not passed": {ALGO: (
+        "| Gate | When | Who checks | What | On failure |", "Fix the project or the README |", "Split or complete the changes |",
+        "Rework until the checks are green |", "Stop before the deploy |", "P0 and P1 are fixed if the task allows the fix")},
+}
 
-    def test_enforcing_files_exist(self):
-        rows = [r for r in read("docs/stop-conditions.md").splitlines() if r.startswith("| ") and r.count("|") == 4]
-        paths = {p for r in rows for p in re.findall(r"`([\w./-]+\.(?:md|py))`", r.split("|")[3])}
-        self.assertGreater(len(paths), 5)
-        self.assertEqual(sorted(p for p in paths if not os.path.isfile(os.path.join(REPO, p))), [])
+
+def stop_errors(text, stops, read=read):
+    """Errors of a stop table: every row and every file it names has a phrase in `stops`, every phrase has its row and is in
+    its file (whitespace collapsed)."""
+    errors, found = [], set()
+    for line in text.splitlines():
+        if not line.startswith("|") or line.startswith("|---") or line.startswith("| Stop condition |"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) != 3:
+            errors.append("%s: %d cells, 3 expected" % (cells[0], len(cells)))
+            continue
+        files = re.findall(r"`([\w./-]+\.(?:md|py))`", cells[2])
+        if not files:
+            errors.append("%s: no file named" % cells[0])
+        found |= {(cells[0], f) for f in files}
+    held = {(name, f) for name, phrases in stops.items() for f in phrases}
+    errors += ["%s: no phrase for %s" % pair for pair in sorted(found - held)]
+    errors += ["%s: no row names %s" % pair for pair in sorted(held - found)]
+    for name, f in sorted(found & held):
+        try:
+            body = " ".join(read(f).split())
+        except FileNotFoundError:
+            errors.append("%s: no file %s" % (name, f))
+            continue
+        phrases = stops[name][f]
+        errors += ["%s: not in %s: %s" % (name, f, p) for p in ((phrases,) if isinstance(phrases, str) else phrases)
+                   if p not in body]
+    return errors
+
+
+class StopConditions(unittest.TestCase):
+    """Requirement: Stop conditions in the README: every row's text is in the files it names; README and docs links resolve."""
+
+    def test_the_text_is_where_the_row_says(self):
+        errors = stop_errors(read("docs/stop-conditions.md"), STOPS)
+        self.assertEqual(errors, [], "\n".join(errors))
+
+    def test_a_wrong_row(self):
+        """Scenario: The text is where the row says: a moved text, a missing row, phrase, file or cell fails."""
+        files = {"a/SKILL.md": "Read `step.md`.", "a/step.md": "At most\n  two rounds."}
+        def fake(f):
+            if f not in files:
+                raise FileNotFoundError(f)
+            return files[f]
+        head = "| Stop condition | What | Where |\n|---|---|---|\n"
+        row, stops = "| Rounds | Stop | `a/%s`, step 1 |\n", {"Rounds": {"a/step.md": "At most two rounds."}}
+        for text, held, want in (
+                (row % "step.md", stops, []),
+                (row % "SKILL.md", stops, ["Rounds: no phrase for a/SKILL.md", "Rounds: no row names a/step.md"]),
+                (row % "SKILL.md", {"Rounds": {"a/SKILL.md": "At most two rounds."}},
+                 ["Rounds: not in a/SKILL.md: At most two rounds."]),
+                (row % "step.md", {"Rounds": {"a/step.md": ("two rounds", "no third")}}, ["Rounds: not in a/step.md: no third"]),
+                ("", stops, ["Rounds: no row names a/step.md"]),
+                (row % "step.md", {}, ["Rounds: no phrase for a/step.md"]),
+                (row % "gone.md", {"Rounds": {"a/gone.md": "x"}}, ["Rounds: no file a/gone.md"]),
+                (row % "step.md" + "| More | Stop | here |\n", stops, ["More: no file named"]),
+                (row % "step.md" + "| More | a | b | `a/step.md` |\n", stops, ["More: 4 cells, 3 expected"])):
+            self.assertEqual(stop_errors(head + text, held, fake), want, text)
 
     def test_links_resolve(self):
         for rel in ["README.md", "SOURCES.md", "CONTRIBUTING.md"] + tracked("docs/*.md"):

@@ -1150,6 +1150,42 @@ class ProjectInitIgnore(unittest.TestCase):
                       "of `.gitignore` alone), and do not commit the artifacts", commit)
         self.assertIn("reach a worktree only through `sdd-worktree.py`", commit)
 
+    def test_hidden_process_artifacts_commands(self):
+        """Requirement: Hidden process artifacts: the commands of step 7a, taken from the laid-out skill, run by git: a `!` rule
+        hides nothing and the artifacts are committed, a hiding rule is printed with its path."""
+        two, tree = ["AGENTS.md", "CLAUDE.md"], ["solo-sdd/config", "solo-sdd/project.md"]
+        with tempfile.TemporaryDirectory() as home:
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(HOME=home, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t",
+                       GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
+            subprocess.run([sys.executable, str(REPO / "sync.py"), "push"], env=env, check=True, capture_output=True,
+                           stdin=subprocess.DEVNULL)
+            text = pathlib.Path(home, ".claude/skills/project-init/SKILL.md").read_text(encoding="utf-8")
+            step = text.split("7a. **Artifact commit.**", 1)[1].split("\n8. **", 1)[0]
+            check = re.search(r"`(git check-ignore [^`]+)`", step).group(1)
+            commit = re.search(r"`(git add [^`]+)`", step).group(1).replace(" .gitignore", "")
+            for rules, hidden, committed in (
+                    ("app/\n", "", two + tree),
+                    ("/*\n!/AGENTS.md\n!/CLAUDE.md\n!/solo-sdd/\n", "", two + tree),
+                    ("*.md\n!AGENTS.md\n!CLAUDE.md\n", "", two + tree[:1]),
+                    ("app/\nsolo-sdd/\n", ".gitignore:2:solo-sdd/\tsolo-sdd/\n", None),
+                    ("CLAUDE.md\n", ".gitignore:1:CLAUDE.md\tCLAUDE.md\n", None),
+                    ("*.md\n!AGENTS.md\n", ".gitignore:1:*.md\tCLAUDE.md\n", None)):
+                with self.subTest(rules=rules), tempfile.TemporaryDirectory() as root:
+                    def sh(command):
+                        return subprocess.run(["/bin/sh", "-c", command], cwd=root, env=env, capture_output=True, text=True,
+                                              stdin=subprocess.DEVNULL)
+                    os.mkdir(os.path.join(root, "solo-sdd"))
+                    for name, body in [(".gitignore", rules)] + [(n, "x\n") for n in two + tree]:
+                        pathlib.Path(root, name).write_text(body, encoding="utf-8")
+                    self.assertEqual(sh("git init -q && git add -f .gitignore && git commit -qm base").returncode, 0)
+                    run = sh(check)
+                    self.assertEqual((run.stdout, run.stderr), (hidden, ""))
+                    if committed is not None:
+                        run = sh(commit)
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        self.assertEqual(sh("git ls-files").stdout.split(), [".gitignore"] + committed)
+
 
 class NoPersonaPrompts(unittest.TestCase):
     """Requirement: No persona prompts: no line of the read trees sets a level of skill; a role line passes."""
