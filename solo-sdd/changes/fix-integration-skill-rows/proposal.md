@@ -6,7 +6,7 @@ Found by the audit of 2026-12-25 at 430a8ad. The owner deletes the folder of an 
 
 ## What Changes
 
-- `status` shows a recorded integration skill copy whose source is gone, and `doctor` counts it.
+- `status` shows a recorded integration skill copy whose source is gone or closed, and `doctor` counts it.
 
 ## Capabilities
 
@@ -17,12 +17,13 @@ Found by the audit of 2026-12-25 at 430a8ad. The owner deletes the folder of an 
 
 ## Impact
 
-`solo_sdd/layout.py`, `solo_sdd/doctor.py`, `tests/test_integration_skills.py`, `tests/stands/integration-skills.py`
+`solo_sdd/layout.py`, `solo_sdd/doctor.py`, `tests/test_integration_skills.py`, `tests/stands/integration-skills.py`, `docs/integrations.md`
 
 ## Out of Scope
 
 - The removal itself: `push` does it already.
-- The other findings of the same audit: the neighbouring changes of this plan take the P1 ones, the P2 and P3 ones wait for a next batch.
+- A copy of an agent dropped from the choice while its source is still there: no row, as for a solo-sdd skill.
+- The other findings of the same audit: the neighbouring changes of this plan (`fix-import-links-and-context`, `fix-init-refusals-and-old-keywords`, `fix-integration-descriptions`, `fix-override-write-forms`, `fix-owner-gate-blind-spots`, `fix-property-test-budgets`, `fix-release-and-package-contract`, `fix-stop-list-and-hidden-check`) take the P1 ones, the P2 and P3 ones wait for a next batch.
 
 ## Depends On
 

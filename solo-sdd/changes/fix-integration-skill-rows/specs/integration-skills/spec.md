@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Integration skill status rows
-`solo-sdd status` SHALL show every laid-out integration skill copy on its own row whose name is `integration:<name>`, with the same states as the other rows, and `no source` for a recorded copy whose integration no longer lays it out. `doctor` SHALL give its `layout` row `warn` with the count of such copies and the command that removes them.
+`solo-sdd status` SHALL show every integration skill copy laid out for a chosen agent on a row named `integration:<name>`, with the same states as the other rows, and every existing recorded copy whose source is gone, refused or closed: `drift` when edited, `unreachable` when it cannot be read, else `no source`, or `ok` when the source is only closed. `doctor` SHALL count these rows in its `layout` row, at least `warn` on a `no source` copy, with that count and the command that removes them.
 
 #### Scenario: A status row
 - **WHEN** the skill of `dup-scan` is laid out and unchanged
@@ -18,9 +18,17 @@
 - **THEN** `status` has a `drift` row for it, and `doctor` gives `fail layout` with `drift 1`
 
 #### Scenario: Removed by hand
-- **WHEN** the source and the copy are both gone
+- **WHEN** the copy is gone, and its source is gone or closed
 - **THEN** neither command has a row or a count for it
 
 #### Scenario: A source that cannot be read
-- **WHEN** the owner's integration folder is closed (no right to list it), so that `update` keeps its copies
-- **THEN** `status` shows the copy with the state of its text, not `no source`, and `doctor` does not name `solo-sdd update` for it
+- **WHEN** the owner's integration folder is closed (it cannot be listed or entered), so that `update` keeps its copies
+- **THEN** `status` shows an unedited copy as `ok` and an edited one as `drift`, neither as `no source`, and `doctor` does not name `solo-sdd update` for them
+
+#### Scenario: Together with another state
+- **WHEN** one copy has no source and another copy is `missing`, `drift` or `unreachable`, or is `first` or `outdated`
+- **THEN** the `layout` row keeps the level and the counts of the other state (`fail` or `warn`) and adds `no source 1` with `solo-sdd update`
+
+#### Scenario: A copy that cannot be read
+- **WHEN** the source is gone and the copy is closed or not UTF-8
+- **THEN** `status` has an `unreachable` row for it, and `doctor` gives `fail layout` with `unreachable 1`

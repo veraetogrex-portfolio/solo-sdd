@@ -35,16 +35,19 @@ def _update(network):
 def _layout(state):
     kinds = {}
     foreign = 0
-    for _, source, target, block in layout.laid():
-        kind = layout.classify(layout.read(source), target, state, block)[0]
+    for kind, _, _, block in layout.copies(state):
         kinds[kind] = kinds.get(kind, 0) + 1
         foreign += kind == "first" and not block
+    lost = f"no source {kinds['no source']}: solo-sdd update removes them" if kinds.get("no source") else ""
+    tail = lost and "; " + lost
     bad = [k for k in ("missing", "drift", "unreachable") if kinds.get(k)]
     if bad:
-        yield "fail", "layout", ", ".join(f"{k} {kinds.get(k, 0)}" for k in ("missing", "drift", "unreachable")) + "; see solo-sdd status"
+        yield "fail", "layout", ", ".join(f"{k} {kinds.get(k, 0)}" for k in ("missing", "drift", "unreachable")) + "; see solo-sdd status" + tail
     elif kinds.get("first") or kinds.get("outdated"):
         yield "warn", "layout", (f"first {kinds.get('first', 0)}, outdated {kinds.get('outdated', 0)}; solo-sdd install"
-                                 + (f" (foreign files {foreign}: --replace-foreign)" if foreign else ""))
+                                 + (f" (foreign files {foreign}: --replace-foreign)" if foreign else "") + tail)
+    elif lost:
+        yield "warn", "layout", lost
     else:
         yield "ok", "layout", f"copies {sum(kinds.values())}"
 
