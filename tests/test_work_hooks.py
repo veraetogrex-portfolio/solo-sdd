@@ -249,11 +249,13 @@ OVERRIDE_SED = tuple(c % _X for c in (
     "sed -i '' '$a\\\n%s\n' ~/.zshrc", "sed -i.bak -e 's|x|%s|' ~/.zshrc", "sed --in-place 's|x|%s|' ~/.claude/settings.json",
     "sed --in-place=.bak 's|x|%s|' ~/.zshrc", "gsed -i 's|x|%s|' ~/.zshrc", "sudo sed -i '' 's|x|%s|' ~/.zshrc",
     "sudo -u me sed -Ei '' 's|x|%s|' ~/.zshrc", "sed -I '' 's|x|%s|' ~/.zshrc", "echo ~/.zshrc | xargs sed -i '' 's|x|%s|' ~/.zshrc",
-    "bash -c \"sed -i '' 's|x|%s|' ~/.zshrc\"", "sed -i '' 's|x|%s|' \"/Users/a b/.zshrc\""))
+    "bash -c \"sed -i '' 's|x|%s|' ~/.zshrc\"", "sed -i '' 's|x|%s|' \"/Users/a b/.zshrc\"",
+    "# don't touch the rest\nsed -i '' 's|^x|%s|' ~/.zshrc", "echo hi # it's\nsed -i '' 's/a/b/;s/x/%s/' ~/.zshrc",
+    "sed -i '' $'s|don\\'t|%s|' ~/.zshrc"))
 OVERRIDE_REDIRECTS = tuple(OVERRIDE_WRITE % c for c in (
     '> "/Users/a b/.zshrc"', ">> '/Users/a b/.zshrc'", ">>/Users/a\\ b/.zshrc", '>| "/Users/a b/.zshrc"', '&>> "/Users/a b/.zshrc"',
     '2>/dev/null >> "/Users/a b/.claude/settings.json"', ">& ~/.zshrc", ">! ~/.zshrc", ">>! ~/.zshrc",
-    '| cat > "/Users/a b/.zshrc"')) + (
+    '| cat > "/Users/a b/.zshrc"', '\\>>"/Users/a b/.zshrc"')) + (
     "bash -c 'echo %s >> \"/Users/a b/.zshrc\"'" % _X, "eval 'echo %s >> \"/Users/a b/.zshrc\"'" % _X,
     "echo $(echo %s >> \"/Users/a b/.zshrc\")" % _X, "cat >> \"/Users/a b/.zshrc\" <<'EOF'\n%s\nEOF" % _X,
     "{ echo %s; } > \"/Users/a b/.zshrc\"" % _X, "grep %s notes.md >> \"/Users/a b/.zshrc\"" % wh.OVERRIDE_VAR,
@@ -262,7 +264,9 @@ OVERRIDE_HELD = tuple(OVERRIDE_WRITE % c for c in ("&> ~/.zshrc", ">>| ~/.zshrc"
 OVERRIDE_PASSES = tuple(c.replace("VAR", wh.OVERRIDE_VAR) for c in (
     "sed -n '/VAR/p' ~/.zshrc", "sed -i '' 's/VAR/x/' notes.md; cat ~/.zshrc", "sed 's/a/VAR/' ~/.zshrc > /tmp/out",
     "sed -i '' 's|VAR|x|' notes.md; cat ~/.zshrc", "sed -n -e '/VAR/p' -e 's|a|b|' ~/.zshrc", "echo VAR > '/tmp/a b/out' < ~/.zshrc",
-    "grep VAR \"/Users/a b/.zshrc\" 2>&1 >/dev/null", "echo 'VAR > \"/Users/a b/.zshrc\"'"))
+    "grep VAR \"/Users/a b/.zshrc\" 2>&1 >/dev/null", "echo 'VAR > \"/Users/a b/.zshrc\"'",
+    "sed -i '' 's|VAR|x|' notes.md < ~/.zshrc", "git commit -m 'guard: refuse >& ~/.zshrc for VAR (#189)'",
+    "rg \"VAR.*>& ~/.zshrc\" docs # look", "sed -n '/VAR/p' ~/.zshrc # -i no"))
 
 
 class Secrets(HookCase):
@@ -610,6 +614,7 @@ class Models(HookCase):
         sed = "sed -i '' 's|x|%s|%%s' ~/.zshrc" % wh.OVERRIDE_VAR
         for c in (sed % "" + ' "x', sed % (";s|a|b|" * 28_000), sed % ("-i > " * 40_000), x + ' >> "/Users/a b/.zshrc" "x',
                   x + " > x" * 50_000 + ' >> "/Users/a b/.zshrc"', x + ' > "' * 50_001 + "; echo x >& ~/.zshrc",
+                  x + "; " + "sh " * 66_000 + "| tee --append ~/.zshrc", x + " " + ">" * 200_000 + "; echo x >& ~/.zshrc",
                   x + ' | tee --append ~/.zshrc "x', x + " | tee --append ~/.zshrc $(echo x", x + "a" * 200_000 + " | tee --append ~/.zshrc",
                   "echo x\\\n" * 25_000 + "; " + x + " | tee --append ~/.zshrc",
                   "echo " + "$(" * 5_000 + "x" + ")" * 5_000 + "; " + x + " | tee --append ~/.zshrc"):
