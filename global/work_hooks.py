@@ -2177,11 +2177,12 @@ def shell_text(parts, k, words):
 
 def grep_words(prog, rest):
     """(whether a flag prints only counts, file names or nothing, the indices of the words of rest that are search patterns)
-    of a grep or rg, every option read by that program's grammar; (False, []) for another program or an unknown option."""
+    of a grep or rg, every option read by that program's grammar; (False, []) for another program or an unknown option. No
+    pattern is named where greps differ: `--context` without `=` (BSD takes no next word), a pattern option after a word."""
     if prog not in NAMES_ONLY:
         return False, []
     names, bools, valued, long_names, long_bools, long_valued = NAMES_ONLY[prog]
-    hit, given, patterns, words, j = False, False, [], [], 0
+    hit, given, sure, patterns, words, j = False, False, True, [], [], 0
     while j < len(rest):
         a = rest[j]
         j += 1
@@ -2195,13 +2196,16 @@ def grep_words(prog, rest):
                 hit = True
             elif name in long_valued:
                 given |= name in ("--regexp", "--file")
+                sure &= not (words and name in ("--regexp", "--file"))
                 value = None if "=" in a else name
+                sure &= value != "--context"
             elif name not in long_bools:
                 return False, []
         elif a.startswith("-") and len(a) > 1:
             for n, ch in enumerate(a[1:]):
                 if ch in valued:
                     given |= ch in "ef"
+                    sure &= not (words and ch in "ef")
                     value = None if a[n + 2:] else "-" + ch  # the value is the rest of the word or the next word
                     break
                 if ch in names:
@@ -2213,7 +2217,7 @@ def grep_words(prog, rest):
         if value:
             patterns += [j] if value in ("-e", "--regexp") and j < len(rest) else []
             j += 1
-    return hit, patterns if given else words[:1]
+    return hit, [] if not sure else patterns if given else words[:1]
 
 
 def names_only(prog, rest):
@@ -2435,30 +2439,38 @@ def one_quote(x):
     return end == len(x)
 
 
-RUN_LATER = set(SHELLS) | {"source", ".", "eval", "alias", "function"}
+# a word anywhere in the command, in quotes and substitutions too, that may run a text: a list of the places a shell can
+# stand at (`xargs sh`, `"$(sh x)"`, `trap 'sh x' 0`, `A="a b" sh x`) is never whole
+RUN_WORDS = re.compile(r"(?<![\w.-])(?:sh|bash|zsh|dash|ksh|csh|tcsh|fish|source|eval|alias|function|xargs|trap|builtin|parallel)(?![\w.-])"
+                       r"|(?<!\S)-(?:exec|ok)(?:dir)?\b|(?:^|[\s;&|(`{])\.\s+[^\s|;&)<>-]")
 
 
-def runs_later(text, segs):
-    """A command of text may run what an earlier one wrote as text, or shadow a text reader: a shell, source, eval, a program
-    given by a path outside the system folders or by a word that is not literal, alias, a function definition."""
+def runs_later(text, segs, depth=0):
+    """A command of text may run what an earlier one wrote as text, or shadow a text reader: a word of RUN_WORDS, a program
+    given by a path outside the system folders or by a word that is not literal, a function definition; in the
+    substitutions too."""
+    if depth == 0 and RUN_WORDS.search(flat(text)) or depth > 3 or segs is None:
+        return True
     for k, (spans, sep, _) in enumerate(segs):
         w = [text[s:e] for s, e in spans]
         f = [flat(x) for x in w]
         p = cmd_start(list(f))
-        if any(os.path.basename(x) in RUN_LATER for x in f[:p + 1]) or p and any(os.path.basename(x) in SHELLS for x in f):
-            return True  # `sudo -u x bash f`: behind a wrapper any shell word counts
-        if p < len(f) and (f[p] not in ("[", "[[") and re.search(r"[$`*?\[]", w[p]) or "/" in f[p] and not re.match(r"/(?:usr/|opt/homebrew/)?s?bin/", f[p])):
+        # a `=` in the program word is an assignment cmd_start cannot read: `A="a b" ./x`, `A+=1 ./x`
+        if p < len(f) and f[p] not in ("[", "[[") and (re.search(r"[$`*?\[=]", w[p]) or "/" in f[p] and not re.match(r"/(?:usr/|opt/homebrew/)?s?bin/", f[p])):
             return True
         if len(w) == 1 and sep == "(" and segs[k + 1:k + 2] and segs[k + 1][:2] == ([], ")"):  # `cat() { …`
             return True
-    return False
+    return any(runs_later(x, shell_segments(x), depth + 1) for x in substituted(text))
+
+
+COMPOUND = {"{", "}", "if", "then", "elif", "else", "fi", "for", "while", "until", "select", "do", "done"}
 
 
 def heredoc_text(raw):
     """raw without the bodies of its heredocs (their markers a space) when every one has a quoted marker and goes only to
     text readers; raw itself where a marker may not start a heredoc for the shell, or its body may reach a program running
     it: any other `<<`, an UNCUT form, `((`, case, an open quote or a trailing backslash on the marker's line, a missing
-    closing marker, `<(` or `>(`, a compound command around it with a pipe into another program, or runs_later
+    closing marker, `<(` or `>(`, a compound command and a pipe into another program, or runs_later
     (requirement Text in a command that is not plain)."""
     lines, out, marks, i, at = raw.split("\n"), [], [], 0, 0
     while i < len(lines):
@@ -2466,7 +2478,7 @@ def heredoc_text(raw):
         i += 1
         found = list(HEREDOC.finditer(line))
         for m in found:
-            if not m.group(2) or line[m.end():m.end() + 1] not in ("", " ", "\t", ";", "|", "&", ")", "<", ">"):
+            if not m.group(2) or re.search(r"[^\S \t]", m.group()) or line[m.end():m.end() + 1] not in ("", " ", "\t", ";", "|", "&", ")", "<", ">"):
                 return raw
             while i < len(lines) and (lines[i].lstrip("\t") if m.group(1) else lines[i]) != m.group(3):
                 i += 1
@@ -2482,14 +2494,14 @@ def heredoc_text(raw):
             x[1] = at  # where the line after the marker's line starts
         out.append(bare)
     text = "\n".join(out)
-    if not marks or "<<" in text or "((" in text or "<(" in text or ">(" in text or UNCUT.search(text) or re.search(r"\bcase\b", text):
+    if not marks or "<<" in text.replace("\\\n", "") or "((" in text or "<(" in text or ">(" in text or UNCUT.search(text) or re.search(r"\bcase\b", text):
         return raw
     text += "\n:"  # a last command, so the end of the last line is seen as every other
     try:
         segs = shell_segments(text)
+        if runs_later(text, segs):
+            return raw
     except RecursionError:
-        return raw
-    if segs is None or runs_later(text, segs):
         return raw
     # each marker, put back as a word, is a word of its own for the shell, and its line ends outside quotes: the scanner
     # reads left to right, so the first one is right by the text before it and each next one by the ones before
@@ -2508,15 +2520,12 @@ def heredoc_text(raw):
     for k in reversed(range(len(segs))):
         text_only[k] = readers[k] and (segs[k][1] not in ("|", "|&") or text_only[k + 1])
     into_other = any(segs[k - 1][1] in ("|", "|&") and not readers[k] for k in range(1, len(segs)))
-    opens, depth = [], 0
-    for spans, sep, _ in segs:
-        w = [text[s:e] for s, e in spans]
-        depth += sum(x in ("{", "do", "then") for x in w)
-        opens.append(depth)
-        depth += (sep == "(") - (sep == ")") - sum(x in ("}", "done", "fi") for x in w)
+    # a compound command anywhere: which pipe carries whose output is not read
+    if into_other and any(sep in ("(", ")") or any(text[s:e] in COMPOUND for s, e in spans) for spans, sep, _ in segs):
+        return raw
     for s, eol in marks:
         k = owner.get(s)
-        if k is None or eol not in begins or not text_only[k] or opens[k] and into_other:
+        if k is None or eol not in begins or not text_only[k]:
             return raw
     for s, _ in reversed(marks):
         text = text[:s] + text[s + len("HEREDOC"):]
@@ -2532,9 +2541,9 @@ def dump_text(raw, files=False):
         return raw
     try:
         segs = shell_segments(raw)
+        if segs is None or files and runs_later(raw, segs):
+            return raw
     except RecursionError:
-        return raw
-    if segs is None or files and runs_later(raw, segs):
         return raw
     subst = lambda x: substitution(x) or "${" in x
     dump = lambda x: subst(x) or DUMP_WORDS.search(flat(x)) or re.search(r"[*?\[]", x)  # a glob may expand to a dump word

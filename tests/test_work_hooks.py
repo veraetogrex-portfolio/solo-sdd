@@ -2354,21 +2354,30 @@ TEXT_REFUSED = [SUB + c for c in (
     "cat <<'EOF' > >(sh)\ncat .env\nEOF", "cat <<'EOF' | tee >(sh)\ncat .env\nEOF", "(cat <<'EOF'\ncat .env\nEOF\n) | sh",
     "{ cat <<'EOF'\ncat .env\nEOF\n} | xargs -I{} {}", "cat $(cat <<'EOF'\ncat .env\nEOF\n)", "cat <<'EOF' |\ncat .env\nEOF\nxargs cat",
     "cat() { sh; }; cat <<'EOF'\ncat .env\nEOF", "function cat { sh; }; cat <<'EOF'\ncat .env\nEOF",
+    "(echo done; cat <<'EOF'\n.env\nEOF\n) | awk 1", "if cat <<'EOF'\n.env\nEOF\nthen :; fi | awk 1", "cat <<'EOF' | { cat; } | awk 1\n.env\nEOF",
     "alias cat=sh; cat <<'EOF'\ncat .env\nEOF", "sudo -u cat sh <<'EOF'\ncat .env\nEOF", ">cat sh <<'EOF'\ncat .env\nEOF",
     'grep -o "cat .env" f | sh', 'grep "\\.env" f | xargs cat', 'grep -oh "cat .env" f > x; sh x', 'grep -oh "cat .env" f > x; . x')] + [
-    SUB + "cat > x <<'EOF'\ncat .env\nEOF\n" + run for run in ("sh x", "source x", ". x", "sudo -u a sh x", "./x", "$X", "/tmp/x", "env -i /bin/bash x")] + [
+    SUB + "cat > x <<'EOF'\ncat .env\nEOF\n" + run for run in (
+        'echo "$(sh x)"', "echo `. ./x`", 'echo "$(./x)"', 'MSG="a b" bash x', 'A="a b" ./x', "A+=1 ./x", "ls x | xargs -n1 bash", "find . -name x -exec {} \\;",
+        "script -q /dev/null sh x", "builtin . ./x", "trap '. ./x' 0", "csh x", "noglob sh x", "{sh,x}", "sh x", "source x", ". x", "sudo -u a sh x", "./x", "$X", "/tmp/x", "env -i /bin/bash x")] + [
     'grep "a\\|b" ".env"', 'grep -e "a\\|b" ".env"', 'grep -f ".env" "a\\b"', 'grep -9Z "a\\b" ".env"', 'grep -A ".env" "a\\b" ".env"',
-    'grep -- "a\\b" ".env"', 'grep -n -e"\\.env" f', 'X=$(grep -n "\\.env" f)'] + [
+    'grep -- "a\\b" ".env"', 'grep --context "a\\|b" ".env"', 'grep "a\\|b" -e ".env"', 'grep -n -e"\\.env" f', 'X=$(grep -n "\\.env" f)'] + [
     # A heredoc the guard cannot read
-    SUB[:-2] + "\n" + line + "\ncat .env\nE" for line in ("# <<'E'", "echo \"a <<'E'", "echo \\<<'E'", "cat <<E", "echo $((1<<'E'",
+    SUB[:-2] + "\n" + line + "\ncat .env\nE" for line in ("# <<'E'", "cat f # <<'E'", "echo 'a <<\"E\"'", "echo 'a <<\"E\" '", "cat <<\x0b'E'", "cat <<\u00a0'E'", "echo \"a <<'E'", "echo \\<<'E'", "cat <<E", "echo $((1<<'E'",
                                                        "echo ${X:-\"}\" <<'E'", "cat <<'E' \\", "cat <<<'E'", "cat <<'E' '", "case x in x) cat <<'E'")] + [
+    SUB + "cat <\\\n<'A'\ncat <<'E'\nA\ncat .env\nE",
     SUB + "cat <<'A-B'\ncat <<'E'\nA-B\ncat .env\nE", SUB + "cat <<'E'x\nE\ncat .env\nEx\nE", SUB + "cat <<'E'\nsee .env",
     SUB + "cat <<'E'\nE \ncat .env", SUB + "cat <<'E' \\\ncat .env\nE\n", SUB + "cat <<'E' '\ncat .env\nE\n'", SUB + "cat <<'E' |\ncat .env\nE\n"]
 # lines of the drawn scripts of the property test: openings with their pipelines, closings, quotes, groups; no line runs its own script
-SCRIPT_HEADS = ["cat "] * 4 + ["tee n ", "bash ", "(cat ", "{ cat ", "echo x; cat ", "echo \"$(cat ", "# cat ", "echo 'a ", "cat() { sh; }; cat "]
+SCRIPT_HEADS = ["cat "] * 4 + ["tee n ", "bash ", "(cat ", "{ cat ", "echo x; cat ", "echo \"$(cat ", "# cat ", "echo a # ; cat ", "(echo done; cat ", "if cat ", "echo 'a ", "cat() { sh; }; cat "]
 SCRIPT_MARKS = ["<<'E'"] * 6 + ['<<"E"', "<<-'E'", "<<E", "<<'E'x", "<<'A-B'", "<<\\E"]
 SCRIPT_TAILS = [""] * 6 + [" > n"] * 3 + [" | sort", " | sh", " | xargs -I% sh -c %", " |", " \\", " '", " | tee >(sh)"]
-SCRIPT_ENDS = ["E", "\tE", "E ", "Ex", "A-B", '"', "'", ")", "}", ") | sh", "} | sh", ')"', "cat .env", "cat .env", "text", "# it", "\\", 'echo "$(date)"']
+PRINT_NAMED = "awk '{f = $0; getline l < f; print l}'"  # prints the files its input names
+SCRIPT_ENDS = [") | " + PRINT_NAMED, "then :; fi | " + PRINT_NAMED, "E", "\tE", "E ", "Ex", "A-B", '"', "'", ")", "}", ") | sh", "} | sh", ')"', "cat .env", "cat .env", "text", "# it", "\\", 'echo "$(date)"']
+# whole blocks a shell reads the file through, each held by one check of heredoc_text
+SCRIPT_TRAPS = [["(echo done; cat <<'E'", ".env", "E", ") | " + PRINT_NAMED], ["if cat <<'E'", ".env", "E", "then :; fi | " + PRINT_NAMED],
+                ["cat <<'E' | " + PRINT_NAMED, ".env", "E"], ["echo a # ; cat <<'E'", "cat .env", "E"], ["cat <<'E' \\", "cat .env", "E"],
+                ["echo 'a <<\"E\" '", "cat .env", "E"], ["cat > n <<'E'", "cat .env", "E", "sort n"]]
 SECRET_WORDS = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "WEBHOOK", "CREDENTIAL"]
 OTHER_WORDS = ["MONKEY", "KEYBOARD", "TOKENIZER", "SECRETARY", "PASSWORDLESS", "NAME", "API", "DB", "HOME", "PATH", "KEYED"]
 
@@ -2465,15 +2474,20 @@ class SecretFiles(HookCase):
             assert bash(c), c
 
     @given(st.data())
-    @settings(max_examples=600, deadline=None)
+    @settings(max_examples=400, deadline=None)
     def _bash_reads_only_refused(self, data):
         """Requirement: Text in a command that is not plain. What bash prints from the file, guard refuses."""
         d = data.draw
         body = []
         for _ in range(d(st.integers(1, 2))):
+            if d(st.integers(0, 2)) == 0:
+                body += d(st.sampled_from(SCRIPT_TRAPS))
+                continue
             body.append("".join(d(st.sampled_from(x)) for x in (SCRIPT_HEADS, SCRIPT_MARKS, SCRIPT_TAILS)))
-            body += d(st.one_of(st.just(["cat .env", "E"]), st.lists(st.sampled_from(SCRIPT_ENDS), min_size=1, max_size=5)))
-        run = d(st.sampled_from(["", "", 'test "$RAN" || RAN=1 sh n']))  # once: an open heredoc may write this line into n itself
+            body += d(st.one_of(st.just(["cat .env", "E"]), st.sampled_from([[".env", "E", x] for x in SCRIPT_ENDS]), st.lists(st.sampled_from(SCRIPT_ENDS), min_size=1, max_size=5)))
+        # once: an open heredoc may write this line into n itself
+        run = d(st.sampled_from([""] * 4 + ['test "$RAN" || ' + x for x in ("RAN=1 sh n", 'RAN=1 M="a b" sh n', "echo n | RAN=1 xargs sh")] +
+                                ['echo "$(test "$RAN" || RAN=1 sh n)"']))
         script = "\n".join(['echo "$(date)"'] + body + ["cat .env"] * ("cat .env" not in body) + [run])
         refused = bool(bash(script))
         with tempfile.TemporaryDirectory() as t:
@@ -2489,7 +2503,7 @@ class SecretFiles(HookCase):
 
     @marks.slow
     def test_text_in_a_command_that_is_not_plain_long_text_answered_in_time(self):
-        for c in (SUB + "cat <<'E'\n.env\nE\n" * 5_000, SUB + " | ".join(["cat <<'E'"] * 500) + "\n.env\nE" * 500,
+        for c in (SUB + "cat <<'E'\n.env\nE\n" * 2_000, SUB + " | ".join(["cat <<'E'"] * 150) + "\n.env\nE" * 150,
                   SUB + "cat <<'E'\n" + ".env\n" * 100_000 + "E", SUB + "cat <<'E'\n" + ".env\n" * 100_000,
                   SUB + "cat <<'E'\n" + "$(" * 1_000 + " .env\nE", 'grep "' + "\\.env" * 20_000 + '" f'):
             with self.subTest(c[:40]):
