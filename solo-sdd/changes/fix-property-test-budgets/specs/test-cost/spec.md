@@ -6,7 +6,7 @@
 In every tier `tests/run.py` SHALL fail a test file, `tests/test_work_hooks.py` excepted, and print the file, the test, the property and its count, when a property test it ran there started a process or created a repository in at least two of its examples and at least a tenth of them, and its `max_examples` is not a value `marks.examples` returned. It SHALL decide by what the run started, not by the text of the test, and SHALL NOT run a test a second time for it.
 
 #### Scenario: A new property test with a fixed count
-- **WHEN** a property test with `max_examples=60` that runs `git` per example, itself, through a function it calls or in a strategy it draws from, is added; or a state machine whose rule does to a test file
+- **WHEN** a property test with `max_examples=60` that runs `git` per example, itself, through a function it calls or in a strategy it draws from, or a state machine whose rule does so, is added to a test file
 - **THEN** the run of that file ends with code 1 and a line naming the file, the test, the property and `60`; with the count from `marks.examples(60)` it passes. A process started through `subprocess`, `os.fork`, `os.posix_spawn` or `os.system` counts; one of `multiprocessing`'s `spawn` method raises no audit event of Python and is not seen
 
 #### Scenario: The same number written by hand

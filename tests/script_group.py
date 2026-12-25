@@ -39,7 +39,7 @@ def wait_gone(group, seconds, sig=0):
 
 def end_group(p):
     """Ends every process of the group p leads."""
-    # ponytail: an empty group's id is free once p is reaped, so a new group could take it in these microseconds;
+    # ponytail: an empty group's id is free once p is reaped, so a new group could take it within the 5 ms of a turn;
     # solo_sdd/integration_run.py holds the id with a keeper process if that ever matters
     alive(p.pid, signal.SIGKILL)
     p.wait()
