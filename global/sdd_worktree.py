@@ -696,10 +696,10 @@ def through_link(base, f):
     return any(os.path.islink(os.path.join(base, *parts[:i + 1])) for i in range(len(parts)))
 
 
-def split_linked(wt, files):
-    """(files to carry, files skipped): an artifact that is or lies under a symlink of WORKTREE is never read, written
-    or taken as deleted. The one place transport, plan and refresh ask."""
-    skipped = sorted(f for f in files if through_link(wt, f))
+def split_linked(side, files):
+    """(files to carry, files skipped): an artifact that is or lies under a symlink of side, WORKTREE or MAIN, is never
+    read, written or taken as deleted there. The one place plan, transport, refresh and undo ask, for both sides."""
+    skipped = sorted(f for f in files if through_link(side, f))
     return set(files) - set(skipped), skipped
 
 
@@ -718,9 +718,9 @@ def new_links(wt, rels, skipped):
             and not any(k == f or k.startswith(f + "/") for k in skipped)]
 
 
-def name_linked(skipped):
+def name_linked(skipped, side="WORKTREE"):
     if skipped:
-        print("skipped, a symlink in WORKTREE: " + ", ".join(skipped), file=sys.stderr)
+        print("skipped, a symlink in %s: %s" % (side, ", ".join(skipped)), file=sys.stderr)
 
 
 def files_under(base, rels):
@@ -870,7 +870,8 @@ def merge3(mine, base, theirs):
 
 def plan(main, wt):
     """What to do with MAIN: (create/write {rel: bytes}, delete [rel], conflicts [rel], skipped symlinks [rel],
-    whether an archived file gone from WORKTREE was kept)."""
+    whether an archived file gone from WORKTREE was kept). A path WORKTREE changed that is or lies under a symlink of
+    MAIN raises: the owner check matched its name, not the place the link leads to."""
     base = wt + ".base"
     rels = roots(main, wt)
     in_base, linked = split_linked(wt, files_under(base, rels) if os.path.isdir(base) else [])
@@ -880,13 +881,17 @@ def plan(main, wt):
     in_wt = set(ignored(wt, sorted(here))) | (in_base & here)
     put, drop, bad, kept = {}, [], [], False
     history = process_root(main) + "/changes/archive/"  # the archive only grows: a file gone from WORKTREE stays
+    beyond, refused = set(split_linked(main, in_base | in_wt)[1]), []
     for f in sorted(in_base | in_wt):
         m, b, w = (os.path.join(x, f) for x in (main, base, wt))
         wd = read(w) if f in in_wt else None
         if wd is None and f.startswith(history):
-            kept = kept or os.path.isfile(m)
+            kept = kept or f in beyond or os.path.isfile(m)
             continue
         bd = read(b) if f in in_base else None
+        if f in beyond:
+            refused += [f] if wd != bd else []
+            continue
         md = read(m) if os.path.isfile(m) else None
         if wd is not None and bd is None:
             if md is None:
@@ -906,6 +911,9 @@ def plan(main, wt):
                 drop.append(f)
             else:
                 bad.append(f)
+    if refused:
+        names = [f if f.splitlines() == [f] else repr(f) for f in refused]  # a line break would forge a report line
+        raise RuntimeError("a symlink in MAIN, nothing transported: " + ", ".join(names))
     return put, drop, bad, linked, kept
 
 
@@ -953,7 +961,9 @@ def refresh(main, wt):
         raise RuntimeError("no snapshot %s: run setup first" % base)
     rels = roots(main, wt)
     in_base = set(files_under(base, rels))
-    names, linked = split_linked(wt, set(ignored(main, files_under(main, rels))) | in_base)
+    here, beyond = split_linked(main, {*files_under(main, rels), *in_base})  # git check-ignore fails beyond a symlink
+    names, linked = split_linked(wt, set(ignored(main, sorted(here))) | here & in_base)
+    name_linked(beyond, "MAIN")
     name_linked(sorted(linked + new_links(wt, rels, linked)))
     copied = merged = deleted = 0
     bad, keep = [], set()  # keep: a conflict without markers, the snapshot stays old so transport does not carry the file silently
@@ -1056,14 +1066,22 @@ def undo(main, wt):
         raise RuntimeError("git ls-files: " + r.stderr.decode("utf-8", "replace").strip())
     # a file git tracks again (a rollback reset to the commit before a merge that removed it from the index) stays
     tracked = set(r.stdout.decode("utf-8", "replace").split("\0"))
-    for f in (read(cr).decode("utf-8").splitlines() if os.path.exists(cr) else []):
+    created = read(cr).decode("utf-8").splitlines() if os.path.exists(cr) else []
+    saved = os.path.join(u, "files")
+    old = files_under(saved, ["."]) if os.path.isdir(saved) else []
+    # the rollback may have put back a link that the merge had replaced with a folder
+    beyond = split_linked(main, {*created, *old})[1]
+    name_linked(beyond, "MAIN")
+    for f in created:
+        if f in beyond:
+            continue
         p = os.path.join(main, f)
         if os.path.isfile(p) and f not in tracked:
             os.unlink(p)
             prune_empty(p, main)
-    saved = os.path.join(u, "files")
-    for f in files_under(saved, ["."]) if os.path.isdir(saved) else []:
-        write(os.path.join(main, f), read(os.path.join(saved, f)))
+    for f in old:
+        if f not in beyond:
+            write(os.path.join(main, f), read(os.path.join(saved, f)))
     shutil.rmtree(u)
     print("undone")
     return 0
