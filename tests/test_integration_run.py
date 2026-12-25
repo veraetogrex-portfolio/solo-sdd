@@ -823,6 +823,44 @@ class ReviewRules(unittest.TestCase):
             git(wt, "add", "-A")
             git(wt, "commit", "-q", "-m", "merge")
 
+        def released(own, committed):
+            """dev was merged into main and main back into dev, each keeping its config; the change is cut from dev and
+            takes main's setting own."""
+            def merge(at, other, config):
+                git(root, "checkout", "-q", at)
+                git(root, "merge", "-q", "--no-ff", "--no-commit", "-s", "ours", other)
+                write(os.path.join(root, cfg), config)
+                self.commit()
+            on_dev()
+            merge("main", "dev", own)
+            git(root, "checkout", "-q", "dev")
+            self.edit("b.py")
+            self.commit()
+            merge("dev", "main", dev)
+            for name in ("main", "dev"):
+                git(root, "update-ref", "refs/remotes/origin/" + name, name)
+            git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+            git(root, "worktree", "add", "-q", "-b", "change", wt, "dev")
+            write(os.path.join(wt, cfg), own)
+            if committed:
+                git(wt, "commit", "-q", "-am", "the change")
+            return wt
+
+        def shallow():
+            for n in range(4):
+                self.edit("f%d.py" % n)
+                self.commit()
+            git(root, "checkout", "-q", "main")
+            write(os.path.join(root, cfg), main)
+            self.commit()
+            git(root, "checkout", "-q", "work")
+            git(root, "merge", "-q", "-m", "sync", "main")
+            edit_rules()
+            self.commit()
+            git(root, "clone", "-q", "--depth", "3", "--no-single-branch", "file://" + root, hub)
+            git(hub, "remote", "set-head", "origin", "main")
+            return hub
+
         def broken_on_the_way():
             for text in (b"nonsense\n", main.encode()):
                 self.edit(cfg, text)
@@ -1006,6 +1044,11 @@ class ReviewRules(unittest.TestCase):
             ("the same in two commits", None, lambda: leaves_dev(lambda: in_two_steps(False)), moved),
             ("the same after the file is deleted", None, lambda: leaves_dev(lambda: in_two_steps(True)), moved),
             ("the same by a merge of main", None, lambda: leaves_dev(merges_main), moved),
+            ("released and merged back, names main", "mode: solo\n", lambda: released(main, True), moved),
+            ("the same, edited only", "mode: solo\n", lambda: released(main, False), moved),
+            ("released and merged back, emptied", "mode: solo\n", lambda: released("mode: team\n", True), moved),
+            ("the same, emptied and edited only", "mode: solo\n", lambda: released("mode: team\n", False), moved),
+            ("a shallow clone", "delivery.base: old\n", shallow, edited),
             ("a broken config fixed on the way", main, broken_on_the_way, edited),
             ("the base branch itself had another base", None, dev_flips, edited),
             ("no commit in common", main, orphan, (1, "review rules: no base branch\n")),

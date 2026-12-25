@@ -154,9 +154,10 @@ def base_value(top, ref):
 
 
 def other_base(top, branch, value, default):
-    """A commit of HEAD, neither of the base branch nor of the default one, gave the config a delivery.base that none of
-    its parents had and that is not value: the change set another base, or was cut from a branch with one and left it,
-    which the diff from the new base hides. A config that cannot be read there gives none."""
+    """The change set another delivery.base than value, or was cut from a branch with one and left it, which the diff
+    from the new base hides: HEAD has another one than the working tree, or a commit of HEAD, neither of the base branch
+    nor of the default one, gave the config another one, or replaced another one by what no parent had. A config that
+    cannot be read there gives none, and a commit at the edge of a shallow clone, whose parents are cut off, neither."""
     def at(commit):
         try:
             return base_value(top, commit) or ""
@@ -165,9 +166,18 @@ def other_base(top, branch, value, default):
                 raise
             return ""
 
+    if at("HEAD") not in ("", value):
+        return True
     commits = git(top, "rev-list", "--full-history", "HEAD", "^" + branch, *(["^" + default] if default else []),
                   "--", settings.SETTINGS_FILE).decode().split()
-    return any(at(c) not in ("", value, *map(at, git(top, "rev-parse", c + "^@").decode().split())) for c in commits)
+    for commit in commits:
+        parents = git(top, "rev-parse", commit + "^@").decode().split()
+        if not parents and b"\nparent " in git(top, "cat-file", "commit", commit).partition(b"\n\n")[0]:
+            continue
+        now, before = at(commit), set(map(at, parents))
+        if now not in before and (now not in ("", value) or before - {"", value}):
+            return True
+    return False
 
 
 def lines(cwd):

@@ -29,7 +29,7 @@ When the repository has a branch of `origin`, `review-rules` SHALL take the base
 - **THEN** the command prints `review rules: no base branch: origin has no dev` and exits 1
 
 ### Requirement: Another base on the way
-When a commit reachable from `HEAD`, but neither from the base branch nor from the default branch, gives `solo-sdd/config` a non-empty `delivery.base` that none of its parents had and that is not the value in effect, `review-rules` SHALL print `review rules: delivery.base changed by this change` and exit 1: the change set another base, or was cut from a branch with one and left it. A config that cannot be read in such a commit gives no value.
+When `HEAD` has another non-empty `delivery.base` than the one in effect, or a commit of `HEAD`, neither of the base branch nor of the default branch, gives the config such a value, or replaces one by a value (an empty one included), in both cases one that none of its parents had, `review-rules` SHALL print `review rules: delivery.base changed by this change` and exit 1. An unreadable config there is an empty value, and a commit whose parents a shallow clone cuts off SHALL not count.
 
 #### Scenario: A worktree empties the base of the integration branch
 - **WHEN** `delivery.base: dev` is set only on `dev`, the main checkout is on `dev`, and a change cut from `dev` in a linked worktree removes `delivery.base` from the config, committed, staged or only in the working tree
@@ -38,6 +38,14 @@ When a commit reachable from `HEAD`, but neither from the base branch nor from t
 #### Scenario: The change names the default branch instead
 - **WHEN** the same change commits `delivery.base: main`, at once or after a commit without the key or the file, or merges `main` and takes its config, and the config at the tip of `origin/HEAD` says `delivery.base: main`
 - **THEN** the command run in the worktree prints `review rules: delivery.base changed by this change` and exits 1
+
+#### Scenario: The integration branch was released and merged back
+- **WHEN** `dev` with `delivery.base: dev` was merged into `main`, which kept its own config, then `main` into `dev`, and a change cut from `dev` names `main` or, when `main` has no key, empties it, committed or not
+- **THEN** the command prints `review rules: delivery.base changed by this change` and exits 1
+
+#### Scenario: A shallow clone
+- **WHEN** `main` moved from `delivery.base: old` to `main` after the change was cut, the change merged `main`, and the clone is so shallow that the commit at its edge still says `old`
+- **THEN** the command prints the rules at the merge base with `main` and exits 0
 
 #### Scenario: Another base set and taken back
 - **WHEN** the base is `main`, and the change commits `delivery.base: old` and then `delivery.base: main` again

@@ -29,4 +29,6 @@ none
 - analyze: `SKILL.md` of `spec-next` does not name the line → it does not name its sibling `skipped:` either and stands 5 bytes below its size limit; the duty is in `acceptance.md`, which step 7a reads each time.
 - review: the first round found 3 Important: a branch name in another case, a base left by an uncommitted edit or in two commits, a false `origin has no` → fixed; the rule of the commits on the way asks now for a foreign value in the change's own history, not for the step that left it.
 - review: a feature cut from a `dev` that was retired by a squash merge is refused until it is rebased → kept: its history holds a base the default branch never had.
+- review: the second round found 2 Important: a base left after a release and a back-merge, a false refusal in a shallow clone → fixed: a commit that replaces a foreign value counts too, a commit at the shallow edge does not.
+- review: a change of `main` that merges a release branch with its own `delivery.base` is refused → kept: its history sets a base that is not in effect; the reviewer gets the root rules, `docs/cli.md` says so.
 - A change that set another base and took it back is refused too: the refusal costs one fallback of step 7a, a pass would need to tell the two apart.
