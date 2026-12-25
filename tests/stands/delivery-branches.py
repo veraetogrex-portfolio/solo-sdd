@@ -76,6 +76,8 @@ elif a[:3] == ["api", "-X", "DELETE"]:
     sys.exit(git("--git-dir", bare, "update-ref", "-d", "refs/heads/" + name(a[3]).split("/heads/")[1]).returncode)
 elif a[:2] == ["api", "--paginate"]:  # PR files: none touch an owner path
     pass
+elif a[:1] == ["api"] and re.fullmatch(r"repos/o/stand/pulls/\\d+", a[1]):  # .changed_files of that empty list
+    print(0)
 elif a[:1] == ["api"] and "/code-scanning/" in a[1]:
     sys.stderr.write("gh: no analysis found (HTTP 404)\\n")
     sys.exit(1)

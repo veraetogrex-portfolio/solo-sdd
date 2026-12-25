@@ -82,6 +82,8 @@ elif a[:2] == ["api", "--paginate"] and a[2].endswith("/files"):
         diff = git("--git-dir", bare, "diff", rng, "--", name).stdout
         patch = "\\n".join(l for l in diff.splitlines() if l[:1] in "+-" and not l.startswith(("+++", "---")))
         print(json.dumps({{"filename": name, "previous_filename": prev, "patch": patch}}))
+elif a[:1] == ["api"] and re.fullmatch(r"repos/o/stand/pulls/\\d+", a[1]):  # .changed_files
+    print(len(git("--git-dir", bare, "diff", "--name-status", "-M", "main...refs/heads/" + find(a[1])["head"]).stdout.splitlines()))
 elif a[:3] == ["api", "-X", "PUT"]:
     p = find(a[3])
     f = dict(x.split("=", 1) for x in a[4:] if "=" in x)
