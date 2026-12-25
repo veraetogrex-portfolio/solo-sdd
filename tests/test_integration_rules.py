@@ -192,6 +192,17 @@ class RulesOfABrokenIntegrationStay(Project):
         self.put(os.path.join(owner, "dup-scan", "rules.md"), "dup rules\n")
         self.assertEqual(self.cli("enable", "dup-scan")[0], 0)
         self.assertIn("## Integration: dup-scan", self.body()[1])
+        above = os.path.dirname(owner)
+        if os.geteuid():  # root reads a closed folder
+            for path, mode in ((owner, 0o000), (owner, 0o444), (above, 0o000)):  # 444: names listed, folders not read
+                os.chmod(path, mode)
+                try:
+                    with self.subTest(path=os.path.basename(path), mode=oct(mode)):
+                        where = "~/.local/share/solo-sdd/integrations: Permission denied"
+                        self.refused(where, init.run, self.root, yes=True, home=self.home)
+                        self.refused(where, I.run, ["enable", "other"], self.root, self.home)
+                finally:
+                    os.chmod(path, 0o755)
         shutil.rmtree(owner)
         self.put(owner, "a file, not a folder\n")
         self.refused("~/.local/share/solo-sdd/integrations: not a folder", init.run, self.root, yes=True, home=self.home)

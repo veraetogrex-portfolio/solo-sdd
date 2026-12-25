@@ -30,3 +30,5 @@ none
 - analyze: an enabled name whose folder is gone → Out of Scope, with the reason.
 - analyze: the `stop` hook counts only files the session edited → its scenario says so; a rename by the shell alone is seen when Claude Code reports the old path in `bashEditDiff`, not checked here.
 - Two stands were red on the base (steps older than the bundled integrations and the step files of `spec-next`): `integration-doctor` now switches the bundled ones off for its rows and `integration-rules` reads step 7a from `acceptance.md`; no check was dropped.
+- review, round 1: a source under a closed folder, or listable but not searchable, read as absent → `find_integrations` takes only a missing path as absent, one fix for every caller.
+- review, pre-existing: a refused value is echoed whole into the error (60,000 characters fill the session context) → not fixed, the length of an error is in Out of Scope.

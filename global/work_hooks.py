@@ -784,12 +784,15 @@ def find_integrations(root, home, sources=INTEGRATION_SOURCES):
     out, seen = [], set()
     for source, rel in sources:
         base = os.path.join(home, rel[2:]) if rel.startswith("~/") else os.path.join(root, rel)
-        if not os.path.lexists(base):
-            continue
         try:
+            try:
+                os.lstat(base)
+            except (FileNotFoundError, NotADirectoryError):
+                continue  # only these say it is absent: a closed folder above it is an error
             if not os.path.isdir(base):
                 raise OSError("not a folder")
             names = sorted(os.listdir(base))
+            os.stat(os.path.join(base, "."))  # listed but not searchable: a folder in it would look like a plain file
         except OSError as e:
             out.append({"name": "", "source": source, "dir": base, "file": rel, "shadowed": False, "fields": None,
                         "error": "%s: %s" % (rel, e.strerror or e)})

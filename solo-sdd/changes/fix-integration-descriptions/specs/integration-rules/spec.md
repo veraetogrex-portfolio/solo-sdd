@@ -18,7 +18,7 @@ When an integration enabled after the call has a description that cannot be read
 - **THEN** exit 1 naming the file of `zz`, nothing changed; once the file of `zz` is repaired the same call exits 0
 
 #### Scenario: The owner folder cannot be listed
-- **WHEN** `dup-scan` of the owner's folder is enabled, its section is in the block, the owner's `integrations` folder cannot be listed, and `init --yes` runs
+- **WHEN** `dup-scan` of the owner's folder is enabled, its section is in the block, the owner's `integrations` folder is a plain file, or it or the folder above it is closed (also listable but not searchable), and `init --yes` runs
 - **THEN** exit 1 naming that folder, and the block keeps its bytes
 
 ## MODIFIED Requirements
