@@ -10,6 +10,7 @@ Reproduced on 2026-12-25 at 430a8ad and again at 6fbc3bd, after fix-writes-throu
 ## What Changes
 
 - `init` and `init --reconfigure` refuse the values `config set` refuses, before any file is written: `config set`, `config unset`, the settings screen and `init` ask one function of `solo_sdd/settings.py`, next to its `link_refusal`; a `solo-sdd/changes` it cannot list is a refusal, not a traceback.
+- `init --reconfigure --set <key>=` writes the empty value, which it dropped without a word: the value judged is the one named.
 - `solo-sdd config` names old keywords of `AGENTS.md` and the migration command on stderr, once per run, whichever of its commands runs.
 - `docs/stop-conditions.md` gets the row of the refusal, `docs/cli.md` and `docs/settings.md` name both.
 

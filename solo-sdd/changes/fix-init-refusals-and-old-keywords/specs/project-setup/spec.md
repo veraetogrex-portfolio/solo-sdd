@@ -25,6 +25,10 @@ On a terminal `init` SHALL ask for mode, agents and delivery with the proposal p
 - **WHEN** `solo-sdd/specs/notes/` exists and `init --yes --set git.ignore=notes/` runs with no `solo-sdd/config`, or `init --yes --reconfigure --set git.ignore=notes/` with one, also one that already holds `git.ignore: notes/`
 - **THEN** exit 1 with the text `config set` prints, naming the folder, and no file is created or changed
 
+#### Scenario: An emptied ignore list
+- **WHEN** the config holds `git.ignore: notes/`, `solo-sdd/specs/notes/` exists and `init --yes --reconfigure --set git.ignore=` runs
+- **THEN** exit 0 and the config holds an empty `git.ignore`, as after `config set git.ignore ""`
+
 #### Scenario: Two equal prefixes
 - **WHEN** `init --yes --set delivery.plan-prefix=change/` runs with no `solo-sdd/config`
 - **THEN** exit 1 naming both prefix keys, no file is created or changed

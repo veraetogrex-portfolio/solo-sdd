@@ -29,4 +29,5 @@ none
 - analyze: one value at a time or the final pair of prefixes → the resulting settings together, with a scenario of the swap — `init` writes all values in one file; the option to refuse a value `config set` alone would refuse was rejected, it would forbid a valid swap.
 - analyze: `solo-sdd/changes` that cannot be listed gave a traceback of `config set` → a refusal with the reason in the shared function, which `init` now asks too.
 - analyze: `--reconfigure --set git.ignore=notes/` over a config that already holds that value → refused like `config set` does, before any file; a `git.ignore` no flag or answer names is not judged here, `ignore --write` still names it at the end.
+- the property test found that `init --reconfigure --set git.ignore=` dropped the empty value and then judged the old one → fixed in this change, with its scenario — without it `init` refuses a value `config set` takes.
 - the migration line is printed by every `solo-sdd config` command, not only `get` and `list` → one place in `run` next to the other notes of `AGENTS.md`.

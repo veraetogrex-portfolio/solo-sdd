@@ -105,7 +105,7 @@ def reconfigured(text, given, interactive, read, agents=None):
     agents: the old sources of settings.agents_delivery (AGENTS.md items, solo-sdd/project.md lines)."""
     current = settings.effective(settings.parse_settings(text), agents=agents)
     for key in list(QUESTIONS) + [k for k in settings.REGISTRY if k not in QUESTIONS]:
-        got = given.get(key) or (ask(key, current[key][0], read=read) if interactive else None)
+        got = given[key] if key in given else ask(key, current[key][0], read=read) if interactive else None
         if got is not None and value(key, got) != value(key, current[key][0]):  # agents: same names, other spelling
             text = settings.set_text(text, key, got)
             current = settings.effective(settings.parse_settings(text), agents=agents)

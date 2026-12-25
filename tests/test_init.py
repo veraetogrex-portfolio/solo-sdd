@@ -571,6 +571,12 @@ class RefusedLikeConfigSet(unittest.TestCase):
             self.assertIn("delivery.branch-prefix: plan/\n", e.config())
             self.assertIn("delivery.plan-prefix: change/\n", e.config())
 
+    def test_an_emptied_ignore_list(self):
+        with Env() as e:
+            self.project(e, config="git.ignore: notes/\n")
+            code, out = e.init("--yes", "--reconfigure", "--set", "git.ignore=")
+            self.assertEqual((code, e.config()), (0, "git.ignore: \n"), out)
+
     def test_an_answer(self):
         with Env() as e:
             self.project(e, config="mode: solo\n")
