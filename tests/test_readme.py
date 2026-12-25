@@ -312,10 +312,12 @@ STOPS = {
     "GitHub lists fewer files of a PR than the PR changed, or their count cannot be read": {"global/sdd_pr.py": (
         "if rows < count: die(", 'die(f"{step}: PR files: count not read: "', "a person merges such a pull request on GitHub")},
     "A symlink in the main folder lies on the path of an artifact the worktree changed": {
-        "global/sdd_worktree.py": 'raise RuntimeError("a symlink in MAIN, nothing transported: "'},
+        "global/sdd_worktree.py": 'raise RuntimeError("a symlink in MAIN, nothing transported: "',
+        "global/sdd_pr.py": 'die(f"PR #{n} merged, not finished: transport: {e}", 7)'},
     "A write of a `solo-sdd` command would go through a link out of the project, into its `.git` or in a loop; "
-    "an archive through any link": {
-        "solo_sdd/settings.py": ("that leads in a loop: not written", '"outside the project" if below is None else "in the git folder"'),
+    "an archive or a write of `solo-sdd/config` through any link": {
+        "solo_sdd/settings.py": ("that leads in a loop: not written", "is a symlink to %s: not written, put the file itself in its place",
+                                  '"outside the project" if below is None else "in the git folder"'),
         "solo_sdd/process_cli.py": "archive writes through no link"},
     "`solo-sdd validate` fails at closing": {
         ALGO: "`solo-sdd validate`, archive | Do not archive |",
