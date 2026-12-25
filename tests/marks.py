@@ -27,3 +27,23 @@ def examples(full, reduced=20, tier=TIER):
     """The full count in the release tier; elsewhere, an unset variable included, the reduced one, at least 20 and at
     most the full count."""
     return full if tier == "release" else min(full, max(reduced, 20))
+
+
+def plant(folder, mark, names):
+    """Modules `names` in `folder`, each appending its name to the file `mark` when it runs."""
+    os.makedirs(folder, exist_ok=True)
+    for name in names:
+        with open(os.path.join(folder, name + ".py"), "w") as f:
+            f.write("import posix\nfd = posix.open(%r, posix.O_WRONLY | posix.O_CREAT | posix.O_APPEND)\n"
+                    "posix.write(fd, %r)\nposix.close(fd)\n" % (mark, name.encode() + b"\n"))
+
+
+def taken(mark):
+    """The names in the file `mark`, which is removed: the planted modules that ran since the last call."""
+    try:
+        with open(mark) as f:
+            names = f.read().split()
+    except FileNotFoundError:
+        return []
+    os.remove(mark)
+    return names

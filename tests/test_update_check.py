@@ -11,6 +11,7 @@ from hypothesis import example, given, settings as hsettings, strategies as st
 
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
+import marks  # noqa: E402
 from solo_sdd import cli, doctor, layout, settings_ui, update_check as uc  # noqa: E402
 
 UV = "/home/you/.local/share/uv/tools/solo-sdd"
@@ -357,6 +358,39 @@ class UpdateFromMenu(Base):
         self.assertFalse(ok)
         self.assertEqual(len(calls), 2, "a failed install stops the steps after it")
         self.assertNotIn("restart", out)
+
+    @marks.slow
+    def test_python_steps_of_the_update_import_no_project_module(self):
+        """Real processes; json.tool stands in for pip: `python -m` of a standard module that imports json."""
+        older = "warn project-rules: the solo-sdd block in AGENTS.md is from an older solo-sdd"
+        mark = os.path.join(self.home, "mark")
+        real = uc.run
+        for case, names in (("few", ("json", "runpy", "linecache")),
+                            ("every", getattr(sys, "stdlib_module_names", ("json", "linecache", "traceback")))):
+            root = os.path.join(self.home, case)
+            marks.plant(root, mark, names)
+            with machine(self.home):
+                self.assertEqual(real(["git", "init", "-q", root], capture=True)[0], 0)
+                code, out = real(uc.program("init", "--yes", root), root, True)
+            self.assertEqual(code, 0, out)
+            for pythonpath in (None, root):
+                seen = []
+
+                def run(argv, cwd=None, capture=False):
+                    code, out = real(argv, cwd or root, True)
+                    seen.append((code, out[-300:]))
+                    return code, older if capture else out
+                env = {"PYTHONPATH": pythonpath} if pythonpath else {}
+                pip = ("pypi", "pip", [sys.executable, "-m", "json.tool", "--help"])
+                with self.subTest(case=case, pythonpath=pythonpath), machine(self.home, env=env), \
+                        mock.patch.object(uc, "method", lambda: pip), mock.patch.object(uc, "run", run), \
+                        mock.patch("builtins.input", lambda q: "y"), contextlib.redirect_stdout(io.StringIO()):
+                    if not pythonpath:
+                        os.environ.pop("PYTHONPATH", None)
+                    done = uc.update("0.3.0", root)
+                    self.assertEqual(marks.taken(mark), [], "a file of the project ran")
+                    self.assertTrue(done, seen)
+                    self.assertEqual([c for c, _ in seen], [0, 0, 0, 0], seen)
 
     def test_skip_in_the_menu(self):
         with machine(self.home):
