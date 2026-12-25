@@ -2175,36 +2175,50 @@ def shell_text(parts, k, words):
     return piped_text(parts, k - 2) if k >= 2 and parts[k - 1] == "|" else None
 
 
-def names_only(prog, rest):
-    """grep or rg with a flag that prints only counts, file names or nothing, every option read by that program's grammar;
-    an option it does not know means no exemption."""
+def grep_words(prog, rest):
+    """(whether a flag prints only counts, file names or nothing, the indices of the words of rest that are search patterns)
+    of a grep or rg, every option read by that program's grammar; (False, []) for another program or an unknown option."""
     if prog not in NAMES_ONLY:
-        return False
+        return False, []
     names, bools, valued, long_names, long_bools, long_valued = NAMES_ONLY[prog]
-    hit, j = False, 0
+    hit, given, patterns, words, j = False, False, [], [], 0
     while j < len(rest):
         a = rest[j]
         j += 1
+        value = None  # the option whose value is the next word
         if a == "--":
+            words += range(j, len(rest))
             break
         if a.startswith("--"):
             name = a.split("=", 1)[0]
             if name in long_names:
                 hit = True
             elif name in long_valued:
-                j += 0 if "=" in a else 1
+                given |= name in ("--regexp", "--file")
+                value = None if "=" in a else name
             elif name not in long_bools:
-                return False
+                return False, []
         elif a.startswith("-") and len(a) > 1:
             for n, ch in enumerate(a[1:]):
                 if ch in valued:
-                    j += 0 if a[n + 2:] else 1  # the value is the rest of the word or the next word
+                    given |= ch in "ef"
+                    value = None if a[n + 2:] else "-" + ch  # the value is the rest of the word or the next word
                     break
                 if ch in names:
                     hit = True
                 elif ch not in bools:
-                    return False
-    return hit
+                    return False, []
+        else:
+            words.append(j - 1)
+        if value:
+            patterns += [j] if value in ("-e", "--regexp") and j < len(rest) else []
+            j += 1
+    return hit, patterns if given else words[:1]
+
+
+def names_only(prog, rest):
+    """grep or rg with a flag that prints only counts, file names or nothing."""
+    return grep_words(prog, rest)[0]
 
 
 def copy_sources(prog, rest):
@@ -2421,17 +2435,106 @@ def one_quote(x):
     return end == len(x)
 
 
-def dump_text(raw):
+RUN_LATER = set(SHELLS) | {"source", ".", "eval", "alias", "function"}
+
+
+def runs_later(text, segs):
+    """A command of text may run what an earlier one wrote as text, or shadow a text reader: a shell, source, eval, a program
+    given by a path outside the system folders or by a word that is not literal, alias, a function definition."""
+    for k, (spans, sep, _) in enumerate(segs):
+        w = [text[s:e] for s, e in spans]
+        f = [flat(x) for x in w]
+        p = cmd_start(list(f))
+        if any(os.path.basename(x) in RUN_LATER for x in f[:p + 1]) or p and any(os.path.basename(x) in SHELLS for x in f):
+            return True  # `sudo -u x bash f`: behind a wrapper any shell word counts
+        if p < len(f) and (f[p] not in ("[", "[[") and re.search(r"[$`*?\[]", w[p]) or "/" in f[p] and not re.match(r"/(?:usr/|opt/homebrew/)?s?bin/", f[p])):
+            return True
+        if len(w) == 1 and sep == "(" and segs[k + 1:k + 2] and segs[k + 1][:2] == ([], ")"):  # `cat() { …`
+            return True
+    return False
+
+
+def heredoc_text(raw):
+    """raw without the bodies of its heredocs (their markers a space) when every one has a quoted marker and goes only to
+    text readers; raw itself where a marker may not start a heredoc for the shell, or its body may reach a program running
+    it: any other `<<`, an UNCUT form, `((`, case, an open quote or a trailing backslash on the marker's line, a missing
+    closing marker, `<(` or `>(`, a compound command around it with a pipe into another program, or runs_later
+    (requirement Text in a command that is not plain)."""
+    lines, out, marks, i, at = raw.split("\n"), [], [], 0, 0
+    while i < len(lines):
+        line, last, bare = lines[i], 0, ""
+        i += 1
+        found = list(HEREDOC.finditer(line))
+        for m in found:
+            if not m.group(2) or line[m.end():m.end() + 1] not in ("", " ", "\t", ";", "|", "&", ")", "<", ">"):
+                return raw
+            while i < len(lines) and (lines[i].lstrip("\t") if m.group(1) else lines[i]) != m.group(3):
+                i += 1
+            if i == len(lines):
+                return raw
+            i += 1
+            bare += line[last:m.start()] + " "
+            marks.append([at + len(bare), 0])
+            bare, last = bare + "HEREDOC ", m.end()
+        bare += line[last:]
+        at += len(bare) + 1
+        for x in marks[len(marks) - len(found):]:
+            x[1] = at  # where the line after the marker's line starts
+        out.append(bare)
+    text = "\n".join(out)
+    if not marks or "<<" in text or "((" in text or "<(" in text or ">(" in text or UNCUT.search(text) or re.search(r"\bcase\b", text):
+        return raw
+    text += "\n:"  # a last command, so the end of the last line is seen as every other
+    try:
+        segs = shell_segments(text)
+    except RecursionError:
+        return raw
+    if segs is None or runs_later(text, segs):
+        return raw
+    # each marker, put back as a word, is a word of its own for the shell, and its line ends outside quotes: the scanner
+    # reads left to right, so the first one is right by the text before it and each next one by the ones before
+    owner = {s: k for k, (spans, _, _) in enumerate(segs) for s, _ in spans}
+    begins = {begin for _, _, begin in segs}
+
+    def reader(k):
+        spans, _, begin = segs[k]
+        w = [flat(text[s:e]) for s, e in spans]
+        p = cmd_start(list(w))
+        return p < len(w) and os.path.basename(w[p]) in TEXT_SINKS and not any(x.startswith("-") for x in w[:p]) \
+            and not re.search(r"[<>]", text[begin:spans[p][1]])
+
+    readers = [reader(k) for k in range(len(segs))]
+    text_only = readers + [False]  # the segment and every one after it in its pipeline
+    for k in reversed(range(len(segs))):
+        text_only[k] = readers[k] and (segs[k][1] not in ("|", "|&") or text_only[k + 1])
+    into_other = any(segs[k - 1][1] in ("|", "|&") and not readers[k] for k in range(1, len(segs)))
+    opens, depth = [], 0
+    for spans, sep, _ in segs:
+        w = [text[s:e] for s, e in spans]
+        depth += sum(x in ("{", "do", "then") for x in w)
+        opens.append(depth)
+        depth += (sep == "(") - (sep == ")") - sum(x in ("}", "done", "fi") for x in w)
+    for s, eol in marks:
+        k = owner.get(s)
+        if k is None or eol not in begins or not text_only[k] or opens[k] and into_other:
+            return raw
+    for s, _ in reversed(marks):
+        text = text[:s] + text[s + len("HEREDOC"):]
+    return text[:-2]
+
+
+def dump_text(raw, files=False):
     """raw with the spans the shell reads as text replaced by a space: a whole quoted argument of grep or rg and an env
-    that runs a program that is no dump word (requirement Environment dumps refused); raw itself where this reading may
-    differ from the shell's: a #, an UNCUT form, a heredoc, case, an open quote, a trailing backslash."""
+    that runs a program that is no dump word (requirement Environment dumps refused), with `files` only a whole quoted
+    search pattern of grep or rg when nothing runs_later; raw itself where this reading may differ from the shell's: a #, an
+    UNCUT form, a heredoc, case, an open quote, a trailing backslash."""
     if "#" in raw or UNCUT.search(raw) or HEREDOC.search(raw) or re.search(r"\bcase\b", raw):
         return raw
     try:
         segs = shell_segments(raw)
     except RecursionError:
         return raw
-    if segs is None:
+    if segs is None or files and runs_later(raw, segs):
         return raw
     subst = lambda x: substitution(x) or "${" in x
     dump = lambda x: subst(x) or DUMP_WORDS.search(flat(x)) or re.search(r"[*?\[]", x)  # a glob may expand to a dump word
@@ -2450,7 +2553,7 @@ def dump_text(raw):
         f = [flat(x) for x in w]
         e = next((i for i, x in enumerate(f) if os.path.basename(x) == "env"), None)
         # an option before the program (`sudo -u grep`, `exec -a grep`) may take the next word as its value: no cut
-        if e is not None and cmd_start(f[:e]) == e and not any(x.startswith("-") for x in f[:e]):
+        if not files and e is not None and cmd_start(f[:e]) == e and not any(x.startswith("-") for x in f[:e]):
             j, p = e + 1, len(w)  # an env that cannot be read leaves the whole segment counted
             while j < len(w) and (nested(w[j]) or not dump(w[j])):
                 if nested(w[j]):
@@ -2472,7 +2575,8 @@ def dump_text(raw):
         prog = os.path.basename(f[p]) if p < len(f) else ""
         if piped or prog not in ("grep", "rg") or prog == "rg" and any(x.startswith(("--pre", "--hostname-bin")) for x in f[p + 1:]):
             continue
-        cuts += [spans[i] for i in range(p + 1, len(w)) if one_quote(w[i]) and not subst(w[i])]
+        args = [p + 1 + i for i in grep_words(prog, f[p + 1:])[1]] if files else range(p + 1, len(w))
+        cuts += [spans[i] for i in args if one_quote(w[i]) and not subst(w[i])]
     out, last = [], 0
     for s, e in sorted(cuts):
         out += [raw[last:s], " "]
@@ -2483,14 +2587,15 @@ def dump_text(raw):
 def guard_secrets_bash(cmd, cwd, raw=None):
     """cmd is the command without text (command_text), raw the whole. A guard against the agent's accidental reads, not a
     boundary (docs/hooks.md lists known bypasses): the parser and its exemptions apply only when the command outside its
-    text-reader heredoc bodies is plain; otherwise any .env name in the whole raw command counts, and any dump word outside
-    the text spans of dump_text."""
+    text-reader heredoc bodies is plain; otherwise any .env name and any dump word counts outside the heredoc bodies of
+    heredoc_text and the text spans of dump_text."""
     raw = cmd if raw is None else raw
     readable = plain(strip_heredocs(raw))
     for m in re.finditer(r"(?i)\b(?:echo|printf)\b([^;&|\n]*)", cmd):
         if any(map(secret_var, re.findall(r"\$\{?(?!#)([A-Za-z_]\w*)", m.group(1)))):
             deny("The command prints a secret variable. Check that it exists without printing it: test -n \"$NAME\" && echo set.")
-    text = raw if readable else dump_text(raw)
+    bare = raw if readable else heredoc_text(raw)
+    text = raw if readable else dump_text(bare)
     if env_dump(cmd) or not readable and (DUMP_WORDS.search(text) or DUMP_WORDS.search(flat(text))):
         deny("The command prints the whole environment or a secret. Ask for a specific non-secret variable.")
     for m in re.finditer(r"(?<![>\d])>\s*(" + ENV_FILE + ")", cmd):
@@ -2507,7 +2612,8 @@ def guard_secrets_bash(cmd, cwd, raw=None):
             bad = [l[3:] for l in out.splitlines() if re.fullmatch(ENV_FILE, os.path.basename(l[3:].strip('"')))]
             if bad:
                 deny("git add would take files with secrets: %s. Add them to .gitignore or add files by name." % ", ".join(bad))
-    if env_read(cmd) if readable else ENV_WORD.search(raw) or ENV_WORD.search(flat(raw)):
+    text = raw if readable else dump_text(bare, files=True)
+    if env_read(cmd) if readable else ENV_WORD.search(text) or ENV_WORD.search(flat(text)):
         deny("The command reads .env (a path given to a program, an input redirect, source, a copy or a move): it holds the user's "
              "keys. Do not print secrets. Check that a key exists like this: grep -c '^NAME=.' .env or test -n \"$NAME\".")
 
