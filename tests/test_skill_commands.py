@@ -552,7 +552,7 @@ class SkillCommandsTest(unittest.TestCase):
                       "A folder's rules apply only to the diff files under that folder",
                       "those under `applies to: <folder>/` to the files under `<folder>/`",
                       "those under `applies to: all` to every diff file",
-                      "The report names every `skipped:` line of the output",
+                      "The report (under the dispatcher the `REVIEW` field) names every `skipped:` and `base not confirmed:` line of the output",
                       "2 with the usage text of an older `solo-sdd`",
                       "the reviewer's task holds the text of `REVIEW.md` from the project root, if there is one",
                       "without its `## Unconfirmed` section, which ends at the next heading of level one or two",

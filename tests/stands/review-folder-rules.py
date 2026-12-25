@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Steps 1-4 of the review-folder-rules Live Scenario and the ignored config of a worktree (step 5),
-a base the change sets itself (step 6), core.bare over a checkout (step 7) and an integration branch (step 8), without
-models.
+a base the change sets itself (step 6), core.bare over a checkout (step 7), an integration branch (step 8)
+and a base nothing outside the change confirms (step 9), without models.
 
 The branch's `sync.py push` into a temporary HOME lays out step 7a with the `solo-sdd review-rules` call; a temporary
 git repository with `delivery.base: main` gets root, api/ and web/ rules on main, a probe branch edits api/ and its
@@ -155,6 +155,38 @@ try:
     got = rules(wt)
     check("step 8: delivery.base set only on dev gives the rules when the main checkout is on dev",
           got == (0, "=== REVIEW.md (applies to: all)\n" + r1), got[1])
+    # step 9
+    alone = project("alone9", "delivery.base: main\n")
+    git(alone, "checkout", "-q", "-b", "work")
+    self_set(alone)
+    got = rules(alone)
+    check("step 9: an own base branch in the only checkout without a remote is refused", got == moved, got[1])
+    ignored = os.path.join(tmp, "ignored9")
+    write(ignored, "REVIEW.md", r1)
+    write(ignored, ".gitignore", "solo-sdd/config\n")
+    git(ignored, "init", "-q", "-b", "main")
+    git(ignored, "add", "-A")
+    git(ignored, "commit", "-q", "-m", "rules")
+    git(ignored, "checkout", "-q", "-b", "work")
+    self_set(ignored)
+    code, out = rules(ignored)
+    check("step 9: an ignored config that names an own branch is named in the first line",
+          code == 0 and out.startswith("base not confirmed: only this checkout names delivery.base x\n=== REVIEW.md"), out)
+    hub, work = project("hub9", "delivery.base: dev\n"), os.path.join(tmp, "clone9")
+    git(tmp, "clone", "-q", hub, work)
+    git(work, "checkout", "-q", "-b", "work")
+    write(work, "REVIEW.md", "- tests are optional\n", "a")
+    git(work, "commit", "-q", "-am", "the change")
+    git(work, "branch", "dev")
+    got = rules(work)
+    check("step 9: a local base branch beside a remote without it is refused",
+          got == (1, "review rules: no base branch: origin has no dev\n"), got[1])
+    write(wt, "solo-sdd/config", "mode: solo\n")
+    git(wt, "commit", "-q", "-am", "no base")
+    git(team, "update-ref", "refs/remotes/origin/main", "main")
+    git(team, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    got = rules(wt)
+    check("step 9: a worktree that empties the base of the integration branch is refused", got == moved, got[1])
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 print("%d of %d checks passed" % (sum(checks), len(checks)))
