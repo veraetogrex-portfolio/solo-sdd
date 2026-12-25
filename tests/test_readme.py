@@ -319,6 +319,11 @@ STOPS = {
         "solo_sdd/settings.py": ("that leads in a loop: not written", "is a symlink to %s: not written, put the file itself in its place",
                                   '"outside the project" if below is None else "in the git folder"'),
         "solo_sdd/process_cli.py": "archive writes through no link"},
+    "A new branch prefix would hide an open change's branch from the dispatcher, equal the plan prefix or start no valid "
+    "branch name; a `git.ignore` value would hide a file of the process; `solo-sdd/changes` cannot be listed to check it": {
+        "solo_sdd/settings.py": ("open changes still have branches under it", "a plan branch would read as a change branch",
+                                 "is no valid branch name", "AGENTS.md and CLAUDE.md stay in git",
+                                 "cannot list %s to check the settings")},
     "`solo-sdd validate` fails at closing": {
         ALGO: "`solo-sdd validate`, archive | Do not archive |",
         CLOSE: 'its delta error in `validate --all`, like other errors of other changes, means the status "not done"'},

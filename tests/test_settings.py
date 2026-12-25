@@ -15,7 +15,7 @@ from hypothesis import given, settings as hsettings, strategies as st
 
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
-from solo_sdd import cli, integrations, settings  # noqa: E402
+from solo_sdd import cli, integrations, keywords, settings  # noqa: E402
 import marks
 
 # a test registry entry: no registered key takes a list yet
@@ -714,6 +714,34 @@ class ProjectRulesInConfig(ConfigDir):
             code, err = self.run_err(*args)
             self.assertEqual(code, 0, args)
             self.assertIn("Mode: staging", err, args)
+
+
+class OldKeywordsInConfig(ConfigDir):
+    """Requirement: Old keywords are named, not ignored silently (the config command)."""
+
+    def test_the_config_command(self):
+        section, item = [next(o for o, n in pairs if n == name) for pairs, name in (
+            (keywords.OLD_SECTIONS.items(), "Delivery"), (keywords.OLD_ITEMS["Delivery"], "Mode:"))]
+        path = os.path.join(self.dir, "AGENTS.md")
+        commands = (["get", "delivery.mode"], ["list"], ["list", "--json"], ["describe", "delivery.mode"],
+                    ["set", "dispatch.limit", "3"], ["unset", "dispatch.limit"])
+
+        def runs():
+            out = []
+            for args in commands:
+                r = subprocess.run([sys.executable, "-m", "solo_sdd", "config", *args], cwd=self.dir, capture_output=True,
+                                   text=True, env=dict(os.environ, PYTHONPATH=REPO), stdin=subprocess.DEVNULL, timeout=60)
+                out.append((r.returncode, r.stdout, r.stderr))
+            return out
+        plain = runs()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("## %s\n\n- %s pr\n" % (section, item))
+        for args, (_, was, err), (code, out, old_err) in zip(commands, plain, runs()):
+            self.assertEqual((code, out), (0, was), args)
+            self.assertNotIn("migrate-agents", err)
+            lines = [ln for ln in old_err.splitlines() if ln not in err.splitlines()]
+            self.assertEqual(len(lines), 1, old_err)
+            self.assertIn("AGENTS.md: pre-English keywords (Delivery, Mode:) are ignored; run: solo-sdd migrate-agents ", lines[0])
 
 
 class IgnoreListSetting(ConfigDir):

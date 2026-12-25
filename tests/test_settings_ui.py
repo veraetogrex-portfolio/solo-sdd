@@ -288,6 +288,18 @@ class PrefixGuardOnTheScreen(Base):
         self.assertEqual(s.values()["delivery.branch-prefix"], ("feat/", "file"))
 
 
+class IgnoreGuardOnTheScreen(Base):
+    """Requirement: Questions and flags: the screen passes the one check `config set` and `init` pass."""
+
+    def test_an_item_that_hides_the_tree(self):
+        s = self.open("git.ignore: dist/\n")
+        os.makedirs(os.path.join(s.root, "solo-sdd", "specs", "notes"))
+        select(s, "git.ignore")
+        press(s, "enter", *["backspace"] * 5, *"notes/", "enter")
+        self.assertEqual((s.values()["git.ignore"], s.unsaved), (("dist/", "file"), False))
+        self.assertIn("solo-sdd/specs/notes/", s.message)
+
+
 class BrokenAndSafeDisplay(Base):
     """Requirements: Broken config read-only; Safe display: the cases the stand does not walk."""
 

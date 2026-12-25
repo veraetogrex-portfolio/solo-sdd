@@ -272,14 +272,21 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
         interactive = not yes and sys.stdin is not None and sys.stdin.isatty()  # stdin closed: sys.stdin is None
         try:
             old = settings.read_settings_text(folder) if os.path.lexists(config) else None
+            agents = settings.agents_delivery(folder)
             new = first_config(folder, given, interactive, read) if old is None else reconfigured(
-                old, given, interactive, read, settings.agents_delivery(folder))
+                old, given, interactive, read, agents)
+            was, now = (settings.effective(settings.parse_settings(t or ""), agents=agents) for t in (old, new))
         except (OSError, ValueError) as e:
             print(settings.read_error(folder, e))
             return 1
         why = settings.link_refusal(folder) if new != old else None
         if why:
             print("%s; nothing written" % why)
+            return 1
+        key, ignore = settings.IGNORE_KEY, now[settings.IGNORE_KEY][0]
+        why = settings.project_refusal(folder, was, now, ignore if key in given or ignore != was[key][0] else None)
+        if why:
+            print(settings.shown(why))  # as `config set` prints it
             return 1
     try:  # the rules are refused before the first write; a broken config is named where the scope is read below
         text = new if new is not None else settings.read_settings_text(folder)

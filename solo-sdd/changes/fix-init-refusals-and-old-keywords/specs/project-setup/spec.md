@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Questions and flags
-On a terminal `init` SHALL ask for mode, agents and delivery with the proposal preselected, Enter accepting it. Without a terminal or with `--yes` it SHALL take the proposals without questions. `--solo`, `--team`, `--agents`, `--delivery` and repeatable `--set key=value` SHALL override proposals; a value that is wrong, or that `config set` would refuse in this project, SHALL be refused before any file is written.
+On a terminal `init` SHALL ask for mode, agents and delivery with the proposal preselected, Enter accepting it. Without a terminal or with `--yes` it SHALL take the proposals without questions. `--solo`, `--team`, `--agents`, `--delivery` and repeatable `--set key=value` SHALL override proposals; a wrong value, and a flag or answer `config set` would refuse in this project, judged on the resulting settings together, SHALL be refused before any file is written.
 
 #### Scenario: Non-interactive
 - **WHEN** `solo-sdd init --team --agents claude --set dispatch.limit=3` runs with stdin closed
@@ -22,9 +22,21 @@ On a terminal `init` SHALL ask for mode, agents and delivery with the proposal p
 - **THEN** exit 1 with the text `config set` prints, and no file is created or changed
 
 #### Scenario: An ignore item that hides the tree
-- **WHEN** `solo-sdd/specs/notes/` exists and `init --yes --set git.ignore=notes/` runs
-- **THEN** exit 1 naming the folder, `solo-sdd/config` is not created, or keeps its bytes when it exists
+- **WHEN** `solo-sdd/specs/notes/` exists and `init --yes --set git.ignore=notes/` runs with no `solo-sdd/config`, or `init --yes --reconfigure --set git.ignore=notes/` with one, also one that already holds `git.ignore: notes/`
+- **THEN** exit 1 with the text `config set` prints, naming the folder, and no file is created or changed
 
 #### Scenario: Two equal prefixes
-- **WHEN** `init --yes --set delivery.plan-prefix=change/` runs
-- **THEN** exit 1, no file is created or changed
+- **WHEN** `init --yes --set delivery.plan-prefix=change/` runs with no `solo-sdd/config`
+- **THEN** exit 1 naming both prefix keys, no file is created or changed
+
+#### Scenario: Two prefixes swapped at once
+- **WHEN** `init --yes --set delivery.branch-prefix=plan/ --set delivery.plan-prefix=change/` runs with no `solo-sdd/config` and no change branch
+- **THEN** exit 0 and the config has both values: the pair is judged as the resulting settings, not one value at a time
+
+#### Scenario: Changes that cannot be listed
+- **WHEN** the folder `solo-sdd/changes` cannot be read and `init --yes --set delivery.branch-prefix=feat/` or `config set delivery.branch-prefix feat/` runs
+- **THEN** exit 1 with one line naming the folder and the reason, and no file is created or changed
+
+#### Scenario: An answer config set would refuse
+- **WHEN** `init --reconfigure` runs on a terminal in a project with the branch `change/a` of the open change `a`, and the answer for `delivery.branch-prefix` is `feat/`
+- **THEN** exit 1 with the text `config set` prints after the questions, and no file is created or changed

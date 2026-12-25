@@ -63,3 +63,13 @@ def migrate_hint(path, found):
     return "%s: pre-English keywords (%s) are ignored; run: solo-sdd migrate-agents %s" % (
         path, ", ".join(found), os.path.dirname(os.path.abspath(path)))
 # keywords:end
+
+
+def old_line(path):
+    """migrate_hint of the AGENTS.md at path, or None: no old keyword in it, or a file that cannot be opened."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            found = migrate_agents(f.read())[1]
+    except OSError:
+        return None
+    return migrate_hint(path, found) if found else None

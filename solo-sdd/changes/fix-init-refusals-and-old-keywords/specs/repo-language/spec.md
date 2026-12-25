@@ -19,4 +19,4 @@ When a script, `solo-sdd config` or `solo-sdd doctor` finds a pre-English headin
 
 #### Scenario: The config command
 - **WHEN** `solo-sdd config get delivery.mode` or `config list` runs in a project whose `AGENTS.md` has the pre-English mode item and whose `solo-sdd/config` does not set the key
-- **THEN** stdout is as without the item (the default and its source), stderr has the line with `AGENTS.md` and `solo-sdd migrate-agents`, and the exit code is 0
+- **THEN** stdout is as without the item (the default value; for `list` with its source), stderr has once the line with `AGENTS.md` and `solo-sdd migrate-agents`, and the exit code is 0

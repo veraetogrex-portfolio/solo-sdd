@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 
-from solo_sdd import process_format as pf, providers
+from solo_sdd import keywords, process_format as pf, providers
 
 # settings:begin
 # solo-sdd/config: one `key: value` per line, lines starting with # are comments, list values are separated by commas.
@@ -709,6 +709,16 @@ def prefix_refusal(root, old, new):
     return None
 
 
+def project_refusal(root, old, new, ignore=None):
+    """Why the project at root cannot take the settings new in place of old (`effective` answers), or None; ignore: the
+    git.ignore value a person names, if any. The one check `config set` and `unset`, the settings screen and `init`
+    pass before a write."""
+    try:
+        return prefix_refusal(root, old, new) or (tree_refusal(root, ignore) if ignore else None)
+    except OSError as e:
+        return "cannot list %s to check the settings: %s" % (e.filename, e.strerror)
+
+
 def unknown_key(key, registry=REGISTRY):
     return None if entry(key, registry) else "unknown key %s; known: %s" % (key, ", ".join(list(registry) + list(PATTERNS)))
 
@@ -735,6 +745,9 @@ def run(args, cwd=".", registry=REGISTRY):
         say("%s: %s" % (PROJECT_FILE, line), file=sys.stderr)
     for line in working_items(root, registry)[1]:
         say(line, file=sys.stderr)
+    hint = keywords.old_line(os.path.join(root, "AGENTS.md"))
+    if hint:
+        say(hint, file=sys.stderr)
     if args == ["list"]:
         for key, (value, source) in values.items():
             say("%s %s %s" % (key, value, source))
@@ -767,8 +780,8 @@ def run(args, cwd=".", registry=REGISTRY):
     except SettingsError as e:
         say(e)
         return 1
-    why = prefix_refusal(root, values, effective(parse_settings(new, registry), registry, agents)) or (
-        tree_refusal(root, value) if args[1] == IGNORE_KEY and value else None)
+    why = project_refusal(root, values, effective(parse_settings(new, registry), registry, agents),
+                          value if args[1] == IGNORE_KEY else None)
     if why:
         say(why)
         return 1
