@@ -318,7 +318,7 @@ def toggle(root, action, name, home=None):
         text = settings.read_settings_text(root)
         found = settings.parse_settings(text)
     except (OSError, ValueError) as e:
-        print(e)
+        print(settings.read_error(root, e))
         return 1
     listed, off = listed_names(found.get(LISTED, "")), listed_names(found.get(OFF, ""))
     entries = find_integrations(root, home if home is not None else os.path.expanduser("~"), all_sources())

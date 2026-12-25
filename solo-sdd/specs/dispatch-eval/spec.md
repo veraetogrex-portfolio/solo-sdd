@@ -51,6 +51,14 @@ A replay set SHALL be described by a JSON file with the fields from the scenario
 - **WHEN** `prepare` in a copy ended with non-zero
 - **THEN** `setup` names the change and the last output lines and ends with code 3, the other copies stay
 
+#### Scenario: The archive is in git
+- **WHEN** the project tracks `solo-sdd/changes/`, archive included, and `setup` copies a change without dependencies
+- **THEN** the working tree of the copy, and of a worktree made from it, has no archived change and no open change but its own, also under the `openspec/` a base from before the import tracks; `git log --all` of the copy names no commit after the base; `git status --short` lists no deletion of another change's folder; `git add -A` in the copy takes a new archive folder
+
+#### Scenario: A tracked dependency
+- **WHEN** the project tracks `solo-sdd/changes/` with several archived changes, and the change names one of them in `Depends On`
+- **THEN** the copy's archive holds that one folder only
+
 ### Requirement: Replay run
 `sdd-eval.py run <folder> --label <label>` SHALL run `claude -p "/spec-dispatch"` in every copy of `<folder>` with the dispatcher model from `--dispatcher-model` (default `sonnet`), at most `--parallel` copies at once (default 1), and append the copy's entry to `<folder>/runs/<label>.json`. A copy whose run ended with non-zero or without a merged change `run` SHALL mark `not finished` and not repeat. An existing log with this label gives code 2, no runs.
 

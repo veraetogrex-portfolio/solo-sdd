@@ -100,6 +100,12 @@ elif a[:1] == ["api"]:
             for row in sc("files.json", []):
                 print(json.dumps(row))
         sys.exit(0)
+    if a[1] == "repos/o/r/pulls/7":  # .changed_files; count.txt is the raw output, else the rows of the list
+        if os.path.exists(d + "/countfail.txt"):
+            sys.stderr.write("gh: Bad Gateway (HTTP 502)\\n")
+            sys.exit(1)
+        print(open(d + "/count.txt").read() if os.path.exists(d + "/count.txt") else len(sc("files.json", [])))
+        sys.exit(0)
     if "/contents/AGENTS.md?ref=" in a[1]:  # the head copy: head.txt (raw bytes), absent with nohead.txt, else as in main
         if os.path.exists(d + "/nohead.txt"):
             sys.stderr.write("gh: Not Found (HTTP 404)\\n")
@@ -771,7 +777,7 @@ class OwnerOnlyPaths(Base):
                 (e.d / "main").mkdir()
                 (e.d / "main/AGENTS.md").write_text(whole)
                 self.waits(e, e.run("merge", URL, "squash", "abc123"), "AGENTS.md («Owner only:»)")
-                self.assertEqual(e.calls("gh", "api")[1][2], "repos/o/r/contents/AGENTS.md?ref=abc123")
+                self.assertEqual(e.calls("gh", "api")[2][2], "repos/o/r/contents/AGENTS.md?ref=abc123")
 
     def test_head_copy_failed(self):
         """Requirement: Owner check of the head item and carried files, scenario The head AGENTS.md cannot be fetched."""
@@ -816,6 +822,31 @@ class OwnerOnlyPaths(Base):
             self.assertEqual(r.returncode, 1, (name, r.stderr))
             self.assertIn("not merged: PR files", r.stderr, name)
             self.no_merge(e)
+
+    def test_whole_list_of_changed_files(self):
+        """Requirement: Whole list of changed files: rows are counted, not names; a shorter list decides nothing, also
+        with an owner-only path in it; a longer one (a push between the two answers) does not refuse."""
+        renamed = [frow("new.py", prev="old.py"), frow("README.md")]
+        many = [frow("a%d.py" % i, prev="b%d.py" % i if i < 1000 else None) for i in range(2999)] + [frow("docs/x.md")]
+        for name, files, count, code in (("the cap", many, 3001, 1), ("a rename", renamed, 2, 0),
+                                         ("a push in between", renamed, 1, 0)):
+            with self.subTest(name):
+                e, r = self.gate(files, count_txt=str(count))
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                if code:
+                    self.assertIn("not merged: PR files: 3000 of 3001: the list is not whole, GitHub lists at most 3,000 "
+                                  "files; a person merges such a pull request on GitHub", r.stderr)
+                    self.no_merge(e)
+
+    def test_count_not_read(self):
+        """Requirement: Whole list of changed files, scenario A count that cannot be read."""
+        for text in (None, "", "null", "true", "-1", "1.0", "1e3", "many", "1\n1", "9" * 5000):
+            with self.subTest(text and text[:10]):
+                kw = dict(countfail_txt="x") if text is None else dict(count_txt=text)
+                e, r = self.gate([frow("README.md")], **kw)
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertIn("not merged: PR files: count not read: ", r.stderr)
+                self.no_merge(e)
 
     def test_odd_names_do_not_match(self):
         e, r = self.gate([frow("docs ../x"), frow("a..b/x"), frow(".github/workflowsX/a")])
@@ -1222,6 +1253,52 @@ class ShipLand(ShipLandRepo):
         self.assertIn(line, r.stderr.splitlines())
         self.assertIn("not transported: openspec/a.md (symlink)", r.stdout.splitlines())
         self.assertEqual((self.main / "openspec/a.md").read_text(), "a\nb\nc\n")
+
+    def link_to_secret(self):
+        """MAIN without a remote: secret/** is owner-only, notes are carried; the change commits the link notes/s to
+        ../secret and WORKTREE holds a real folder with new.md in its place, hidden by skip-worktree."""
+        self.put(self.main, ".git/info/exclude", "solo-sdd/\nnotes/\n")
+        self.put(self.main, "solo-sdd/config", "delivery.owner-only: secret/**\nworktree.paths: notes\n")
+        self.put(self.main, "secret/a.md", "a\n")
+        g(self.main, "add", "-A")
+        g(self.main, "commit", "-qm", "secret")
+        g(self.main, "remote", "remove", "origin")
+        g(self.wt, "merge", "-q", "--no-edit", "main")
+        (self.wt / "notes").mkdir()
+        (self.wt / "notes/s").symlink_to("../secret")
+        g(self.wt, "add", "-f", "notes/s")
+        g(self.wt, "commit", "-qm", "link")
+        g(self.wt, "update-index", "--skip-worktree", "notes/s")
+        (self.wt / "notes/s").unlink()
+        self.put(self.wt, "notes/s/new.md", "past the owner\n")
+
+    def test_land_link_of_the_change(self):
+        """Requirement: Links in the main folder, scenario A link of the change leads to an owner-only folder. GitHub's
+        merge is a local commit, `git fetch` alone is faked: MAIN has no remote."""
+        self.link_to_secret()
+        g(self.main, "update-ref", "refs/remotes/origin/main", self.head())
+        e = self.mk(files_json=[frow("feature.txt"), frow("notes/s")])
+        (e.d / "bin/git").write_text(
+            f'#!/bin/sh\ncase " $* " in *" fetch "*) exit 0;; esac\nexec {shutil.which("git")} "$@"\n')
+        (e.d / "bin/git").chmod(0o755)
+        r = self.land(e)
+        self.assertEqual(r.returncode, 7, r.stdout + r.stderr)
+        self.assertIn("merged, not finished: transport: transport plan: error: a symlink in MAIN", r.stderr)
+        self.assertIn("notes/s/new.md", r.stderr)
+        self.assertEqual(len(e.calls("gh", "api", "-X", "PUT")), 1)
+        self.assertEqual(os.listdir(self.main / "secret"), ["a.md"])
+
+    def test_land_link_in_main(self):
+        """Requirement: Links in the main folder, scenario A link that stood in the main folder: land merges nothing."""
+        self.link_to_secret()
+        (self.main / "notes").mkdir()
+        (self.main / "notes/s").symlink_to("../secret")
+        e = self.mk()
+        r = self.land(e)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("not merged: transport plan: error: a symlink in MAIN, nothing transported: notes/s/new.md", r.stderr)
+        self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
+        self.assertEqual(os.listdir(self.main / "secret"), ["a.md"])
 
     def test_land_unopenable_main_agents(self):
         """Requirement: Owner check of the head item and carried files, scenario An unopenable main AGENTS.md with a
@@ -1683,6 +1760,13 @@ class PathChecklists(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.splitlines(), [f"PR #7 checklist money-safety: 3 open items", f"PR #7 {URL}"])
         self.assertEqual(self.edits(e)[0][3:], [URL, "--body", SECTION])
+
+    def test_short_list_edits_no_body(self):  # Whole list of changed files: Checklists of a new pull request
+        e = self.project(files_json=[frow("README.md")], count_txt="2")
+        r = e.run("open", str(e.d), "main", "T")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("checklist: PR files: 1 of 2", r.stderr)
+        self.assertEqual(e.calls("gh", "pr", "edit"), [])
 
     def test_no_match_no_section(self):  # No checklist path
         e = self.project(files_json=[frow("README.md"), frow("docs/billing/x.md")])

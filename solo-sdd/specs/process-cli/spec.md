@@ -86,3 +86,53 @@ After a successful archive, `solo-sdd archive` SHALL print one line `sibling: <c
 #### Scenario: No sibling
 - **WHEN** no open change touches the archived requirements
 - **THEN** no `sibling:` line is printed
+
+### Requirement: Archive writes through no link
+`solo-sdd archive` SHALL write a main spec through a new file whose name no file of the project has, and SHALL refuse, changing no file, when `solo-sdd/`, a main spec it would write, the change folder, the archive folder or a folder between the project root and one of them is a symlink: exit 1 with the path and its target. A failed archive SHALL remove no file but its own new one.
+
+#### Scenario: A planted temporary file
+- **WHEN** `solo-sdd/specs/cap/spec.md.tmp` is a link to a file outside the project and `archive demo --yes` writes `cap`
+- **THEN** the outside file keeps its bytes, the main spec is a regular file with the new text, exit 0
+
+#### Scenario: A linked spec
+- **WHEN** `solo-sdd/specs/cap/spec.md`, `solo-sdd/specs/cap` or `solo-sdd/specs` is a link, also a broken one, or `solo-sdd` is a link, and the change writes `cap`
+- **THEN** exit 1 naming the link, the outside file, the main specs and the change folder are byte for byte the same
+
+#### Scenario: A linked change or archive folder
+- **WHEN** `solo-sdd/changes`, `solo-sdd/changes/demo` or `solo-sdd/changes/archive` is a link and `archive demo --yes` runs
+- **THEN** exit 1 naming the link, nothing is moved and no file changes
+
+#### Scenario: A file of the old temporary name after a failure
+- **WHEN** the project holds its own `solo-sdd/specs/cap/spec.md.tmp` and the write or the move of `archive demo --yes` fails
+- **THEN** exit 1, that file and every spec are byte for byte the same, no new file is left
+
+### Requirement: Archive keeps main spec comments
+`solo-sdd archive` SHALL keep each HTML comment of a main spec outside the requirements the delta modifies or removes; a requirement runs from its header to the next requirement or `##` header outside comments and code. When a comment there runs into the next header line, or the spec it would write does not count exactly the old requirements with the delta applied, it SHALL change no file and exit 1 naming them; `solo-sdd validate` SHALL report the same as a `delta` error.
+
+#### Scenario: A comment beside the change
+- **WHEN** a main spec holds a commented requirement `Old` between `A` and `B`, and a delta adds `C`
+- **THEN** the written spec holds the comment with `Old` as it was and `C` after `B`, and `solo-sdd list --specs` counts 3
+
+#### Scenario: A comment inside a modified requirement
+- **WHEN** a delta modifies `A`, and the comment with `Old` stands between `A` and the next header
+- **THEN** the new text replaces `A` together with that comment
+
+#### Scenario: A comment on a renamed header
+- **WHEN** a delta renames `A` to `A2`, and the header line of `A` opens a comment that holds `Old`
+- **THEN** only the name in that line changes, the comment stays and `Old` is not counted
+
+#### Scenario: A comment closed on the next header line
+- **WHEN** a comment opened in `A` closes on the line `-->### Requirement: B`, and a delta modifies `A` or removes `B`
+- **THEN** `validate` and `archive` exit 1 naming `B`, no file changes
+
+#### Scenario: Modifying a commented requirement
+- **WHEN** a delta modifies `Old`, which stands only in a comment of the main spec
+- **THEN** `validate` and `archive` exit 1 naming `Old` as not in the main spec, no file changes
+
+#### Scenario: An unclosed comment in the main spec
+- **WHEN** the last requirement of a main spec is followed by `<!--` with no closing sign, and a delta adds `C`
+- **THEN** `validate` and `archive` exit 1 naming `C`, no file changes
+
+#### Scenario: An unclosed code block in the main spec
+- **WHEN** the last requirement of a main spec ends in a code block with no closing fence, and a delta adds `C`
+- **THEN** `validate` and `archive` exit 1 naming `C`, no file changes

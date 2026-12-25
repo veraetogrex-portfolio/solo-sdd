@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """solo-sdd list, new and archive on toy solo-sdd/ trees in temporary folders."""
-import contextlib, io, json, os, pathlib, subprocess, sys, tempfile, unittest
+import contextlib, io, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 from hypothesis import given, settings, strategies as st
@@ -136,6 +136,17 @@ class NewChange(Base):
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(pc.run(["new", "x"], cwd=t), 1)
         self.assertEqual(out.getvalue(), "no solo-sdd/ tree\n")
+
+
+class NewStaysInTheProject(Base):
+    """Requirement: Project files stay in the project."""
+
+    def test_changes_linked_outside(self):
+        with tempfile.TemporaryDirectory() as out:
+            (self.tree / "changes").symlink_to(out)
+            code, text = self.run_cli("new", "demo")
+            self.assertEqual((code, os.listdir(out)), (1, []), text)
+            self.assertIn("solo-sdd/changes is a link to %s" % os.path.realpath(out), text)
 
 
 class ListChanges(Base):
@@ -281,6 +292,52 @@ class ArchiveAtomic(Base):
         (self.tree / "changes" / "archive" / ("%s-demo" % TODAY)).mkdir(parents=True)
         self.refused({"export": "## ADDED Requirements\n\n" + req("Csv") + "\n"}, "archive folder exists")
 
+    def test_a_planted_temporary_file(self):
+        """Requirement: Archive writes through no link."""
+        with tempfile.TemporaryDirectory() as out:
+            mine = write(out, "mine", "keep\n")
+            planted = self.tree / "specs" / "export" / "spec.md.tmp"
+            planted.symlink_to(mine)
+            self.change("demo", {"export": "## ADDED Requirements\n\n" + req("Csv") + "\n"})
+            code, text = self.run_cli("archive", "demo", "--yes")
+            self.assertEqual((code, mine.read_text(), planted.is_symlink()), (0, "keep\n", True), text)
+            spec = self.tree / "specs" / "export" / "spec.md"
+            self.assertFalse(spec.is_symlink())
+            self.assertIn("### Requirement: Csv", self.spec())
+
+    def test_a_link_on_the_way_is_refused(self):
+        """Requirement: Archive writes through no link; BROKEN: the link leads nowhere."""
+        rows = ["specs/export/spec.md", "specs/export", "specs", "changes/demo", "changes/archive", "changes", "",
+                "specs/export/spec.md BROKEN", "specs/export BROKEN", "specs BROKEN",
+                "changes/archive/%s-demo BROKEN" % TODAY]
+        self.change("demo", {"export": "## ADDED Requirements\n\n" + req("Csv") + "\n"})
+        (self.tree / "changes" / "archive").mkdir()
+        for row in rows:
+            with self.subTest(row), tempfile.TemporaryDirectory() as out:
+                rel, _, broken = row.partition(" ")
+                path, aside = self.tree / rel if rel else self.tree, pathlib.Path(out) / "aside"
+                if path.exists():
+                    os.rename(path, aside)
+                path.symlink_to(pathlib.Path(out) / "none" if broken else aside)
+                before = snapshot(self.root), snapshot(out)
+                code, text = self.run_cli("archive", "demo", "--yes")
+                self.assertEqual((code, (snapshot(self.root), snapshot(out))), (1, before), text)
+                self.assertIn("%s is a link to " % path.relative_to(self.root).as_posix(), text)
+                self.assertIn(os.readlink(path), text)
+                path.unlink()
+                if aside.exists():
+                    os.rename(aside, path)
+
+    def test_a_failed_archive_keeps_a_file_of_the_old_temporary_name(self):
+        """Requirement: Archive writes through no link."""
+        write(self.root, "solo-sdd/specs/export/spec.md.tmp", "own\n")
+        self.change("demo", {"export": "## ADDED Requirements\n\n" + req("Csv") + "\n"})
+        before = snapshot(self.root)
+        for name in ("replace", "rename"):
+            with self.subTest(name), mock.patch.object(pc.os, name, side_effect=OSError("disk")):
+                code, text = self.run_cli("archive", "demo", "--yes")
+            self.assertEqual((code, snapshot(self.root)), (1, before), text)
+
     def test_no_terminal(self):
         with mock.patch.object(sys.stdin, "isatty", return_value=False):
             self.refused({"export": "## ADDED Requirements\n\n" + req("Csv") + "\n"}, "--yes", yes=False)
@@ -336,6 +393,99 @@ class ArchiveAtomic(Base):
         self.assertEqual(snapshot(self.root), before)
         self.assertFalse((self.tree / "specs" / "import").exists())
         self.assertFalse((self.tree / "changes" / "archive").exists())
+
+
+OLD = "<!-- kept\n\n\n%s\n-->" % req("Old")
+ADD_C = "## ADDED Requirements\n\n" + req("C") + "\n"
+MODIFY_A = "## MODIFIED Requirements\n\n" + req("A", "changed") + "\n"
+RENAME_A = "## RENAMED Requirements\n\n- FROM: `### Requirement: A`\n- TO: `### Requirement: A2`\n"
+
+
+class ArchiveKeepsMainSpecComments(Base):
+    """Requirement: Archive keeps main spec comments."""
+    refused = ArchiveAtomic.refused
+
+    @staticmethod
+    def text(parts):
+        """A main spec of the parts, the first of which may be the head."""
+        return ("" if parts[0].startswith("# ") else HEAD) + "\n\n".join(parts) + "\n"
+
+    def main(self, *parts):
+        write(self.root, "solo-sdd/specs/export/spec.md", self.text(parts))
+
+    def test_written_spec(self):
+        opened = req("A").replace("\n", " <!-- a note\n### Requirement: Old\n-->\n", 1)
+        noted = HEAD.rstrip() + " <!-- note\n\n\nmore -->"
+        for name, parts, delta, want in (
+                ("a comment opened on the section header", (noted, req("A")), ADD_C, (noted, req("A"), req("C"))),
+                ("a comment beside the change", (req("A"), OLD, req("B")), ADD_C, (req("A"), OLD, req("B"), req("C"))),
+                ("a comment inside a modified requirement", (req("A"), OLD, req("B")), MODIFY_A, (req("A", "changed"), req("B"))),
+                ("a comment on a renamed header", (opened, req("B")), RENAME_A, (opened.replace(": A ", ": A2 "), req("B")))):
+            with self.subTest(name):
+                self.main(*parts)
+                self.change("demo", {"export": delta})
+                self.assertEqual(self.run_cli("archive", "demo", "--yes")[0], 0)
+                self.assertEqual(self.spec(), self.text(want))
+                counted = sum(p.startswith("### ") for p in want)
+                self.assertEqual(self.run_cli("list", "--specs"), (0, "export %d\n" % counted))
+                shutil.rmtree(self.tree / "changes" / "archive")
+
+    def test_refused(self):
+        for name, parts, delta, item in (
+                ("modifying a commented requirement", (req("A"), OLD), MODIFY_A.replace(": A", ": Old"), "MODIFIED Old: not in the main spec"),
+                ("an unclosed comment", (req("A"), "<!-- open"), ADD_C, "C"),
+                ("an unclosed code block", (req("A") + "\n```\ncode",), ADD_C, "C"),
+                ("a comment closed on the next header", (req("A") + "\n<!-- open", "-->" + req("B")), MODIFY_A, "B"),
+                ("its second half removed", (req("A") + "\n<!-- open", "-->" + req("B"), "## Notes\n\nKept."),
+                 "## REMOVED Requirements\n\n### Requirement: B\n", "B"),
+                ("from the purpose", (HEAD.rstrip().replace("Exports.", "Exports. <!-- open").replace("## R", "-->## R"), req("A")),
+                 ADD_C, "## Requirements"),
+                ("from the section header", (HEAD.rstrip() + " <!-- open\nnote", "-->" + req("A")), ADD_C, "into A"),
+                ("from the preamble", ("<!-- open", "-->" + req("A")), ADD_C, "A"),
+                ("into the next section", (req("A") + "\n<!-- open", "-->## Notes\n\nKept."), ADD_C, "## Notes"),
+                ("a comment before a renamed name", (req("A").replace(": A", ": <!-- id --> A"),), RENAME_A, "RENAMED A: a comment")):
+            with self.subTest(name):
+                self.main(*parts)
+                out = self.refused({"export": delta}, item)
+                self.assertRegex(out, "spec.md: delta: .*%s" % item)  # validate's error, which archive prints
+
+
+COMMENTS = st.sampled_from(["", "<!-- %s -->", "<!-- %s\n\n\n\nend -->", "<!--\n### Requirement: %s\n\n\n```\n-->",
+                            "Reads `<!--` of %s.", "```\n<!-- %s\n```"])
+
+
+class ArchiveKeepsMainSpecCommentsProperty(unittest.TestCase):
+    @settings(max_examples=200, deadline=None)
+    @given(st.lists(st.tuples(st.sampled_from(["", "MODIFIED", "REMOVED", "RENAMED"]), COMMENTS), max_size=5), COMMENTS,
+           st.sampled_from(["", "<!-- open", "```\nopen"]), st.booleans(), st.integers(0, 9))
+    def test_archive_keeps_main_spec_comments(self, reqs, first, tail, add, cross):
+        """Requirement Archive keeps main spec comments: a comment outside a changed requirement is written verbatim, and
+        an open tail refuses exactly the delta whose requirement it would hide, a comment across a header every delta."""
+        note = lambda form, i: form % ("n%d" % i) if form else ""
+        parts = [note(first, 99)] + ["%s\n\n%s" % (req("R%d" % i), note(c, i)) for i, (_, c) in enumerate(reqs)] + [tail]
+        across = 0 < cross < len(reqs)  # a comment from the requirement above into the header of R<cross>
+        if across:
+            parts[cross] += "\n<!-- across\n\n\n"
+            parts[cross + 1] = "-->" + parts[cross + 1]
+        pick = lambda kind: ["R%d" % i for i, (k, _) in enumerate(reqs) if k == kind]
+        delta = ""
+        for kind, line in (("MODIFIED", lambda n: req(n, "changed")), ("REMOVED", lambda n: "### Requirement: " + n),
+                           ("RENAMED", lambda n: "- FROM: `### Requirement: %s`\n- TO: `### Requirement: %s`" % (n, n + "x"))):
+            delta += "## %s Requirements\n\n%s\n\n" % (kind, "\n\n".join(map(line, pick(kind)))) if pick(kind) else ""
+        delta += "## ADDED Requirements\n\n" + req("C") + "\n" if add else ""
+        dropped = bool(reqs) and reqs[-1][0] in ("MODIFIED", "REMOVED")  # the open tail goes with its requirement
+        try:
+            out = pc.apply(HEAD + "\n\n".join(p for p in parts if p) + "\n", delta, "export")
+        except pc.Refused as e:
+            if across:
+                return self.assertIn("R%d" % cross, str(e))
+            self.assertTrue(tail and add and not dropped, e)
+            self.assertIn("C", str(e))
+            return
+        self.assertFalse(across, out)
+        self.assertFalse(tail and add and not dropped, out)
+        for i, form in [(99, first)] + [(i, c) for i, (k, c) in enumerate(reqs) if k in ("", "RENAMED")]:
+            self.assertIn(note(form, i), out)
 
 
 class ArchiveRefusesUnfinishedWork(Base):

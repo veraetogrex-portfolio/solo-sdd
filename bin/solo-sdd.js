@@ -9,9 +9,11 @@ const candidates = [process.env.SOLO_SDD_PYTHON, "python3", "python"].filter(Boo
 const found = [];
 let python = null;
 for (const cmd of candidates) {
-  const r = spawnSync(cmd, ["-c", "import sys; print('%d.%d' % sys.version_info[:2])"], { encoding: "utf8" });
-  if (r.status !== 0 || !r.stdout) continue;
-  const version = r.stdout.trim();
+  // -V runs no code, so nothing of the current folder; Python 2 answers on stderr.
+  const r = spawnSync(cmd, ["-V"], { encoding: "utf8" });
+  const m = r.status === 0 && /\d+\.\d+/.exec(r.stdout + r.stderr);
+  if (!m) continue;
+  const version = m[0];
   found.push(version);
   const [major, minor] = version.split(".").map(Number);
   if (major > 3 || (major === 3 && minor >= 9)) {
@@ -25,9 +27,10 @@ if (!python) {
 }
 const env = { ...process.env };
 env.PYTHONPATH = env.PYTHONPATH ? root + path.delimiter + env.PYTHONPATH : root;
-// Like python -m solo_sdd, but the package root is in sys.path before the current folder: a solo-sdd clone in cwd does not shadow the package.
+// Like python -m solo_sdd, but isolated (-I): neither the current folder nor PYTHONPATH is on the module path. Taking the folder
+// away inside the code is too late: Python 3.13+ imports linecache for -c before it runs. PYTHONPATH is for child processes.
 const run = "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module('solo_sdd', run_name='__main__', alter_sys=True)";
-const r = spawnSync(python, ["-c", run, root, ...process.argv.slice(2)], { stdio: "inherit", env });
+const r = spawnSync(python, ["-Ic", run, root, ...process.argv.slice(2)], { stdio: "inherit", env });
 if (r.error) {
   console.error(`solo-sdd: ${r.error.message}`);
   process.exit(1);
