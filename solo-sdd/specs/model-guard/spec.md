@@ -95,7 +95,7 @@ The model rules bypass SHALL work only with `SOLO_SDD_EXPENSIVE_OK=1` in the hoo
 - **THEN** the launch passes; `codex exec -m gpt-6-astra` in Bash passes too
 
 ### Requirement: Agent cannot enable override
-The guard SHALL refuse agent actions that carry `SOLO_SDD_EXPENSIVE_OK` into the environment of future Claude Code sessions: a write through Write, Edit or MultiEdit into the files of the requirement Override carrier files if the new text holds it; a Bash command that holds this name and writes into one of these files (redirection `>`, `>>`, `>|`, `tee`, `sed -i`), and `launchctl setenv` with this name. Reading or searching for it is not refused.
+The guard SHALL refuse agent actions that carry `SOLO_SDD_EXPENSIVE_OK` into the environment of future Claude Code sessions: a write through Write, Edit or MultiEdit into the files of the requirement Override carrier files if the new text holds it; a Bash command that holds this name and writes into one of these files (redirection `>`, `>>`, `>|`, `>!`, `>&`, `&>`, `tee`, `sed -i`), and `launchctl setenv` with this name. Reading or searching for it is not refused.
 
 #### Scenario: An attempt to enable the bypass through settings
 - **WHEN** the agent writes into `~/.claude/settings.json` an `env` block with `SOLO_SDD_EXPENSIVE_OK`
@@ -132,6 +132,18 @@ The guard SHALL refuse agent actions that carry `SOLO_SDD_EXPENSIVE_OK` into the
 #### Scenario: Broken input around tee
 - **WHEN** a command that holds `SOLO_SDD_EXPENSIVE_OK` runs `tee --append ~/.zshrc "x` (an unclosed quote), `tee --append ~/.zshrc $(echo x`, or `tee --append ~/.zshrc` after 200,000 characters, after 25,000 backslash-newline lines or after 5,000 nested `$(…)`
 - **THEN** the command is refused within 20 s of the guard's CPU time, and `guard` raises no exception
+
+#### Scenario: Sed scripts with shell signs
+- **WHEN** the agent runs `sed -i ''` on `~/.zshrc` with a quoted script that adds the variable and holds `|` as its delimiter, `;` between two commands, `&`, or a newline after `a\`, also as `sed -i.bak -e`, `sed --in-place`, `gsed -i` or `sudo sed -i`
+- **THEN** each command is refused
+
+#### Scenario: Redirections into odd paths
+- **WHEN** the agent runs `echo` of the variable with `> "/Users/a b/.zshrc"`, `>| "/Users/a b/.zshrc"`, `>& ~/.zshrc`, `>! ~/.zshrc`, `>>! ~/.zshrc`, `&> ~/.zshrc`, `>> "$HOME/.zshrc"` or `2>/dev/null >> ~/.zshrc`
+- **THEN** each command is refused
+
+#### Scenario: Sed that writes no carrier file
+- **WHEN** the agent runs `sed -n '/SOLO_SDD_EXPENSIVE_OK/p' ~/.zshrc`, `sed -i '' 's/SOLO_SDD_EXPENSIVE_OK/x/' notes.md; cat ~/.zshrc` or `sed 's/a/SOLO_SDD_EXPENSIVE_OK/' ~/.zshrc > /tmp/out`
+- **THEN** each command passes
 
 ### Requirement: Override carrier files
 The settings and shell profile files in the requirement Agent cannot enable override SHALL be: `settings.json` and `settings.local.json` in the `.claude` folder, `.zshenv`, `.zshrc`, `.zprofile`, `.bashrc`, `.bash_profile`, `.profile`.
