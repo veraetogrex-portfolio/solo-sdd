@@ -1,14 +1,17 @@
 #!/usr/bin/python3
-"""Live scenario of change openspec-import, steps 1-5, on a git copy of this repository's openspec/ tree
-(since repo-own-format, the tree of the last commit that had it).
+"""Live scenarios of changes openspec-import (steps 1-5) and fix-import-links-and-context (6, 7) in a temporary git
+repository, on an openspec/ tree made of the demo project's solo-sdd/ tree (examples/demo).
 
 1. `import openspec` prints counts equal to the tree, `git status --short` stays empty.
 2. `--write`: specs identical, changes identical except no `.openspec.yaml` and `Specs: none` lines; project.md holds
    the context with `Language: en` and `Mode: prod`. 3. `validate --all` with PATH=/usr/bin:/bin exits 0.
 4. A second `--write` prints `nothing to import`, git status unchanged. 5. A folder without openspec/ exits 1.
+6. A spec.md that is a link out of the project, or to its .env, exits 1 naming it, no solo-sdd/ and no text of the
+target; with the real file back the import and `validate --all` pass. 7. A double-quoted context over several lines is
+in project.md whole.
 Run from the repository root: python3 tests/stands/openspec-import.py. The temporary folder is removed; the last
 line is the summary."""
-import filecmp, io, os, pathlib, shutil, subprocess, sys, tarfile, tempfile
+import filecmp, os, pathlib, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENV = dict(os.environ, PYTHONPATH=str(ROOT))
@@ -16,18 +19,17 @@ BARE = dict(ENV, PATH="/usr/bin:/bin")
 ok = True
 
 
-def legacy_openspec(parent):
-    """Put this repository's openspec/ tree into `parent`: the folder itself, or, since repo-own-format moved it to
-    solo-sdd/, the tree of the last commit that had it. Returns `parent/openspec`."""
+CONFIG = "schema: solo\n\ncontext: |\n  Language: en\n  Mode: prod\n\n  Intent: a tip calculator.\n"
+
+
+def openspec_tree(parent):
+    """An openspec/ folder in parent with the specs, the open change and the archive of the demo project."""
     dest = pathlib.Path(parent) / "openspec"
-    if (ROOT / "openspec").is_dir():
-        shutil.copytree(ROOT / "openspec", dest)
-        return dest
-    run = dict(cwd=ROOT, capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
-    gone = subprocess.run(["git", "rev-list", "-n", "1", "HEAD", "--", "openspec"], text=True, **run).stdout.strip()
-    data = subprocess.run(["git", "archive", "--format=tar", gone + "^", "openspec"], check=True, **run).stdout
-    tarfile.open(fileobj=io.BytesIO(data)).extractall(parent)
-    return dest
+    for part in ("specs", "changes"):
+        shutil.copytree(ROOT / "examples/demo/solo-sdd" / part, dest / part)
+    for proposal in dest.glob("changes/**/proposal.md"):
+        (proposal.parent / ".openspec.yaml").write_text("schema: solo\n")
+    (dest / "config.yaml").write_text(CONFIG)
 
 
 def step(name, good, detail):
@@ -65,7 +67,7 @@ def tree_diff(a, b):
 
 with tempfile.TemporaryDirectory() as t:
     T = pathlib.Path(t)
-    legacy_openspec(T)
+    openspec_tree(T)
     first = sorted(d for d in (T / "openspec/changes").iterdir() if (d / ".openspec.yaml").is_file() and d.name != "archive")[0]
     with open(first / ".openspec.yaml", "a") as f:
         f.write("skip_specs: true\n")  # exercises the Specs: none marking on a real proposal
@@ -109,6 +111,29 @@ with tempfile.TemporaryDirectory() as t:
     (T / "empty").mkdir()
     code, out = solo(T / "empty", "import", "openspec")
     step("5. no openspec/", (code, out.strip()) == (1, "no openspec/ tree"), "exit %d, %s" % (code, out.strip()))
+
+with tempfile.TemporaryDirectory() as t:
+    T, away = pathlib.Path(t) / "p", pathlib.Path(t) / "away.md"
+    openspec_tree(T)
+    git(T, "init", "-q")
+    spec = T / "openspec/specs/tip/spec.md"
+    text = spec.read_text()
+    for target in (away, T / ".env"):
+        target.write_text("OUTSIDE-TEXT\n")
+        spec.unlink()
+        spec.symlink_to(target)
+        code, out = solo(T, "import", "openspec", "--write")
+        step("6. spec.md linked to %s" % target.name, code == 1 and "openspec/specs/tip/spec.md" in out and "OUTSIDE" not in out
+             and not (T / "solo-sdd").exists(), "exit %d, %s" % (code, out.strip().replace(os.path.realpath(t), "<tmp>").replace(t, "<tmp>")))
+    spec.unlink()
+    spec.write_text(text)
+    (T / "openspec/config.yaml").write_text('context: "Language: en\n  Mode: prod\n  Intent: a tip\n  calculator.\n\n  Rules:\\n- one"\n')
+    code, out = solo(T, "import", "openspec", "--write")
+    valid, last = solo(T, "validate", "--all")
+    step("6. the real file back", (code, valid) == (0, 0) and "0 errors" in last, "exit %d, validate: %s" % (code, last.strip()))
+    project = (T / "solo-sdd/project.md").read_text()
+    step("7. quoted context", project == "# Project\n\nLanguage: en\nMode: prod\n\nIntent: a tip calculator.\nRules:\n- one\n",
+         " | ".join(l for l in project.splitlines() if l))
 
 print("openspec-import stand: %s" % ("all steps passed" if ok else "FAILED"))
 sys.exit(0 if ok else 1)

@@ -527,3 +527,34 @@ After a merge `sdd-pr.py merge` and `land` SHALL never delete, on the remote or 
 #### Scenario: Land of an open promotion PR
 - **WHEN** the settings are the same, and `land` merges the open PR `team/dev` → `main`
 - **THEN** its `merge` step prints `branch team/dev kept: a line branch`, and the local branch `team/dev` stays
+
+### Requirement: Whole list of changed files
+Wherever `sdd-pr.py` decides by the files of a pull request (the owner check of `merge` and `land`, the checklist gate, the checklists of `open` and `ship`), it SHALL compare the number of rows GitHub lists, one per changed file and not per name, with the pull request's `changed_files` read in the same step, before any path is matched. Fewer rows SHALL give code 1 with `PR files: <listed> of <count>`, a count it cannot read code 1 with `PR files: count not read`; nothing is merged.
+
+#### Scenario: More files than the answer holds
+- **WHEN** a green pull request has 3,001 changed files and the list holds 3,000
+- **THEN** `merge` and `land` give code 1 with `PR files: 3000 of 3001`, no merge request, also when a listed path is owner-only
+
+#### Scenario: A renamed file
+- **WHEN** a pull request renames one file and edits another, and the list has two rows, one with a previous name
+- **THEN** the count matches
+
+#### Scenario: Renames do not fill the count
+- **WHEN** the list has 3,000 rows, 1,000 of them renames, and the pull request has 3,001 changed files
+- **THEN** the code is 1
+
+#### Scenario: A count that cannot be read
+- **WHEN** the request for the count fails, or its answer is empty, `null`, `true`, negative, a fraction or not a number
+- **THEN** `merge` gives code 1 with `PR files: count not read`, no merge request
+
+#### Scenario: Checklists of a new pull request
+- **WHEN** `open` or `ship` has checklists to match and the list is shorter than the count
+- **THEN** the code is 1 with `PR files: <listed> of <count>`, the pull request stays open and its body is not edited
+
+#### Scenario: The way out of the refusal
+- **WHEN** the command refuses for the count
+- **THEN** the message says that GitHub lists at most 3,000 files and a person merges such a pull request on GitHub
+
+#### Scenario: A push between the two answers
+- **WHEN** the count is read before a push that adds a file and the list after it
+- **THEN** a longer list than the count does not refuse, and the check of the head commit decides as before

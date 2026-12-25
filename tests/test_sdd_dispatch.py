@@ -567,6 +567,35 @@ class LandTest(LandBase):
         head = g(self.main, "rev-parse", "HEAD")
         self.assert_waits(self.land(), "solo-sdd/config", head)
 
+    def test_link_of_the_change_to_an_owner_only_folder(self):
+        # Requirement: Links in the main folder, scenarios A link of the change leads to an owner-only folder (the merge
+        # is undone) and A link that stood in the main folder (nothing merged)
+        self.put(self.main, ".gitignore", "solo-sdd/\nnotes/\n")
+        self.put(self.main, "secret/a.md", "a\n")
+        g(self.main, "add", "-A")
+        g(self.main, "commit", "-q", "-m", "secret")
+        self.put(self.main, "solo-sdd/config", "delivery.owner-only: secret/**\nworktree.paths: notes\n")
+        self.make_change()
+        os.makedirs(os.path.join(self.wt, "notes"))
+        link = os.path.join(self.wt, "notes/s")
+        os.symlink("../secret", link)
+        g(self.wt, "add", "-f", "notes/s")
+        g(self.wt, "commit", "-q", "-m", "change")
+        g(self.wt, "update-index", "--skip-worktree", "notes/s")
+        os.unlink(link)
+        self.put(self.wt, "notes/s/new.md", "past the owner\n")
+        head = g(self.main, "rev-parse", "HEAD")
+        for stood in (False, True):
+            with self.subTest(stood=stood):
+                if stood:
+                    os.makedirs(os.path.join(self.main, "notes"), exist_ok=True)
+                    os.symlink("../secret", os.path.join(self.main, "notes/s"))
+                r = self.land()
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("a symlink in MAIN, nothing transported: notes/s/new.md", r.stdout)
+                self.assertEqual(os.listdir(os.path.join(self.main, "secret")), ["a.md"])
+                self.assert_rolled_back(head)
+
     def test_owner_rule_no_match_lands(self):
         self.owner_main()
         self.make_change()

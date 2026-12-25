@@ -8,7 +8,7 @@ from hypothesis import assume, example, given, settings, strategies as st
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
-from solo_sdd import __version__, cli, hooks, keywords, layout, providers, rules_block  # noqa: E402
+from solo_sdd import __version__, cli, hooks, integrations, keywords, layout, providers, rules_block, settings as project_settings  # noqa: E402
 
 RULES = "global/AGENTS.md"
 NET = ("Could not find a version", "No matching distribution", "Temporary failure", "ConnectionError", "Max retries")
@@ -2575,6 +2575,78 @@ class IgnoreRepo(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             code = cli.ignore(folder or self.repo, "--write" in flags)
         return code, out.getvalue()
+
+
+class FilesStayInTheProject(IgnoreRepo):
+    """Requirement: Project files stay in the project: ignore, migrate-agents, config set, integrations enable."""
+
+    def refused(self, call, link, target):
+        """call prints the link and its target, exits 1 and changes no byte under the temporary folder."""
+        def state():
+            return {p: os.readlink(p) if os.path.islink(p) else pathlib.Path(p).read_bytes()
+                    for d, dirs, names in os.walk(self.tmp) for n in dirs + names for p in [os.path.join(d, n)]
+                    if os.path.islink(p) or os.path.isfile(p)}
+        before, out = state(), io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = call()
+        self.assertEqual((code, state()), (1, before), out.getvalue())
+        self.assertRegex(out.getvalue(), "%s is a (sym)?link to %s" % (re.escape(link), re.escape(target)))
+
+    def outside(self, rel, text):
+        path = os.path.join(self.tmp, "outside", rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def test_ignore(self):
+        path = os.path.join(self.repo, ".gitignore")
+        for target in (self.outside("ignore", "x\n"), os.path.join(self.tmp, "none"), os.path.join(self.repo, ".git", "config"), ".gitignore"):
+            with self.subTest(target):
+                os.symlink(target, path)
+                self.refused(lambda: cli.ignore(self.repo, True), ".gitignore", target)
+                os.unlink(path)
+
+    def test_migrate_agents(self):
+        os.symlink(self.outside("rules.md", OLD_AGENTS), os.path.join(self.repo, "AGENTS.md"))
+        self.refused(lambda: cli.migrate_agents(self.repo, True), "AGENTS.md", os.path.join(self.tmp, "outside", "rules.md"))
+        for target in (os.path.join(self.tmp, "none"), "AGENTS.md"):
+            os.unlink(os.path.join(self.repo, "AGENTS.md"))
+            os.symlink(target, os.path.join(self.repo, "AGENTS.md"))
+            self.refused(lambda: cli.migrate_agents(self.repo, True), "AGENTS.md", target)
+
+    def test_a_linked_record_or_a_looped_config(self):
+        self.put("AGENTS.md", rules_block.block("old\n"))
+        self.put("solo-sdd/project.md", "Intent.\n")
+        self.outside("../.local/share/solo-sdd/integrations/dup/integration",
+                     "name: dup\nabout: finds\npoints: checks\nmode: advice\ncommand: true\n")
+        for target in (os.path.join(self.tmp, "none"), "rules-block"):
+            os.symlink(target, os.path.join(self.repo, "solo-sdd", "rules-block"))
+            self.refused(lambda: integrations.run(["enable", "dup"], self.repo, self.tmp), "solo-sdd/rules-block", target)
+            os.unlink(os.path.join(self.repo, "solo-sdd", "rules-block"))
+        os.symlink("config", os.path.join(self.repo, "solo-sdd", "config"))
+        self.refused(lambda: integrations.run(["enable", "dup"], self.repo, self.tmp), "solo-sdd/config", "config")
+        self.refused(lambda: project_settings.run(["set", "mode", "team"], self.repo), "solo-sdd/config", "config")
+
+    def test_a_linked_solo_sdd_folder(self):
+        self.outside("tree/project.md", "Intent.\n")
+        tree = os.path.join(self.tmp, "outside", "tree")
+        self.outside("../.local/share/solo-sdd/integrations/dup/integration",
+                     "name: dup\nabout: finds\npoints: checks\nmode: advice\ncommand: true\n")
+        os.symlink(tree, os.path.join(self.repo, "solo-sdd"))
+        self.refused(lambda: project_settings.run(["set", "mode", "team"], self.repo), "solo-sdd", tree)
+        self.refused(lambda: integrations.run(["enable", "dup"], self.repo, self.tmp), "solo-sdd", tree)
+
+    def test_a_link_to_the_folder_above_in_the_repository(self):
+        self.put("AGENTS.md", OLD_AGENTS)
+        os.makedirs(os.path.join(self.repo, "app"))
+        os.symlink("../AGENTS.md", os.path.join(self.repo, "app", "AGENTS.md"))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = cli.migrate_agents(os.path.join(self.repo, "app"), True)
+        self.assertEqual(code, 0, out.getvalue())
+        with open(os.path.join(self.repo, "AGENTS.md"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), NEW_AGENTS)
+        self.assertTrue(os.path.islink(os.path.join(self.repo, "app", "AGENTS.md")))
 
 
 class IgnoreCommand(IgnoreRepo):
