@@ -749,7 +749,7 @@ class ImportsFound(unittest.TestCase):
 
 PROPERTY = """import os, shutil, subprocess, sys, tempfile, unittest
 import marks
-from hypothesis import example, given, settings, strategies as st
+from hypothesis import given, settings, strategies as st
 N = [0]
 
 
@@ -763,10 +763,15 @@ def repository(name):
         shutil.copytree(os.path.join(d, "a"), os.path.join(d, "b"))
 
 
+@st.composite
+def started(draw):
+    start()
+    return draw(st.integers())
+
+
 class T(unittest.TestCase):
     %s
-    @given(st.integers())
-    @example(0)
+    @given(%s)
     def test_p(self, n):
         N[0] += 1
         %s
@@ -777,26 +782,60 @@ if __name__ == "__main__":
 """
 
 
+MACHINE = """import subprocess, unittest
+import marks
+from hypothesis import settings
+from hypothesis.stateful import RuleBasedStateMachine, rule
+
+
+class M(RuleBasedStateMachine):
+    @rule()
+    def start(self):
+        subprocess.run(["true"], check=True)
+
+
+T = M.TestCase
+T.settings = settings(max_examples=%s, stateful_step_count=2, deadline=None)
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+
+
+@marks.slow
 class BudgetForm(unittest.TestCase):
     """Requirement: Budget form checked."""
 
-    def check(self, settings, body, count, tier="slow", name="test_x.py"):
+    def check(self, settings, body, count, tier="slow", name="test_x.py", strategy="st.integers()"):
         """The run of a file with this property test fails naming the count, or passes when count is None."""
-        t = Tree(self, {name: PROPERTY % (settings, body)})
+        t = Tree(self, {name: PROPERTY % (settings, strategy, body)})
         code, out, err = t.run("--tier", tier)
         self.assertEqual(code, 0 if count is None else 1, out + err)
         lines = re.findall(r"(?m)^%s: T\.test_p: T\.test_p starts .* max_examples=(\d+):" % re.escape(name), out)
         self.assertEqual(lines, [] if count is None else [str(count)], out)
 
-    @marks.slow
     def test_a_new_property_test_with_a_fixed_count(self):
         for tier in marks.TIERS:
             self.check("@settings(max_examples=60, deadline=None)", "start()", 60, tier)
         self.check("@settings(max_examples=60, deadline=None)", "os.system('true')", 60)
         self.check("@settings(max_examples=marks.examples(60), deadline=None)", "start()", None)
 
+    def test_a_process_started_in_a_strategy(self):
+        self.check("@settings(max_examples=30, deadline=None)", "pass", 30, strategy="started()")
+
+    def test_a_state_machine(self):
+        t = Tree(self, {"test_m.py": MACHINE % "30", "test_n.py": MACHINE % "marks.examples(30)"})
+        code, out, _ = t.run()
+        self.assertEqual((code, t.lines(out, "FAIL")), (1, ["tests/test_m.py"]), out)
+        self.assertRegex(out, r"(?m)^test_m\.py: .*max_examples=30:")
+
     def test_the_same_number_written_by_hand(self):
         self.assertEqual(marks.examples(60, tier="slow"), 20)
+        both = PROPERTY.replace("    def test_p(self, n):", "    def test_p(self, n): start()\n\n    P = test_p\n\n"
+                                "    @settings(max_examples=20, deadline=None)\n    @given(st.integers())\n    def test_p(self, n):")
+        both = both.replace("if __name__", "T.test_both = lambda self: (self.P(), self.test_p())\n\n\nif __name__")
+        t = Tree(self, {"test_x.py": both % ("@settings(max_examples=marks.examples(60), deadline=None)", "st.integers()", "start()")})
+        self.assertIn("test_x.py: T.test_both: ", t.run()[1])  # the same name with both counts in one test
         self.check("@settings(max_examples=20, deadline=None)", "marks.examples(60); start()", 20)
 
     def test_a_property_test_with_no_count(self):
@@ -805,6 +844,7 @@ class BudgetForm(unittest.TestCase):
     def test_a_repository_copied_without_a_process(self):
         self.check("@settings(max_examples=30, deadline=None)", "repository('objects')", 30)
         self.check("@settings(max_examples=30, deadline=None)", "repository('refs')", None)
+        self.check("@settings(max_examples=30, deadline=None)", "os.makedirs('a/objects', exist_ok=True)", None)
 
     def test_a_test_that_starts_nothing(self):
         self.check("@settings(max_examples=300, deadline=None)", "sorted([n])", None)
@@ -817,7 +857,7 @@ class BudgetForm(unittest.TestCase):
         self.check("@settings(max_examples=30, deadline=None)", "start()", None, name="test_work_hooks.py")
 
     def test_a_broken_file_keeps_its_traceback(self):
-        body = PROPERTY % ("@settings(max_examples=30, deadline=None)", "start()")
+        body = PROPERTY % ("@settings(max_examples=30, deadline=None)", "st.integers()", "start()")
         t = Tree(self, {"test_x.py": body.replace("unittest.main()", "unittest.main(exit=False); raise KeyError('mine')")})
         code, out, _ = t.run()
         self.assertEqual(code, 1, out)

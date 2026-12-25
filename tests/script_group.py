@@ -17,10 +17,10 @@ FILE_LIMIT = 1 << 20  # bytes a process of the script writes to one file, the ou
 GRACE = 2.0  # seconds the rest of the group gets once the script itself ended
 
 
-def alive(group):
-    """True while the group holds a process."""
+def alive(group, sig=0):
+    """True while the group holds a process, each of which gets the signal."""
     try:
-        os.killpg(group, 0)
+        os.killpg(group, sig)
     except ProcessLookupError:
         return False
     except PermissionError:  # macOS: only zombies are left, until launchd reaps them
@@ -28,9 +28,9 @@ def alive(group):
     return True
 
 
-def wait_gone(group, seconds):
+def wait_gone(group, seconds, sig=0):
     end = time.monotonic() + seconds
-    while alive(group):
+    while alive(group, sig):
         if time.monotonic() >= end:
             return False
         time.sleep(0.005)
@@ -41,12 +41,9 @@ def end_group(p):
     """Ends every process of the group p leads."""
     # ponytail: an empty group's id is free once p is reaped, so a new group could take it in these microseconds;
     # solo_sdd/integration_run.py holds the id with a keeper process if that ever matters
-    try:
-        os.killpg(p.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):  # gone, or only zombies
-        pass
+    alive(p.pid, signal.SIGKILL)
     p.wait()
-    if not wait_gone(p.pid, 10):
+    if not wait_gone(p.pid, 10, signal.SIGKILL):  # again on every turn: macOS misses a child forked meanwhile
         raise RuntimeError("process group %d is still there after SIGKILL" % p.pid)
 
 

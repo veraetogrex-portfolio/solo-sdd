@@ -6,8 +6,8 @@
 In every tier `tests/run.py` SHALL fail a test file, `tests/test_work_hooks.py` excepted, and print the file, the test, the property and its count, when a property test it ran there started a process or created a repository in at least two of its examples and at least a tenth of them, and its `max_examples` is not a value `marks.examples` returned. It SHALL decide by what the run started, not by the text of the test, and SHALL NOT run a test a second time for it.
 
 #### Scenario: A new property test with a fixed count
-- **WHEN** a property test with `max_examples=60` that runs `git` per example, itself or through a function it calls (any process the test's own process starts counts: `subprocess`, `os.fork`, `os.posix_spawn`, `os.system`), is added to a test file
-- **THEN** the run of that file ends with code 1 and a line naming the file, the test, the property and `60`; with the count from `marks.examples(60)` it passes
+- **WHEN** a property test with `max_examples=60` that runs `git` per example, itself, through a function it calls or in a strategy it draws from, is added; or a state machine whose rule does to a test file
+- **THEN** the run of that file ends with code 1 and a line naming the file, the test, the property and `60`; with the count from `marks.examples(60)` it passes. A process started through `subprocess`, `os.fork`, `os.posix_spawn` or `os.system` counts; one of `multiprocessing`'s `spawn` method raises no audit event of Python and is not seen
 
 #### Scenario: The same number written by hand
 - **WHEN** a property test with `max_examples=20` starts a process per example in a file where `marks.examples(60)` returned 20
@@ -19,7 +19,7 @@ In every tier `tests/run.py` SHALL fail a test file, `tests/test_work_hooks.py` 
 
 #### Scenario: A repository copied without a process
 - **WHEN** a property test with a fixed count copies a folder that holds a git repository per example and starts no process
-- **THEN** the run fails naming it: a new folder named `objects`, which every git repository holds, counts as a repository, and a bare `.git` folder does not
+- **THEN** the run fails naming it: a new folder named `objects`, which every git repository holds, counts as a repository, and a bare `.git` folder or an `objects` folder that was there already does not
 
 #### Scenario: A test that starts nothing
 - **WHEN** a property test with `max_examples=300` calls only functions of the package that start no process
@@ -41,7 +41,7 @@ A test or a stand that runs scripts drawn by a generator, or hostile ones, and s
 - **THEN** it returns the output within 5 seconds, since the script itself ended in time, and no process of the group is left
 
 #### Scenario: A script that never ends
-- **WHEN** the helper runs `sleep 30` with a timeout of one second
+- **WHEN** the helper runs `sleep 30` with a timeout of one second, or a script that is still starting processes when the timeout comes
 - **THEN** it raises `subprocess.TimeoutExpired`, and no process of the group is left
 
 #### Scenario: Output without end

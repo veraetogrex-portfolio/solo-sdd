@@ -252,6 +252,7 @@ def check_drawn(run, phases=tuple(Phase)):
     test_drawn()
 
 
+@marks.slow
 class DrawnScripts(unittest.TestCase):
     """Requirement: Drawn scripts leave nothing behind."""
 
@@ -279,6 +280,13 @@ class DrawnScripts(unittest.TestCase):
         self.assertIsNone(out)
         self.assertLess(took, 5)
 
+    def test_a_script_that_starts_processes_at_the_timeout(self):
+        """A child forked while the group is killed misses the signal on macOS; five runs, most of which hit it."""
+        for _ in range(5):
+            out, took, _ = self.run_script("i=0; while [ $i -lt 600 ]; do sleep 12 & i=$((i+1)); done; wait", timeout=0.15)
+            self.assertIsNone(out)
+            self.assertLess(took, 5)
+
     def test_output_without_end(self):
         out, _, _ = self.run_script("yes", timeout=20)
         self.assertEqual(len(out), 1 << 20)
@@ -288,17 +296,14 @@ class DrawnScripts(unittest.TestCase):
     def test_output_of_a_late_child(self):
         self.assertEqual(self.run_script("{ sleep 0.3; echo late; } & echo ok")[0], b"ok\nlate\n")
 
-    @marks.slow
     def test_drawn_scripts_leave_nothing_behind_property(self):
         check_drawn(script_group.run)
 
-    @marks.slow
     def test_mutant_ends_the_shell_only(self):
         with mock.patch.object(script_group, "end_group", lambda p: (p.kill(), p.wait())), \
                 self.assertRaises(AssertionError):
             check_drawn(script_group.run, NO_SHRINK)
 
-    @marks.slow
     def test_mutant_has_no_size_limit(self):
         with self.assertRaises(AssertionError):
             check_drawn(lambda args, limit, **kw: script_group.run(args, limit=4 * limit, **kw), NO_SHRINK)

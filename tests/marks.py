@@ -39,7 +39,7 @@ def examples(full, reduced=20, tier=TIER):
 STARTS = {"subprocess.Popen", "os.fork", "os.forkpty", "os.posix_spawn", "os.system"}  # sys.addaudithook events
 UNBUDGETED = "test_work_hooks.py"  # requirement Example budgets leaves it out
 running = [""]  # the id of the test that runs, set by tests/run.py
-seen = {}  # {(test, property, its max_examples): [examples run, examples that started a process or made a repository]}
+seen = {}  # {(test, property, its max_examples, whether `examples` gave it): [examples run, examples that started a process or made a repository]}
 
 
 def watch(path):
@@ -54,11 +54,15 @@ def watch(path):
         import hypothesis
     except ImportError:
         return  # the file reports it
-    starts, real = [0], hypothesis.given
+    # starts heard, their number at the end of the last example, how many test bodies run now
+    starts, last, bodies, real = [0], [0], [0], hypothesis.given
 
     def heard(event, args):
-        if event in STARTS or event == "os.mkdir" and os.path.basename(os.fsdecode(args[0])) == "objects":
-            starts[0] += 1
+        # the event comes before the call: a folder that exists already is not a new one
+        if event in STARTS or event == "os.mkdir" and (
+                os.path.basename(os.fsdecode(args[0]).rstrip("/")) == "objects" and not os.path.lexists(args[0])):
+            # a body counts from any thread; outside it only what the strategies of an example start
+            starts[0] += bool(bodies[0] or hypothesis.currently_in_test_context())
 
     def given(*a, **k):
         def wrap(test):
@@ -67,18 +71,21 @@ def watch(path):
 
             @functools.wraps(inner)
             def counted(*args, **kwargs):
-                row = seen.setdefault((running[0], inner.__qualname__, hypothesis.settings.default.max_examples), [0, 0])
-                before = starts[0]
+                count, before = hypothesis.settings.default.max_examples, last[0]
+                row = seen.setdefault((running[0], inner.__qualname__, count, isinstance(count, Count)), [0, 0])
+                bodies[0] += 1
                 try:
                     return inner(*args, **kwargs)
                 finally:
+                    bodies[0] -= 1
                     row[0] += 1
                     row[1] += starts[0] > before
+                    last[0] = starts[0]
             wrapped.hypothesis.inner_test = counted
             return wrapped
         return wrap
     sys.addaudithook(heard)
-    hypothesis.given = given
+    hypothesis.given = hypothesis.core.given = given  # hypothesis.stateful takes it from core
 
 
 def fixed(path):
@@ -86,8 +93,8 @@ def fixed(path):
     more of its examples and at least a tenth of them, with a count that is not from `examples`."""
     return ["%s: %s: %s starts a process or makes a repository in %d of its %d examples with the fixed max_examples=%d: "
             "take the count from marks.examples (tests/marks.py)\n" % (os.path.basename(path), test, name, hits, ran, count)
-            for (test, name, count), (ran, hits) in seen.items()
-            if not isinstance(count, Count) and hits >= 2 and hits * 10 >= ran]
+            for (test, name, count, budgeted), (ran, hits) in seen.items()
+            if not budgeted and hits >= 2 and hits * 10 >= ran]
 
 
 def plant(folder, mark, names):
