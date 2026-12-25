@@ -33,3 +33,5 @@ none
 - `archive` opens its new file itself (a random name, exclusive creation) instead of through `write_file`: every link on its path is refused, and a write-protected main spec is replaced as before.
 - Review round 1: a broken or looped `solo-sdd/rules-block` or a looped `solo-sdd/config` was named as a read error after `init` had written files → the link is named before the first write, and the other commands name it with its target too.
 - A broken link at `solo-sdd/changes/archive/<date>-<id>` is refused by `archive` with the other links (review, Nit).
+- Review round 2: `init --reconfigure` and the settings screen gave a looped `solo-sdd/config` as a read error → `settings.read_error`, one function every writer's failed read passes.
+- Review round 2, two Nits dropped: after a failed read of one of `AGENTS.md`, `rules-block` or `config`, a refusal may name the link of another first; both faults end in exit 1 and the second is named once the first is gone.

@@ -275,7 +275,7 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
             new = first_config(folder, given, interactive, read) if old is None else reconfigured(
                 old, given, interactive, read, settings.agents_delivery(folder))
         except (OSError, ValueError) as e:
-            print(e)
+            print(settings.read_error(folder, e))
             return 1
         why = settings.link_refusal(folder) if new != old else None
         if why:

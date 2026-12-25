@@ -37,6 +37,10 @@
 - **WHEN** `AGENTS.md`, `docs` or `solo-sdd/rules-block` is a link to a missing outside path, or one of them or `solo-sdd/config` a link to itself, and `init --yes` runs
 - **THEN** exit 1 naming the link, no file is created inside or outside
 
+#### Scenario: A looped settings file
+- **WHEN** `solo-sdd/config` is a link to itself and `config set`, `init --reconfigure`, `integrations enable` or the settings screen reads it
+- **THEN** the message names the link and its target, a command exits 1, no file changes
+
 #### Scenario: A link into the git folder
 - **WHEN** `.gitignore` is a link to `.git/config`, or to `.GIT/config` on a disk that ignores case, and `ignore --write` or `init --yes` runs
 - **THEN** exit 1 naming the link, `.git/config` keeps its bytes, `init` creates no file

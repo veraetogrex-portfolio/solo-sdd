@@ -543,6 +543,17 @@ class ProjectFilesStayInTheProject(unittest.TestCase):
                 self.assertIn(os.path.basename(target), printed)
                 self.assertEqual(self.state(e, out), before)
 
+    def test_reconfigure_names_a_loop(self):
+        for rel in ("solo-sdd/config", "AGENTS.md"):
+            with self.subTest(rel), Env() as e:
+                e.init("--yes")
+                os.unlink(os.path.join(e.proj, rel))
+                out = self.linked(e, rel, os.path.basename(rel))
+                before = self.state(e, out)
+                code, printed = e.init("--yes", "--reconfigure", "--team")
+                self.assertEqual((code, self.state(e, out)), (1, before), printed)
+                self.assertRegex(printed, "%s is a (sym)?link to %s" % (rel, os.path.basename(rel)))
+
     def test_a_solo_sdd_folder_outside_that_lacks_only_a_folder(self):
         with Env() as e:
             e.init("--yes")

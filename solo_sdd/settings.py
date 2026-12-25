@@ -610,6 +610,11 @@ def link_refusal(root):
         SETTINGS_FILE, os.readlink(path)) if os.path.islink(path) else link_out(root, SETTINGS_FILE)
 
 
+def read_error(root, e):
+    """The message of a failed read before a write of solo-sdd/config at root: its link when it cannot be followed, else e."""
+    return isinstance(e, OSError) and link_refusal(root) or str(e)
+
+
 def write_settings(root, text):
     """The one writer of solo-sdd/config: replaces it whole or leaves the old bytes; SettingsError with the reason."""
     why = link_refusal(root)
@@ -721,7 +726,7 @@ def run(args, cwd=".", registry=REGISTRY):
         agents = agents_delivery(root, registry)
         values = effective(parse_settings(text, registry), registry, agents)
     except (OSError, ValueError) as e:
-        say(args[0] in ("set", "unset") and isinstance(e, OSError) and link_refusal(root) or e)
+        say(read_error(root, e) if args[0] in ("set", "unset") else e)
         return 1
     for line in project_lines(root, registry)[1]:
         say("%s: %s" % (PROJECT_FILE, line), file=sys.stderr)

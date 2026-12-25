@@ -170,6 +170,17 @@ class SaveOnlyEditedLines(Base):
         self.assertTrue(s.edits, "the edit stays unsaved")
         self.assertEqual((os.readlink(path), config(s.root)), (target, ""))
 
+    def test_a_looped_config_is_named_as_a_link(self):
+        """Requirement: Project files stay in the project."""
+        s = self.open("")
+        path = os.path.join(s.root, settings.SETTINGS_FILE)
+        os.unlink(path)
+        os.symlink("config", path)
+        select(s, "dispatch.limit")
+        press(s, "enter", "backspace", "4", "enter", "s", "y")
+        self.assertIn("solo-sdd/config is a symlink to config", s.message)
+        self.assertIn("solo-sdd/config is a symlink to config", settings_ui.Screen.load(s.root).error)
+
     def test_save_through_a_linked_folder_refused(self):
         """Requirement: Project files stay in the project."""
         s, out = self.open(""), os.path.realpath(tempfile.mkdtemp())
