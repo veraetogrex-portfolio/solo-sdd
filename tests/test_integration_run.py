@@ -882,6 +882,42 @@ class ReviewRules(unittest.TestCase):
             git(root, "update-ref", "refs/remotes/origin/dev", "dev")
             return with_tip({cfg: dev}, edit_rules)
 
+        def main_named_later():
+            """main gets delivery.base: main after dev was cut; a change of dev merges main and keeps dev's config."""
+            on_dev()
+            git(root, "checkout", "-q", "main")
+            write(os.path.join(root, cfg), main)
+            self.commit()
+            git(root, "checkout", "-q", "-b", "change", "dev")
+            git(root, "merge", "-q", "--no-commit", "-s", "ours", "main")
+            write(os.path.join(root, "fix.py"), "x\n")
+            self.commit()
+            for name in ("main", "dev"):
+                git(root, "update-ref", "refs/remotes/origin/" + name, name)
+            git(root, "worktree", "add", "-q", "--detach", hub, "change")
+            git(root, "checkout", "-q", "dev")
+            git(hub, "checkout", "-q", "-b", "work2")
+            return hub
+
+        def criss_cross():
+            """The change and dev merged each other; dev said main in between, and git takes the change's commit, the
+            newer of the two merge bases."""
+            on_dev()
+            for text in (main, dev):
+                write(os.path.join(root, cfg), text)
+                self.commit()
+            git(root, "checkout", "-q", "-b", "change", "dev~2")
+            self.edit("a.py")
+            with mock.patch.dict(os.environ, GIT_COMMITTER_DATE="2100-01-01T00:00:00Z"):
+                self.commit()
+            own_commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
+            git(root, "merge", "-q", "-m", "sync", "dev")
+            git(root, "checkout", "-q", "dev")
+            git(root, "merge", "-q", "-m", "take", own_commit)
+            git(root, "update-ref", "refs/remotes/origin/dev", "dev")
+            git(root, "checkout", "-q", "change")
+            return with_tip({cfg: dev}, edit_rules)
+
         def orphan():
             tip_branch(root, {cfg: main})
             git(root, "checkout", "-q", "--orphan", "w")
@@ -1051,6 +1087,8 @@ class ReviewRules(unittest.TestCase):
             ("a shallow clone", "delivery.base: old\n", shallow, edited),
             ("a broken config fixed on the way", main, broken_on_the_way, edited),
             ("the base branch itself had another base", None, dev_flips, edited),
+            ("the default branch got its base after dev was cut", "mode: solo\n", main_named_later, rules),
+            ("a criss-cross with a base branch that had another base", None, criss_cross, edited),
             ("no commit in common", main, orphan, (1, "review rules: no base branch\n")),
             ("the change is on main in another case", None, on_main_in_other_case, (0, note % "x" + own)),
             ("the change is on main", None, on_main, (0, note % "x" + own)),
