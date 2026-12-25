@@ -2343,7 +2343,7 @@ TEXT_PASSES = [SUB + "cat > notes.md <<%s\nKeep keys in .env\nrun env | sort\n%s
     SUB + "cat > notes.md <<'EOF'\n# Title\nin case of env\nEOF", SUB + "cat > notes.md <<-'EOF'\n\tKeep keys in .env\n\tEOF", SUB + "(cd /tmp && cat > n <<'EOF'\nsee .env\nEOF\n)",
     "python3 - <<'EOF'\ns = \"a\\n.env\\n\"\nEOF\n" + SUB[:-2],
     SUB + "cat > a <<'E'\n.env\nE\ncat > b <<'F' && python3 - <<'G'\nenv\nF\n.env\nG",
-    'grep -n "\\.env" docs/hooks.md', "grep -rn 'env_file\\|\\.env' src | head -5", SUB + 'rg -n -e "\\.env" src',
+    'grep -n "\\.env\\|bash" docs/hooks.md', 'grep -rn "source .*\\.env" src', 'grep -n "\\.env" docs/hooks.md', "grep -rn 'env_file\\|\\.env' src | head -5", SUB + 'rg -n -e "\\.env" src',
     'T="${TMPDIR:-/tmp}"; grep -n "process.env" src/main', SUB + "cat > n <<'EOF'\nsee .env\nEOF\ngrep -n '\\.env' n"]
 TEXT_REFUSED = [SUB + c for c in (
     # A read beside the text
@@ -2358,7 +2358,8 @@ TEXT_REFUSED = [SUB + c for c in (
     "alias cat=sh; cat <<'EOF'\ncat .env\nEOF", "sudo -u cat sh <<'EOF'\ncat .env\nEOF", ">cat sh <<'EOF'\ncat .env\nEOF",
     'grep -o "cat .env" f | sh', 'grep "\\.env" f | xargs cat', 'grep -oh "cat .env" f > x; sh x', 'grep -oh "cat .env" f > x; . x')] + [
     SUB + "cat > x <<'EOF'\ncat .env\nEOF\n" + run for run in (
-        'echo "$(sh x)"', "echo `. ./x`", 'echo "$(./x)"', 'MSG="a b" bash x', 'A="a b" ./x', "A+=1 ./x", "ls x | xargs -n1 bash", "find . -name x -exec {} \\;",
+        ". -- ./x", ". </dev/null ./x", "env -u HOME ./x", 'env -u HOME "$PWD/x"', "exec -a n ./x", "/usr/bin/time -o t ./x", "stdbuf -oL ./x",
+        "noglob ./x", "- ./x", 'echo "$(env -u HOME ./x)"', 'echo "$(sh x)"', "echo `. ./x`", 'echo "$(./x)"', 'MSG="a b" bash x', 'A="a b" ./x', "A+=1 ./x", "ls x | xargs -n1 bash", "find . -name x -exec {} \\;",
         "script -q /dev/null sh x", "builtin . ./x", "trap '. ./x' 0", "csh x", "noglob sh x", "{sh,x}", "sh x", "source x", ". x", "sudo -u a sh x", "./x", "$X", "/tmp/x", "env -i /bin/bash x")] + [
     'grep "a\\|b" ".env"', 'grep -e "a\\|b" ".env"', 'grep -f ".env" "a\\b"', 'grep -9Z "a\\b" ".env"', 'grep -A ".env" "a\\b" ".env"',
     'grep -- "a\\b" ".env"', 'grep --context "a\\|b" ".env"', 'grep "a\\|b" -e ".env"', 'grep -n -e"\\.env" f', 'X=$(grep -n "\\.env" f)'] + [
@@ -2486,7 +2487,7 @@ class SecretFiles(HookCase):
             body.append("".join(d(st.sampled_from(x)) for x in (SCRIPT_HEADS, SCRIPT_MARKS, SCRIPT_TAILS)))
             body += d(st.one_of(st.just(["cat .env", "E"]), st.sampled_from([[".env", "E", x] for x in SCRIPT_ENDS]), st.lists(st.sampled_from(SCRIPT_ENDS), min_size=1, max_size=5)))
         # once: an open heredoc may write this line into n itself
-        run = d(st.sampled_from([""] * 4 + ['test "$RAN" || ' + x for x in ("RAN=1 sh n", 'RAN=1 M="a b" sh n', "echo n | RAN=1 xargs sh")] +
+        run = d(st.sampled_from([""] * 4 + ['test "$RAN" || ' + x for x in ("RAN=1 sh n", 'RAN=1 M="a b" sh n', "RAN=1 . -- ./n", "{ chmod +x n; RAN=1 env -u HOME ./n; }", "echo n | RAN=1 xargs sh")] +
                                 ['echo "$(test "$RAN" || RAN=1 sh n)"']))
         script = "\n".join(['echo "$(date)"'] + body + ["cat .env"] * ("cat .env" not in body) + [run])
         refused = bool(bash(script))

@@ -6,7 +6,7 @@
 In a command that is not plain `guard` SHALL NOT count a `.env` name or a dump word in the body of a heredoc with a quoted marker, outside any substitution, that only Heredoc text readers get, nor a `.env` name in a `grep` or `rg` pattern that is one quoted word, piped to them only. Such text SHALL count when the call elsewhere names a word of Words that run text, runs a program by path or variable or defines a function, and wherever the guard cannot tell text from commands as the shell does.
 
 #### Scenario: Words that run text
-- **WHEN** a command holds, outside the text, in quotes and substitutions too, a word `sh`, `bash`, `zsh`, `dash`, `ksh`, `csh`, `tcsh`, `fish`, `source`, `eval`, `alias`, `function`, `xargs`, `trap`, `builtin` or `parallel`, an option `-exec`, `-execdir`, `-ok` or `-okdir`, or a word `.` before a file name
+- **WHEN** a command holds, outside the text, in quotes and substitutions too, a word `sh`, `bash`, `zsh`, `dash`, `ksh`, `csh`, `tcsh`, `fish`, `source`, `eval`, `alias`, `function`, `xargs`, `trap`, `builtin`, `parallel`, `script`, `stdbuf`, `setsid`, `arch`, `watch`, `noglob`, `nocorrect`, `coproc` or `repeat`, an option `-exec`, `-execdir`, `-ok` or `-okdir`, or a word `.` before a file name or `--`
 - **THEN** its text counts, also where the word runs nothing: a known false refusal
 
 #### Scenario: Text written by a heredoc
@@ -14,7 +14,7 @@ In a command that is not plain `guard` SHALL NOT count a `.env` name or a dump w
 - **THEN** each command passes, as it does without the substitution, also with the body lines `# Title` and `in case of env`
 
 #### Scenario: A quoted search pattern
-- **WHEN** the agent runs `grep -n "\.env" docs/hooks.md`, `grep -rn 'env_file\|\.env' src | head -5`, `echo "$(date)"; rg -n -e "\.env" src` or `T="${TMPDIR:-/tmp}"; grep -n "process.env" src/main`
+- **WHEN** the agent runs `grep -n "\.env" docs/hooks.md`, `grep -n "\.env\|bash" docs/hooks.md`, `grep -rn 'env_file\|\.env' src | head -5`, `echo "$(date)"; rg -n -e "\.env" src` or `T="${TMPDIR:-/tmp}"; grep -n "process.env" src/main`
 - **THEN** each command passes
 
 #### Scenario: A read beside the text
@@ -22,7 +22,7 @@ In a command that is not plain `guard` SHALL NOT count a `.env` name or a dump w
 - **THEN** each command is refused
 
 #### Scenario: Text a command may run
-- **WHEN** the agent runs, after `echo "$(date)"; `, `bash <<'EOF'`, `cat <<'EOF' | sh`, `bash -s $(true; cat f) <<'EOF'`, `cat <<'EOF' > >(sh)`, `cat <<'EOF' | tee >(sh)`, `(cat <<'EOF'` closed by `) | sh`, `cat $(cat <<'EOF'` closed by `)`, `cat() { sh; }; cat <<'EOF'`, `alias cat=sh; cat <<'EOF'`, `cat > x <<'EOF'` followed by `sh x`, `source x`, `. x`, `sudo -u a sh x`, `echo "$(sh x)"`, `MSG="a b" bash x`, `A+=1 ./x`, `ls x | xargs -n1 bash`, `find . -name x -exec {} \;`, `trap '. ./x' 0`, `./x` or `$X`, each with the body `cat .env`, or `grep -o "cat .env" f | sh`, `grep "\.env" f | xargs cat` or `grep -oh "cat .env" f > x; sh x`
+- **WHEN** the agent runs, after `echo "$(date)"; `, `bash <<'EOF'`, `cat <<'EOF' | sh`, `bash -s $(true; cat f) <<'EOF'`, `cat <<'EOF' > >(sh)`, `cat <<'EOF' | tee >(sh)`, `(cat <<'EOF'` closed by `) | sh`, `cat $(cat <<'EOF'` closed by `)`, `cat() { sh; }; cat <<'EOF'`, `alias cat=sh; cat <<'EOF'`, `cat > x <<'EOF'` followed by `sh x`, `source x`, `. x`, `sudo -u a sh x`, `echo "$(sh x)"`, `MSG="a b" bash x`, `A+=1 ./x`, `ls x | xargs -n1 bash`, `find . -name x -exec {} \;`, `trap '. ./x' 0`, `. -- ./x`, `env -u HOME ./x`, `exec -a n ./x`, `./x` or `$X`, each with the body `cat .env`, or `grep -o "cat .env" f | sh`, `grep "\.env" f | xargs cat` or `grep -oh "cat .env" f > x; sh x`
 - **THEN** each command is refused, as are `(echo done; cat <<'EOF'` closed by `) | awk 1`, `if cat <<'EOF'` closed by `then :; fi | awk 1` and `cat <<'EOF' | { cat; } | awk 1` with the body `.env`: a compound command and a pipe into another program than a text reader anywhere in the call
 
 #### Scenario: A heredoc the guard cannot read
@@ -126,7 +126,7 @@ Against accidental dumps, `guard` SHALL refuse a Bash command that runs `env` or
 
 #### Scenario: The listed bypasses
 - **WHEN** `docs/hooks.md` is read
-- **THEN** it names as known bypasses brace expansion, `sh -c` with the file as a positional argument, process substitution with a quoted `)`, a heredoc marker line with an open quote, `${X:-env}`, BSD `sed r` unspaced, a pipe into or out of a compound command or into a shell's `-c` string, a case item's program behind its pattern, and, in a plain command, an interpreter's script that runs or reads the environment or a dump word another program runs from its argument (`xargs`, sed `e`, a spaced `env -S`), and, in any command, the body of a `python3` or `node` heredoc that reads the file or the environment and a file the call writes and hands to another program than a shell, or runs by its bare name
+- **THEN** it names as known bypasses brace expansion, a glob that matches the name, `sh -c` with the file as a positional argument, process substitution with a quoted `)`, a heredoc marker line with an open quote, `${X:-env}`, BSD `sed r` unspaced, a pipe into or out of a compound command or into a shell's `-c` string, a case item's program behind its pattern, and, in a plain command, an interpreter's script that runs or reads the environment or a dump word another program runs from its argument (`xargs`, sed `e`, a spaced `env -S`), and, in any command, the body of a `python3` or `node` heredoc that reads the file or the environment and a file the call writes and hands to another program than a shell, or runs by its bare name
 
 #### Scenario: Pipe walk forms outside the guard
 - **WHEN** the agent runs `echo env | (true; sh)`, `echo env | (cd /tmp && sh)`, `echo env | if true; then sh; fi`, `echo env | case x in x) sh;; esac`, `echo env | sh -c sh`, `echo env | (sh)2>/dev/null`, `echo env | (cat) | sh`, `echo env | (eval cat) | sh` or `case x in x) env;; esac`

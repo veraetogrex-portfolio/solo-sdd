@@ -2441,8 +2441,9 @@ def one_quote(x):
 
 # a word anywhere in the command, in quotes and substitutions too, that may run a text: a list of the places a shell can
 # stand at (`xargs sh`, `"$(sh x)"`, `trap 'sh x' 0`, `A="a b" sh x`) is never whole
-RUN_WORDS = re.compile(r"(?<![\w.-])(?:sh|bash|zsh|dash|ksh|csh|tcsh|fish|source|eval|alias|function|xargs|trap|builtin|parallel)(?![\w.-])"
-                       r"|(?<!\S)-(?:exec|ok)(?:dir)?\b|(?:^|[\s;&|(`{])\.\s+[^\s|;&)<>-]")
+RUN_WORDS = re.compile(r"(?<![\w.-])(?:sh|bash|zsh|dash|ksh|csh|tcsh|fish|source|eval|alias|function|xargs|trap|builtin|parallel|script"
+                       r"|stdbuf|setsid|arch|watch|noglob|nocorrect|coproc|repeat)(?![\w.-])"
+                       r"|(?<!\S)-(?:exec|ok)(?:dir)?\b|(?:^|[\s;&|(`{])\.\s+(?:--\s|[^\s|;&)<>-])")
 
 
 def runs_later(text, segs, depth=0):
@@ -2453,10 +2454,11 @@ def runs_later(text, segs, depth=0):
         return True
     for k, (spans, sep, _) in enumerate(segs):
         w = [text[s:e] for s, e in spans]
-        f = [flat(x) for x in w]
+        # `env -u X ./x`: X is no program; /usr/bin/env is env
+        f = wrapper_values_cut([os.path.basename(x) if os.path.basename(x) in WRAPPERS else x for x in map(flat, w)])
         p = cmd_start(list(f))
         # a `=` in the program word is an assignment cmd_start cannot read: `A="a b" ./x`, `A+=1 ./x`
-        if p < len(f) and f[p] not in ("[", "[[") and (re.search(r"[$`*?\[=]", w[p]) or "/" in f[p] and not re.match(r"/(?:usr/|opt/homebrew/)?s?bin/", f[p])):
+        if p < len(f) and f[p] not in ("[", "[[") and (re.search(r"^[.-]$|[$`*?\[=]", f[p]) or "/" in f[p] and not re.match(r"/(?:usr/|opt/homebrew/)?s?bin/", f[p])):
             return True
         if len(w) == 1 and sep == "(" and segs[k + 1:k + 2] and segs[k + 1][:2] == ([], ")"):  # `cat() { …`
             return True
@@ -2541,9 +2543,9 @@ def dump_text(raw, files=False):
         return raw
     try:
         segs = shell_segments(raw)
-        if segs is None or files and runs_later(raw, segs):
-            return raw
     except RecursionError:
+        return raw
+    if segs is None:
         return raw
     subst = lambda x: substitution(x) or "${" in x
     dump = lambda x: subst(x) or DUMP_WORDS.search(flat(x)) or re.search(r"[*?\[]", x)  # a glob may expand to a dump word
@@ -2590,7 +2592,11 @@ def dump_text(raw, files=False):
     for s, e in sorted(cuts):
         out += [raw[last:s], " "]
         last = e
-    return "".join(out) + raw[last:]
+    text = "".join(out) + raw[last:]
+    try:
+        return raw if files and runs_later(text, shell_segments(text)) else text
+    except RecursionError:
+        return raw
 
 
 def guard_secrets_bash(cmd, cwd, raw=None):

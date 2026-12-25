@@ -28,6 +28,7 @@ Step 2: step 1, which gives the hook the input Claude Code sends; the session ch
 - analyze: the repeat run gave 3 CRITICAL and 1 HIGH, all contradictions of wording → fixed in the deltas: the known limits are a MODIFIED Known bypasses of the Bash guard, the programs that make text count are named.
 - A written file that `python3`, `make` or another program runs in the same call → a known limit, not refused: writing a script and running it is the most frequent false refusal, and `python3 x.py` of a file written earlier passes anyway.
 - review: the first round found 7 Important, six of them ways to run a written text the guard did not list → the rule is turned round: a run word anywhere outside the text counts it, wherever it stands; 15 more of the logged false refusals stay for it.
+- review: the second round found 3 Important (`. --`, a program path behind `env -u X`, a run word inside the pattern itself) → fixed; a program that runs its argument and is on no list stays the known limit "handed to another program than a shell".
 - review: a program run by its bare name through a changed `PATH` or `hash -p`, and a written list of files another program reads (`cat $(cat l)`) → known limits, named in `docs/hooks.md`; `jq` with a program from the body joins `python3` and `node` there.
 - The plan and the implementation go in one PR: one change made in one session, no other change waits for its plan.
 - An unquoted marker stays counted: the shell expands its body.
