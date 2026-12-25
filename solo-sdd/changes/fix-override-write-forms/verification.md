@@ -1,0 +1,23 @@
+## Live Scenario
+
+1. `/usr/bin/python3 tests/stands/override-write-forms.py`: the real hook by its entry point (`work_hooks.py guard`, a PreToolUse JSON on stdin) in a temporary home refuses every form of the two refusing scenarios and passes the third; no form is run in a shell. On the pinned base 430a8ad the forms with shell signs pass. The last line is `<n> of <n> checks passed`.
+
+## Needs
+
+none
+
+## Fallback
+
+none
+
+## Result
+
+<!-- Filled during apply: date, what was run, what was observed. -->
+
+## Not Verified
+
+<!-- Filled during apply: what stayed unproven and why. Write: nothing - if all proven. -->
+
+## Decisions Without Owner
+
+- The forms are tested as strings given to the hook, never run in a shell.
