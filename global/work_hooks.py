@@ -628,6 +628,7 @@ INTEGRATION_FIELDS = {"name": None, "about": None, "points": None, "command": ""
                       "requires": "", "mode": "advice", "missing": "warn", "timeout": "120", "output": "20", "tags": ""}
 INTEGRATION_CHOICES = {"mode": ("gate", "advice"), "missing": ("warn", "fail")}
 INTEGRATION_MAX_BYTES = 65536
+INTEGRATION_MAX_DIGITS = 9  # of timeout and output: int() of a longer run may raise, a larger wait overflows
 INTEGRATION_PROGRAM_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+-"
 
 
@@ -668,9 +669,10 @@ def _integration_value(key, value, folder, base):
             raise IntegrationError("%s takes %s, not %r" % (key, ", ".join(INTEGRATION_CHOICES[key]), value))
         return value
     if key in ("timeout", "output"):
-        if not (value.isascii() and value.isdigit()) or int(value) < 1:
-            raise IntegrationError("%s takes a whole number from 1, not %r" % (key, value))
-        return int(value)
+        digits = value.lstrip("0")
+        if not (value.isascii() and value.isdigit()) or not 1 <= len(digits) <= INTEGRATION_MAX_DIGITS:
+            raise IntegrationError("%s takes a whole number from 1 to %s, not %r" % (key, "9" * INTEGRATION_MAX_DIGITS, value))
+        return int(digits)
     if key == "requires":
         if value.startswith("-") or any(c not in INTEGRATION_PROGRAM_CHARS for c in value):
             raise IntegrationError("requires takes one program name, not %r" % value)
@@ -782,12 +784,15 @@ def find_integrations(root, home, sources=INTEGRATION_SOURCES):
     out, seen = [], set()
     for source, rel in sources:
         base = os.path.join(home, rel[2:]) if rel.startswith("~/") else os.path.join(root, rel)
-        if not os.path.lexists(base):
-            continue
         try:
+            try:
+                os.lstat(base)
+            except (FileNotFoundError, NotADirectoryError):
+                continue  # only these say it is absent: a closed folder above it is an error
             if not os.path.isdir(base):
                 raise OSError("not a folder")
             names = sorted(os.listdir(base))
+            os.stat(os.path.join(base, "."))  # listed but not searchable: a folder in it would look like a plain file
         except OSError as e:
             out.append({"name": "", "source": source, "dir": base, "file": rel, "shadowed": False, "fields": None,
                         "error": "%s: %s" % (rel, e.strerror or e)})
@@ -923,9 +928,10 @@ def base_ref(root):
 
 
 def changed_files(root):
-    """Sorted paths from the root that differ between the working copy and base_ref, untracked not ignored included."""
+    """Sorted paths from the root that differ between the working copy and base_ref, untracked not ignored included; a
+    renamed file by both its paths."""
     ref = base_ref(root)
-    out = git(root, "diff", "--name-only", "-z", "--relative", ref) if ref else git(root, "ls-files", "-z")
+    out = git(root, "diff", "--name-only", "--no-renames", "-z", "--relative", ref) if ref else git(root, "ls-files", "-z")
     out += git(root, "ls-files", "--others", "--exclude-standard", "-z")
     return sorted({os.fsdecode(p) for p in out.split(b"\0") if p})
 # tree-hash:end
@@ -958,6 +964,14 @@ def recent_errors(path, days=7):
 # errors:end
 
 
+def bundled_source():
+    """The bundled source of find_integrations as a tuple of one, by the `_source` that solo-sdd install and sync.py push
+    record in state.json (this file is laid out alone); () when it is not recorded or holds no integrations/ folder."""
+    source = read_json(os.path.join(HOME, ".local", "share", "solo-sdd", "state.json")).get("_source")
+    path = os.path.join(source, "integrations") if isinstance(source, str) and os.path.isabs(source) else ""
+    return (("bundled", path),) if os.path.isdir(path) else ()
+
+
 def cmd_context(inp):
     cwd = os.path.realpath(inp.get("cwd") or os.getcwd())
     root = git_root(cwd)
@@ -969,9 +983,12 @@ def cmd_context(inp):
     if cwd != os.path.realpath(HOME) and process_root(top) == "solo-sdd":
         try:  # its own guard, before the long parts the context limit cuts: a broken read is logged, the rest stays
             listed = listed_names(parse_settings(read_settings_text(top)).get(LISTED, ""))
-            errors = integration_errors(find_integrations(top, HOME), listed, SETTINGS_FILE)
+            sources = INTEGRATION_SOURCES + bundled_source()
+            errors = integration_errors(find_integrations(top, HOME, sources), listed, SETTINGS_FILE)
             if errors:
-                parts.append("integration errors: %s%s" % (errors[0][1], "; %d in all" % len(errors) if len(errors) > 1 else ""))
+                lost = sources == INTEGRATION_SOURCES and errors[0][1].endswith(NOWHERE)
+                parts.append("integration errors: %s%s%s" % (errors[0][1], "; bundled integrations not found, "
+                             "solo-sdd install records their folder" if lost else "", "; %d in all" % len(errors) if len(errors) > 1 else ""))
         except Exception as e:
             log_error("context integrations", e)
     if cwd != os.path.realpath(HOME):

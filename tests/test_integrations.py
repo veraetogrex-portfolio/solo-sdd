@@ -124,6 +124,11 @@ class FieldDefaults(Project):
             self.assertIn("integration:5: " + word, self.refused(base + line + "\n"), line)
         self.assertIn("points takes", self.refused(base.replace("checks", "checks, checks")))
         self.assertIn("points takes", self.refused(base.replace("checks", "deploy")))
+        for key in ("timeout", "output"):  # the bounds
+            line = base + key + ": "
+            self.assertEqual(I.parse_integration(line + "00999999999\n", "marker-check", "x")[key], 999999999)
+            self.assertIn("integration:5: %s takes a whole number from 1 to 999999999" % key,
+                          self.refused(line + "1000000000\n"))
         got = I.parse_integration(base + "applies: *.py, src/**\ntimeout: 007\nmode: gate\n", "marker-check", "x")
         self.assertEqual((got["applies"], got["timeout"], got["mode"]), (["*.py", "src/**"], 7, "gate"))
 
@@ -375,6 +380,28 @@ class BrokenDescriptionRefused(Project):
     def test_broken_description_refused_a_wrong_mode(self):
         msg = self.refused(MARKER + "mode: strict\n")
         self.assertEqual(msg, "solo-sdd/integrations/marker-check/integration:5: mode takes gate, advice, not 'strict'")
+
+    def test_broken_description_refused_a_number_too_long(self):
+        make(self.owner_dir, "dup-scan", DUP)
+        self.config("integrations: dup-scan, marker-check\n")
+        for digits in (401, 5001):  # float overflow; the int() limit of Python 3.11
+            make(self.proj_dir, "marker-check", MARKER + "timeout: " + "9" * digits + "\n")
+            where = "solo-sdd/integrations/marker-check/integration:5: timeout takes"
+            code, out = self.cli("list")
+            self.assertEqual(code, 1)
+            self.assertIn("dup-scan owner enabled checks: finds copied code", out.splitlines())
+            self.assertIn("marker-check project broken: " + where, out)
+            rows = list(doctor._integrations(self.root, self.home))
+            self.assertEqual([(level, name) for level, name, _ in rows],
+                             [("fail", "integration marker-check"), ("ok", "integration dup-scan")])
+            self.assertTrue(rows[0][2].startswith(where), rows)
+            subprocess.run(["git", "init", "-q", self.root], check=True, stdin=subprocess.DEVNULL)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = integration_run.run(["--point", "checks"], self.root, self.home)
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL marker-check: " + where, buf.getvalue())
+            self.assertIn(" dup-scan: ", buf.getvalue())
 
     def test_lines(self):
         self.assertTrue(self.refused(MARKER[:19] + "just words\n").endswith('integration:2: not "key: value"'))

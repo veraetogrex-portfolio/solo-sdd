@@ -142,6 +142,27 @@ class CheckCommand(Project):
         code, out = self.check("--point", "checks", "--changed")
         self.assertEqual((code, out.splitlines()[1:]), (0, ["FAIL marker-check: committed.py", "  untracked.py"]), out)
 
+    def test_both_names_of_a_renamed_file(self):
+        """Requirement: Both names of a renamed file."""
+        self.integration("applies: *.py\n", body="cat\nexit 1\n", text=MARKER + "mode: advice\n")
+        self.integration("applies: *.py\n", text="name: notes\nabout: a\npoints: review\nmaterial: check.sh\n")
+        self.config("integrations: marker-check, notes\ndelivery.base: main\n")
+        write(os.path.join(self.root, "r.py"), "one\ntwo\nthree\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "base files")
+        git(self.root, "checkout", "-q", "-b", "work")
+        git(self.root, "mv", "r.py", "r.txt")
+        for state in ("staged", "committed"):
+            with self.subTest(state):
+                if state == "committed":
+                    git(self.root, "commit", "-q", "-m", "renamed")
+                shutil.rmtree(R.repo_dir(self.root, self.home), ignore_errors=True)  # both states have one tree
+                code, out = self.check("--point", "checks", "--changed")
+                self.assertEqual((code, out.splitlines()[1:]), (0, ["FAIL marker-check: r.py", "  r.txt"]), out)
+                code, out = self.check("--point", "review", "--changed")
+                self.assertEqual(code, 0, out)
+                self.assertTrue(out.startswith("MATERIAL notes: "), out)
+
     def test_check_command_points_that_hand_material_run_nothing(self):
         self.assertEqual(self.check("--point", "review"), (0, "no integrations enabled\n"))
         self.assertIsNone(R.run(["--point", "audit", "--change", "x"], self.root, self.home))
