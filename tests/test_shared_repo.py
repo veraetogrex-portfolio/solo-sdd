@@ -230,7 +230,7 @@ def group_left(group):
 
 
 LIMIT = 1 << 16
-SELF_COPY = "echo x > n; cat n >> n"  # endless on macOS; GNU cat refuses to copy a file into itself
+SELF_COPY = "echo x > n; cat n >> n"  # with no size limit endless on macOS; GNU cat refuses to copy a file into itself
 SCRIPT_PARTS = ["echo a", "sleep 0.1", "true | cat", "(sleep 0.1; echo b)", "false", SELF_COPY, "yes"]
 DRAWN = st.lists(st.tuples(st.sampled_from(SCRIPT_PARTS), st.sampled_from(["", " &"])), min_size=1, max_size=4)
 
