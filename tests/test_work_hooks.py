@@ -2368,7 +2368,8 @@ TEXT_REFUSED = [SUB + c for c in (
                                                        "echo ${X:-\"}\" <<'E'", "cat <<'E' \\", "cat <<<'E'", "cat <<'E' '", "case x in x) cat <<'E'")] + [
     SUB + "cat <\\\n<'A'\ncat <<'E'\nA\ncat .env\nE",
     SUB + "cat <<'A-B'\ncat <<'E'\nA-B\ncat .env\nE", SUB + "cat <<'E'x\nE\ncat .env\nEx\nE", SUB + "cat <<'E'\nsee .env",
-    SUB + "cat > timeout <<'E'\ncat .env\nE\nchmod +x timeout; ./timeout", SUB + "cat <<'E'\nE \ncat .env", SUB + "cat <<'E' \\\ncat .env\nE\n", SUB + "cat <<'E' '\ncat .env\nE\n'", SUB + "cat <<'E' |\ncat .env\nE\n"]
+    SUB + "cat > timeout <<'E'\ncat .env\nE\nchmod +x timeout; ./timeout", SUB + "cat > bin/x <<'E'\ncat .env\nE\n./bin/x",
+    SUB + "cat > ~/bin/x <<'E'\ncat .env\nE\nenv -u X ~/bin/x", SUB + "cat > bin/x <<'E'\ncat .env\nE\nA=1 .venv/bin/x", SUB + "cat <<'E'\nE \ncat .env", SUB + "cat <<'E' \\\ncat .env\nE\n", SUB + "cat <<'E' '\ncat .env\nE\n'", SUB + "cat <<'E' |\ncat .env\nE\n"]
 # lines of the drawn scripts of the property test: openings with their pipelines, closings, quotes, groups; no line runs its own script
 SCRIPT_HEADS = ["cat "] * 4 + ["tee n ", "bash ", "(cat ", "{ cat ", "echo x; cat ", "echo \"$(cat ", "# cat ", "echo a # ; cat ", "(echo done; cat ", "if cat ", "echo 'a ", "cat() { sh; }; cat "]
 SCRIPT_MARKS = ["<<'E'"] * 6 + ['<<"E"', "<<-'E'", "<<E", "<<'E'x", "<<'A-B'", "<<\\E"]

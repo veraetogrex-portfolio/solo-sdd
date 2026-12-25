@@ -30,6 +30,7 @@ Step 2: step 1, which gives the hook the input Claude Code sends; the session ch
 - review: the first round found 7 Important, six of them ways to run a written text the guard did not list → the rule is turned round: a run word anywhere outside the text counts it, wherever it stands; 15 more of the logged false refusals stay for it.
 - review: the second round found 3 Important (`. --`, a program path behind `env -u X`, a run word inside the pattern itself) → fixed; a program that runs its argument and is on no list stays the known limit "handed to another program than a shell".
 - review: the third round found 1 Important (a written file named like a wrapper, `./timeout`) → fixed: only a program of a system folder is taken by its name.
+- review: the fourth round found 1 Important, brought by that fix (`./bin/x` read as a system program) → the system folder is matched from the start of the path.
 - review: a program run by its bare name through a changed `PATH` or `hash -p`, and a written list of files another program reads (`cat $(cat l)`) → known limits, named in `docs/hooks.md`; `jq` with a program from the body joins `python3` and `node` there.
 - The plan and the implementation go in one PR: one change made in one session, no other change waits for its plan.
 - An unquoted marker stays counted: the shell expands its body.
