@@ -97,6 +97,10 @@ A test that finds which files import a module reads the imports with `ast`, thro
 
 A refusal the service words as the feature not being in the account's plan is that program's own word for absent, not a failed read: `sdd-pr.py` read GitHub's 403 "Upgrade to GitHub Pro or make this repository public" on the branch rules of a private repository on GitHub Free as "rules not read", so under `delivery.require-ci: off` `wait` gave `infra` instead of `none` and `merge` refused three PRs in a row (2026-12-23); it now counts as no rulesets, while any other 403 stays unread.
 
+A check and the writer it guards read one document through one reader: `validate` read a delta with its HTML comments and `archive` without, so a change whose only requirement was commented out passed and archived nothing, and `archive` read the main spec with its comments, so a delta could write into a comment and drop its closing sign (2026-12-25, fix-commented-delta). A writer that cuts such a document in parts also refuses a comment that crosses a cut, and rereads what it is about to write.
+
+Line in `AGENTS.md` until 2026-12-25: A reader of a format, arguments or another program's output reads it by that program's own rules (each record by its kind, imports by `ast`, a plan 403 as absence), refuses broken input before any side effect, and never drops an entry silently, in failure text too, or reads a failed call as empty.
+
 Line in `AGENTS.md` until 2026-12-23 (rules-upgrade-403): A reader of a format, of arguments or of another program's output reads it by that program's own rules (each record by its kind, Python imports by `ast`), refuses broken input before its first side effect, and never drops an entry silently, in its failure text too, or reads a failed call as empty.
 
 Line in `AGENTS.md` until 2026-12-23: A reader of a format, of a command's arguments or of another program's output reads it by that program's own rules and options (each record by its documented kind, a JSONL line split only where its writer ends one), refuses broken or unknown input before its first side effect, and never skips an entry silently or takes a failed call for an empty answer.

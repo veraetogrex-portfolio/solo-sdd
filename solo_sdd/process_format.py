@@ -70,11 +70,11 @@ def read_lines(path):
     return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
-def read_doc(path):
-    """Lines of a process document with HTML comments blanked: a comment never counts as a header, task or text.
+def blank_comments(lines):
+    """The lines with HTML comments blanked, one for one: a comment never counts as a header, task or text.
     `<!--` inside a code block or an inline code span is code, not a comment; an unclosed comment runs to the end."""
     out, comment, fence = [], False, None
-    for line in read_lines(path):
+    for line in lines:
         if fence:
             out.append(line)
             m = FENCE_CLOSE.match(line)
@@ -99,7 +99,15 @@ def read_doc(path):
             kept += line[pos:t.start()] if t.group() == "<!--" else line[pos:t.end()]
             comment, pos = t.group() == "<!--", t.end()
         out.append(kept)
+        m = FENCE_OPEN.match(kept)  # a fence right after a closing sign: fence_mask reads the blanked line
+        if m:
+            fence, comment = m.group(1), False
     return out
+
+
+def read_doc(path):
+    """Lines of a process document with its HTML comments blanked."""
+    return blank_comments(read_lines(path))
 
 
 def fence_mask(lines):
@@ -207,7 +215,7 @@ def check_spec(path, rel, is_delta, skip=frozenset(), max_len=None):
     """Errors of one main spec or delta: length, scenario presence and steps, delta section, header space;
     max_len is (limit, source), the default limit when None."""
     max_len = max_len or limit(LENGTH_KEY)
-    lines = read_lines(path)
+    lines = read_doc(path)
     mask = fence_mask(lines)
     errs = []
     blocks = delta_blocks(lines, mask) if is_delta else main_blocks(lines, mask)
@@ -287,7 +295,7 @@ def guarded(fn, path, root, *args):
 def has_delta(path):
     """True when a delta file holds a requirement or a RENAMED entry; an unreadable one counts (check_spec reports it)."""
     try:
-        lines = read_lines(path)
+        lines = read_doc(path)
     except (OSError, UnicodeDecodeError):
         return True
     return any(not m and (DELTA_REQ.match(l) or RENAMED_FROM.match(l)) for l, m in zip(lines, fence_mask(lines)))
@@ -395,7 +403,7 @@ def changed_by_open(changes):
     for c in changes:
         for p in c.glob("specs/*/spec.md"):
             try:
-                lines = read_lines(p)
+                lines = read_doc(p)
             except (OSError, UnicodeDecodeError):
                 continue  # check_spec reports it
             for name, _, _ in delta_blocks(lines, fence_mask(lines), CHANGED):
