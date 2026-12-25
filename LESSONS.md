@@ -231,9 +231,13 @@ Line in `AGENTS.md` until 2026-12-24: Git skips, overwrites or removes an ignore
 
 Refined 2026-12-24 (`fix-review-rules-base-source`): `review-rules` refused a moved `delivery.base` only when git listed `solo-sdd/config` as changed, and git lists neither an ignored file nor one the change drops from the index, so an ignored worktree copy moved the base of its own review unseen. A gate over a file git may not track compares the copy with one outside the change (here the main checkout's), and decides "tracked" by the index, which is what git's listings use.
 
+Line in `AGENTS.md` until 2026-12-25: Git skips, overwrites or removes an ignored file silently, so a step that moves or drops the tree (merge, rebase, reset, abort, mirror, removal) is checked for deleting an ignored copy, a guard using git's untracked list, no gate trusts git's diff for one, and each file a fixture needs is tracked.
+
+Refined 2026-12-25 (`light/hook-git-locks`): the steps that move or drop the tree are merge, rebase, reset, abort, mirror and removal. A git read also writes: `git status` holds the optional `.git/index.lock` through its whole walk, and the hooks killed it by their 5 s limit on an overloaded machine, so the empty lock stayed and every later commit failed. A git read with a time limit, or in a process that may be killed, runs with `GIT_OPTIONAL_LOCKS=0`; `git diff` takes the lock with it too (git 2.54), to refresh the index of files whose time changed and content did not.
+
 Refined 2026-12-25 (`fix-eval-copy-archive`): the fixture of `sdd-eval.py setup` ignored the whole `solo-sdd/`, so no test saw that on a project that keeps the archive in git the checkout of the base brings every other change into the replay copy. Code that copies, moves or checks out the process tree is tested on a project that ignores the tree and on one that tracks it.
 
-Line in `AGENTS.md` until 2026-12-25: Git skips, overwrites or removes an ignored file silently, so a step that moves or drops the tree (merge, rebase, reset, abort, mirror, removal) is checked for deleting an ignored copy, a guard using git's untracked list, no gate trusts git's diff for one, and each file a fixture needs is tracked.
+Line in `AGENTS.md` until the merge of `fix-eval-copy-archive` (2026-12-25): Git acts on files silently: it skips, overwrites or removes an ignored one, so a step that moves or drops the tree is checked for deleting an ignored copy, a guard using git's untracked list, no gate trusts git's diff for one, fixture files are tracked; a git read that may be killed takes no lock.
 
 ### work-bounds-in-cpu-time
 
