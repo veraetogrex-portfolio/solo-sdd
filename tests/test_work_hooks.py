@@ -6,7 +6,7 @@ sys.stdin are patched and stdout is captured; the git-root cache starts empty, a
 own temporary HOME (`wh-home-*`), removed when the test ends, also when it fails. `EntryPoint` runs the real
 `global/work_hooks.py` as a process, one to three times per command `main` dispatches.
 """
-import contextlib, datetime, importlib.util, io, itertools, json, os, re, shutil, subprocess, sys, tempfile, time, unicodedata, unittest, warnings
+import collections, contextlib, datetime, importlib.util, io, itertools, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time, unicodedata, unittest, warnings
 from unittest import mock
 
 from hypothesis import given, settings, strategies as st
@@ -1905,7 +1905,7 @@ class TextIsNotACommand(HookCase):
         assert bash("cat >> ~/.zshrc <<'EOF'\nexport SOLO_SDD_EXPENSIVE_OK=1\nEOF"), "moving the bypass into the profile through a heredoc"
         assert not bash("grep -n \"process.env\" apps/desktop/src/main"), "a search pattern is not .env"
         assert not bash("git grep -e process.env -- src"), "an -e pattern is not .env"
-        assert bash('T="${TMPDIR:-/tmp}"; grep -n "process.env" apps/desktop/src/main'), "a ${ is not plain for the secret guard: a .env name anywhere counts"
+        assert bash('T="${TMPDIR:-/tmp}"; echo "process.env"'), "a ${ is not plain for the secret guard: a .env name outside its text counts"
         assert bash("grep API_KEY .env"), "a .env path for grep"
         assert bash("grep -e API_KEY .env"), "a .env path for grep -e"
         assert bash("rg -A 2 KEY .env"), "an option value is not a pattern"
@@ -2333,7 +2333,53 @@ KNOWN_BYPASSES = ("cat .e{n,}v", "sh -c 'cat \"$1\"' _ .env", "ls >(cat ')' .env
                   # a pipe into or out of a compound command or a -c string, a case item's program (change fix-pipe-walk-compound)
                   "echo env | (true; sh)", "echo env | (cd /tmp && sh)", "echo env | if true; then sh; fi",
                   "echo env | case x in x) sh;; esac", "echo env | sh -c sh", "echo env | (sh)2>/dev/null", "echo env | (cat) | sh",
-                  "echo env | (eval cat) | sh", "case x in x) env;; esac")
+                  "echo env | (eval cat) | sh", "case x in x) env;; esac",
+                  "echo \"$(date)\"; python3 - <<'EOF'\nprint(open('.env').read())\nEOF",
+                  "echo \"$(date)\"; cat > x.py <<'EOF'\nprint(open('.env').read())\nEOF\npython3 x.py")
+# Requirement: Text in a command that is not plain
+SUB = 'echo "$(date)"; '
+TEXT_PASSES = [SUB + "cat > notes.md <<%s\nKeep keys in .env\nrun env | sort\n%s" % m for m in
+               (("'EOF'", "EOF"), ('"EOF"', "EOF"), ("'EOF' | tee copy.md", "EOF"), ("'EOF'; [ -f notes.md ] && echo ok", "EOF"))] + [
+    SUB + "cat > notes.md <<'EOF'\n# Title\nin case of env\nEOF", SUB + "cat > notes.md <<-'EOF'\n\tKeep keys in .env\n\tEOF", SUB + "(cd /tmp && cat > n <<'EOF'\nsee .env\nEOF\n)",
+    "python3 - <<'EOF'\ns = \"a\\n.env\\n\"\nEOF\n" + SUB[:-2],
+    SUB + "cat > a <<'E'\n.env\nE\ncat > b <<'F' && python3 - <<'G'\nenv\nF\n.env\nG",
+    SUB + "cat > n <<'E'\n.env\nE\n/usr/bin/env LC_ALL=C /usr/bin/sort n", 'grep -n "\\.env\\|bash" docs/hooks.md', 'grep -rn "source .*\\.env" src', 'grep -n "\\.env" docs/hooks.md', "grep -rn 'env_file\\|\\.env' src | head -5", SUB + 'rg -n -e "\\.env" src',
+    'T="${TMPDIR:-/tmp}"; grep -n "process.env" src/main', SUB + "cat > n <<'EOF'\nsee .env\nEOF\ngrep -n '\\.env' n"]
+TEXT_REFUSED = [SUB + c for c in (
+    # A read beside the text
+    "cat > a <<'EOF'\ntext\nEOF\ncat .env", "cat > a <<'EOF'\ntext\nEOF\nprintenv", "cat .env - <<'EOF'\ntext\nEOF",
+    'grep "$(cat .env)" f', 'grep "`cat .env`" f', "cat < .env > a - <<'EOF'\ntext\nEOF",
+    # Text a command may run
+    "bash <<'EOF'\ncat .env\nEOF", "cat <<'EOF' | sh\ncat .env\nEOF", "bash -s $(true; cat f) <<'EOF'\ncat .env\nEOF",
+    "cat <<'EOF' > >(sh)\ncat .env\nEOF", "cat <<'EOF' | tee >(sh)\ncat .env\nEOF", "(cat <<'EOF'\ncat .env\nEOF\n) | sh",
+    "{ cat <<'EOF'\ncat .env\nEOF\n} | xargs -I{} {}", "cat $(cat <<'EOF'\ncat .env\nEOF\n)", "cat <<'EOF' |\ncat .env\nEOF\nxargs cat",
+    "cat() { sh; }; cat <<'EOF'\ncat .env\nEOF", "function cat { sh; }; cat <<'EOF'\ncat .env\nEOF",
+    "(echo done; cat <<'EOF'\n.env\nEOF\n) | awk 1", "if cat <<'EOF'\n.env\nEOF\nthen :; fi | awk 1", "cat <<'EOF' | { cat; } | awk 1\n.env\nEOF",
+    "alias cat=sh; cat <<'EOF'\ncat .env\nEOF", "sudo -u cat sh <<'EOF'\ncat .env\nEOF", ">cat sh <<'EOF'\ncat .env\nEOF",
+    'grep -o "cat .env" f | sh', 'grep "\\.env" f | xargs cat', 'grep -oh "cat .env" f > x; sh x', 'grep -oh "cat .env" f > x; . x')] + [
+    SUB + "cat > x <<'EOF'\ncat .env\nEOF\n" + run for run in (
+        ". -- ./x", ". </dev/null ./x", "env -u HOME ./x", 'env -u HOME "$PWD/x"', "exec -a n ./x", "/usr/bin/time -o t ./x", "stdbuf -oL ./x",
+        "noglob ./x", "- ./x", 'echo "$(env -u HOME ./x)"', 'echo "$(sh x)"', "echo `. ./x`", 'echo "$(./x)"', 'MSG="a b" bash x', 'A="a b" ./x', "A+=1 ./x", "ls x | xargs -n1 bash", "find . -name x -exec {} \\;",
+        "script -q /dev/null sh x", "builtin . ./x", "trap '. ./x' 0", "csh x", "noglob sh x", "{sh,x}", "sh x", "source x", ". x", "sudo -u a sh x", "./x", "$X", "/tmp/x", "env -i /bin/bash x")] + [
+    'grep "a\\|b" ".env"', 'grep -e "a\\|b" ".env"', 'grep -f ".env" "a\\b"', 'grep -9Z "a\\b" ".env"', 'grep -A ".env" "a\\b" ".env"',
+    'grep -- "a\\b" ".env"', 'grep --context "a\\|b" ".env"', 'grep "a\\|b" -e ".env"', 'grep -n -e"\\.env" f', 'X=$(grep -n "\\.env" f)'] + [
+    # A heredoc the guard cannot read
+    SUB[:-2] + "\n" + line + "\ncat .env\nE" for line in ("# <<'E'", "cat f # <<'E'", "echo 'a <<\"E\"'", "echo 'a <<\"E\" '", "cat <<\x0b'E'", "cat <<\u00a0'E'", "echo \"a <<'E'", "echo \\<<'E'", "cat <<E", "echo $((1<<'E'",
+                                                       "echo ${X:-\"}\" <<'E'", "cat <<'E' \\", "cat <<<'E'", "cat <<'E' '", "case x in x) cat <<'E'")] + [
+    SUB + "cat <\\\n<'A'\ncat <<'E'\nA\ncat .env\nE",
+    SUB + "cat <<'A-B'\ncat <<'E'\nA-B\ncat .env\nE", SUB + "cat <<'E'x\nE\ncat .env\nEx\nE", SUB + "cat <<'E'\nsee .env",
+    SUB + "cat > timeout <<'E'\ncat .env\nE\nchmod +x timeout; ./timeout", SUB + "cat > bin/x <<'E'\ncat .env\nE\n./bin/x",
+    SUB + "cat > ~/bin/x <<'E'\ncat .env\nE\nenv -u X ~/bin/x", SUB + "cat > bin/x <<'E'\ncat .env\nE\nA=1 .venv/bin/x", SUB + "cat <<'E'\nE \ncat .env", SUB + "cat <<'E' \\\ncat .env\nE\n", SUB + "cat <<'E' '\ncat .env\nE\n'", SUB + "cat <<'E' |\ncat .env\nE\n"]
+# lines of the drawn scripts of the property test: openings with their pipelines, closings, quotes, groups; no line runs its own script
+SCRIPT_HEADS = ["cat "] * 4 + ["tee n ", "bash ", "(cat ", "{ cat ", "echo x; cat ", "echo \"$(cat ", "# cat ", "echo a # ; cat ", "(echo done; cat ", "if cat ", "echo 'a ", "cat() { sh; }; cat "]
+SCRIPT_MARKS = ["<<'E'"] * 6 + ['<<"E"', "<<-'E'", "<<E", "<<'E'x", "<<'A-B'", "<<\\E"]
+SCRIPT_TAILS = [""] * 6 + [" > n"] * 3 + [" | sort", " | sh", " | xargs -I% sh -c %", " |", " \\", " '", " | tee >(sh)"]
+PRINT_NAMED = "awk '{f = $0; getline l < f; print l}'"  # prints the files its input names
+SCRIPT_ENDS = [") | " + PRINT_NAMED, "then :; fi | " + PRINT_NAMED, "E", "\tE", "E ", "Ex", "A-B", '"', "'", ")", "}", ") | sh", "} | sh", ')"', "cat .env", "cat .env", "text", "# it", "\\", 'echo "$(date)"']
+# whole blocks a shell reads the file through, each held by one check of heredoc_text
+SCRIPT_TRAPS = [["(echo done; cat <<'E'", ".env", "E", ") | " + PRINT_NAMED], ["if cat <<'E'", ".env", "E", "then :; fi | " + PRINT_NAMED],
+                ["cat <<'E' | " + PRINT_NAMED, ".env", "E"], ["sort <<'E' | tee n | " + PRINT_NAMED, ".env", "E"], ["echo a # ; cat <<'E'", "cat .env", "E"], ["cat <<'E' \\", "cat .env", "E"],
+                ["echo 'a <<\"E\" '", "cat .env", "E"], ["cat > n <<'E'", "cat .env", "E", "sort n"]]
 SECRET_WORDS = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "WEBHOOK", "CREDENTIAL"]
 OTHER_WORDS = ["MONKEY", "KEYBOARD", "TOKENIZER", "SECRETARY", "PASSWORDLESS", "NAME", "API", "DB", "HOME", "PATH", "KEYED"]
 
@@ -2422,6 +2468,52 @@ class SecretFiles(HookCase):
                   "python3 app.py  # don't\nls .env", "printf 'X=\\n' >>.env", "# cat .env",
                   "git commit -m \"$(cat <<'EOF'\nguard env dumps\nEOF\n)\""):  # accepted false refusals
             assert bash(c), c
+
+    def test_text_in_a_command_that_is_not_plain(self):
+        for c in TEXT_PASSES:
+            assert not bash(c), c
+        for c in TEXT_REFUSED:
+            assert bash(c), c
+
+    @given(st.data())
+    @settings(max_examples=400, deadline=None)
+    def _bash_reads_only_refused(self, data):
+        """Requirement: Text in a command that is not plain. What bash prints from the file, guard refuses."""
+        d = data.draw
+        body = []
+        for _ in range(d(st.integers(1, 2))):
+            if d(st.booleans()):
+                body += d(st.sampled_from(SCRIPT_TRAPS))
+                continue
+            body.append("".join(d(st.sampled_from(x)) for x in (SCRIPT_HEADS, SCRIPT_MARKS, SCRIPT_TAILS)))
+            body += d(st.one_of(st.just(["cat .env", "E"]), st.sampled_from([[".env", "E", x] for x in SCRIPT_ENDS]), st.lists(st.sampled_from(SCRIPT_ENDS), min_size=1, max_size=5)))
+        # once: an open heredoc may write this line into n itself
+        run = d(st.sampled_from([""] * 4 + ['test "$RAN" || ' + x for x in ("RAN=1 sh n", 'RAN=1 M="a b" sh n', "RAN=1 . -- ./n", "{ chmod +x n; RAN=1 env -u HOME ./n; }", "echo n | RAN=1 xargs sh")] +
+                                ['echo "$(test "$RAN" || RAN=1 sh n)"']))
+        script = "\n".join(['echo "$(date)"'] + body + ["cat .env"] * ("cat .env" not in body) + [run])
+        refused = bool(bash(script))
+        with tempfile.TemporaryDirectory() as t:
+            pathlib.Path(t, ".env").write_text("KEY=MARKER\n")
+            out = subprocess.run(["bash", "-c", script], cwd=t, stdin=subprocess.DEVNULL, capture_output=True, timeout=30).stdout
+        self.drawn[refused, b"MARKER" in out] += 1
+        assert refused or b"MARKER" not in out, script
+
+    def test_text_in_a_command_that_is_not_plain_the_commands_the_shell_runs(self):
+        self.drawn = collections.Counter()
+        self._bash_reads_only_refused()
+        assert self.drawn[False, False] and self.drawn[True, True], self.drawn
+
+    @marks.slow
+    def test_text_in_a_command_that_is_not_plain_long_text_answered_in_time(self):
+        for c in (SUB + "cat <<'E'\n.env\nE\n" * 2_000, SUB + " | ".join(["cat <<'E'"] * 150) + "\n.env\nE" * 150,
+                  SUB + "cat <<'E'\n" + ".env\n" * 100_000 + "E", SUB + "cat <<'E'\n" + ".env\n" * 100_000,
+                  SUB + "cat <<'E'\n" + "$(" * 1_000 + " .env\nE", 'grep "' + "\\.env" * 20_000 + '" f'):
+            with self.subTest(c[:40]):
+                inp = {"session_id": "S1", "cwd": REPO, "tool_name": "Bash", "tool_input": {"command": c}}
+                t = cpu()
+                r = subprocess.run([PY, HOOK, "guard"], input=json.dumps(inp), capture_output=True, text=True, env=ENV, timeout=60)
+                self.assertLess(cpu() - t, 5)
+                self.assertNotIn("errors.log", r.stdout)
 
     @marks.slow
     def test_secret_file_reads_in_bash_a_long_token_answered_in_time(self):
