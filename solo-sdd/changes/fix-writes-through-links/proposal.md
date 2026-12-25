@@ -9,7 +9,7 @@ A cloned repository or a merged pull request can hold symlinks, and three comman
 ## What Changes
 
 - `archive` writes through a new file of its own and refuses a spec that is a link or lies under one.
-- `init`, `integrations enable` and `disable`, and `ignore --write` refuse a file whose real place is outside the project; a link inside the project, such as `CLAUDE.md` to `AGENTS.md`, keeps working.
+- `init`, `new`, `config set` and `unset`, the settings screen, `integrations enable` and `disable`, `ignore --write`, `migrate-agents --write` and the result line of `check` refuse a file whose real place is outside the project or in its `.git` folder; a link inside the project, such as `CLAUDE.md` to `AGENTS.md`, and a project reached through a link keep working; `docs/cli.md` says so.
 
 ## Capabilities
 
@@ -21,7 +21,7 @@ A cloned repository or a merged pull request can hold symlinks, and three comman
 
 ## Impact
 
-`solo_sdd/process_cli.py`, `solo_sdd/init.py`, `solo_sdd/cli.py`, `solo_sdd/layout.py`, `solo_sdd/integration_run.py`, `docs/cli.md`, `tests/test_process_cli.py`, `tests/test_init.py`, `tests/test_cli.py`, `tests/stands/writes-through-links.py`
+`solo_sdd/process_cli.py`, `solo_sdd/init.py`, `solo_sdd/cli.py`, `solo_sdd/settings.py`, `solo_sdd/integration_run.py`, `docs/cli.md`, `tests/test_process_cli.py`, `tests/test_init.py`, `tests/test_cli.py`, `tests/test_integration_points.py`, `tests/test_settings_ui.py`, `tests/stands/writes-through-links.py`
 
 ## Out of Scope
 

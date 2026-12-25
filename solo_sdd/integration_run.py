@@ -249,6 +249,9 @@ def result_file(tree, name, point):
     if not pf.CHANGE_ID.fullmatch(name) or name == "archive" or not folder.is_dir():
         raise CheckError("no change %s in %s/changes" % (name, pf.TREE))
     path = folder / "verification.md"
+    why = settings.link_out(str(tree.parent), path.relative_to(tree.parent).as_posix())
+    if why:
+        raise CheckError(why)
     try:
         if not path.is_file():
             raise ValueError("no such file")
@@ -264,8 +267,7 @@ def write_result(path, point, tree, entry, root, home):
     the reason printed when it fails."""
     try:
         text = put_line(path.read_bytes().decode("utf-8"), point, result_line(point, tree, entry["results"]))
-        with open(path, "w", encoding="utf-8", newline="") as f:
-            f.write(text)
+        settings.write_file(root, os.path.relpath(path, root), text)
     except (OSError, ValueError) as e:
         print("Result line not written: %s: %s" % (path, e))
         return False

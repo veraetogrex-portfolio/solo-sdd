@@ -2,7 +2,7 @@
 
 Detection and proposals live in setup_detect.py; the only external programs are git and gh, read-only.
 """
-import hashlib, os, shutil, sys
+import hashlib, os, sys
 
 from solo_sdd import integrations, providers, resources, rules_block, settings, setup_detect
 
@@ -121,11 +121,6 @@ def _read(path):
         return f.read()
 
 
-def _write(path, text):
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
-
-
 def rules_body(base, sections):
     """The block body: the base rules, then one `## Integration: <name>` section per (name, text) of sections."""
     return base + "".join("\n## Integration: %s\n\n%s" % (name, rules_block.norm(text)) for name, text in sections)
@@ -183,13 +178,27 @@ def rules_state(folder, scope, sections=(), create=True):
     return "drift", "the solo-sdd block was edited in place", body, recorded
 
 
+def rules_writes(state, claude):
+    """The project files project_rules writes for a rules_state answer, claude: with CLAUDE.md. An unreadable
+    AGENTS.md counts, so a broken link is named as a link."""
+    outcome, _, body, recorded = state
+    return ([RULES] if outcome in ("created", "updated", "unreadable") else []) + (
+        [RECORD] if outcome in ("ok", "created", "updated") and recorded != _digest(body) else []) + (
+        [providers.PROVIDERS["claude"]["project_rules"]] if claude else [])
+
+
+def link_refusal(folder, rels):
+    """The first settings.link_out reason of the project files rels, or None."""
+    return next(filter(None, (settings.link_out(folder, rel) for rel in rels)), None)
+
+
 def project_rules(folder, scope, sections=(), create=True):
     """The solo-sdd rules block in the project AGENTS.md (bytes outside it kept) and CLAUDE.md with @AGENTS.md;
     sections: the (name, text) of the integration rules (integrations.rules_sections) the block ends with. An edited
     block or broken markers are drift and stay as they are; a block with CRLF line endings (a Windows checkout) is
     compared as LF and rewritten with CRLF. Without create (integrations enable and disable) only an existing block
     is rewritten and no file is created. Returns 1 when a file cannot be read or written."""
-    path, record = os.path.join(folder, RULES), os.path.join(folder, RECORD)
+    path = os.path.join(folder, RULES)
     names = ", ".join(name for name, _ in sections)
     if scope == "global":
         try:
@@ -204,7 +213,13 @@ def project_rules(folder, scope, sections=(), create=True):
         if create or not has:
             return 0
         sections, names = (), ""  # enable and disable drop only the sections of an existing block: none kept stale
-    outcome, detail, body, recorded = rules_state(folder, scope, sections, create)
+    state = outcome, detail, body, recorded = rules_state(folder, scope, sections, create)
+    claude = providers.PROVIDERS["claude"]["project_rules"]
+    writes = rules_writes(state, create and not os.path.lexists(os.path.join(folder, claude)))
+    why = link_refusal(folder, writes)
+    if why:
+        print(why)
+        return 1
     if outcome == "unreadable":
         print(detail)
         return 1
@@ -219,24 +234,21 @@ def project_rules(folder, scope, sections=(), create=True):
     if note:
         print("drift   %s — %s, kept as is; the rules of this version: %s" % (
             RULES, note, os.path.join(resources.ROOT, "global", "AGENTS.md")))
-    claude = os.path.join(folder, providers.PROVIDERS["claude"]["project_rules"])
-    writes = ([path] if new is not None else []) + ([record] if not note and recorded != _digest(body) else []) + (
-        [claude] if create and not os.path.lexists(claude) else [])
-    for target in writes:  # a write that would fail is refused before the first one
+    for rel in writes:  # a write that would fail is refused before the first one
+        target = os.path.join(folder, rel)
         if not os.access(target if os.path.lexists(target) else os.path.dirname(target), os.W_OK):
-            print("cannot write %s: not writable" % os.path.relpath(target, folder))
+            print("cannot write %s: not writable" % rel)
             return 1
     try:
-        if new is not None:
-            _write(path, new)
-            print("%s the solo-sdd rules block in %s" % (outcome, RULES))
-        if not note and recorded != _digest(body):
-            _write(record, _digest(body) + "\n")
-        if claude in writes:
-            _write(claude, "@%s\n" % RULES)
-            print("created CLAUDE.md")
+        for rel in writes:
+            settings.write_file(folder, rel, {RULES: new, RECORD: _digest(body) + "\n", claude: "@%s\n" % RULES}[rel])
+            if rel != RECORD:
+                print("%s the solo-sdd rules block in %s" % (outcome, RULES) if rel == RULES else "created %s" % rel)
     except OSError as e:
-        print("cannot write %s: %s" % (e.filename and os.path.relpath(e.filename, folder), e.strerror))
+        print("cannot write %s: %s" % (rel, e.strerror))
+        return 1
+    except settings.SettingsError as e:
+        print(e)
         return 1
     return 0
 
@@ -277,6 +289,18 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
     except integrations.IntegrationError as e:
         print("%s; nothing written" % e)
         return 1
+    planned = [rel for rel, _ in TREE if not os.path.lexists(os.path.join(folder, rel))]
+    try:
+        scope = settings.effective(settings.parse_settings(text))["rules.scope"][0]
+    except ValueError:  # no rules are written: the broken line is named where the scope is read below
+        scope = "global"
+    if scope != "global":
+        planned += rules_writes(rules_state(folder, scope, sections), not os.path.lexists(
+            os.path.join(folder, providers.PROVIDERS["claude"]["project_rules"])))
+    why = link_refusal(folder, planned + [".gitignore"])  # .gitignore always: git reads no linked one
+    if why:
+        print("%s; nothing written" % why)
+        return 1
     rel = None
     try:
         for rel, template in TREE:
@@ -286,8 +310,7 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
             if template is None:
                 os.makedirs(target)
             else:
-                os.makedirs(os.path.dirname(target), exist_ok=True)
-                shutil.copyfile(os.path.join(resources.ROOT, "templates", template), target)
+                settings.write_file(folder, rel, _read(os.path.join(resources.ROOT, "templates", template)))
             print(f"created {rel}{'/' if template is None else ''}")
         rel = settings.SETTINGS_FILE
         if new is not None and new != old:

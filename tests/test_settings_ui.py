@@ -170,6 +170,18 @@ class SaveOnlyEditedLines(Base):
         self.assertTrue(s.edits, "the edit stays unsaved")
         self.assertEqual((os.readlink(path), config(s.root)), (target, ""))
 
+    def test_save_through_a_linked_folder_refused(self):
+        """Requirement: Project files stay in the project."""
+        s, out = self.open(""), os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out, True)
+        tree = os.path.join(s.root, "solo-sdd")
+        os.rename(tree, os.path.join(out, "tree"))
+        os.symlink(os.path.join(out, "tree"), tree)
+        select(s, "dispatch.limit")
+        self.assertNotEqual(press(s, "enter", "backspace", "4", "enter", "s", "y"), "exit")
+        self.assertIn("solo-sdd is a link to %s" % os.path.join(out, "tree"), s.message)
+        self.assertEqual(config(s.root), "")
+
 
 def sorted_save(screen):
     """A mutant save: rewrites the whole file sorted. The property must reject it."""

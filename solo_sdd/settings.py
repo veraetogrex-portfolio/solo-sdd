@@ -3,6 +3,7 @@
 The block between the settings markers is copied into the scripts of global/ that hold its markers
 (they are laid out as separate files and run on /usr/bin/python3 3.9) by python3 scripts/sync_blocks.py: edit it here.
 """
+import errno
 import json
 import os
 import re
@@ -549,21 +550,73 @@ def set_text(text, key, value):
     return text + ("" if not text or text.endswith(("\n", "\r")) else end) + "%s: %s%s" % (key, value, end)
 
 
+def _below(path, top):
+    """The names from the folder top down to path, or None when path is not under it. Folders are compared by identity,
+    so another spelling of one (its case, a link above it) is the same folder; a missing part is compared by its parents."""
+    names = []
+    while True:
+        try:
+            if os.path.samefile(path, top):
+                return names
+        except OSError:
+            pass
+        parent, name = os.path.split(path)
+        if parent == path:
+            return None
+        names.insert(0, name)
+        path = parent
+
+
+def link_out(folder, rel):
+    """Why the file or folder rel of the project at folder is not written, or None: a link on the way to it that leads
+    out of the project's git top level (outside git, out of folder), into a .git folder, or in a loop. Links above
+    folder do not count."""
+    parts = rel.replace(os.sep, "/").split("/")
+    for i in range(1, len(parts) + 1):
+        path, name = os.path.join(folder, *parts[:i]), "/".join(parts[:i])
+        if not os.path.islink(path):
+            continue
+        real = os.path.realpath(path)
+        try:
+            os.stat(path)
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                return "%s is a link to %s that leads in a loop: not written" % (name, shown(os.readlink(path)))
+        code, out, _ = git(folder, "rev-parse", "--show-toplevel")
+        top = out.rstrip("\n")
+        if code or not top or _below(os.path.realpath(folder), top) is None:
+            top = folder
+        below = _below(real, top)
+        if below is None or ".git" in (n.lower() for n in below):
+            return "%s is a link to %s, %s: not written" % (
+                name, shown(real), "outside the project" if below is None else "in the git folder")
+    return None
+
+
+def write_file(folder, rel, text):
+    """The one writer of a project file: replaces it whole through a new file next to it, or raises SettingsError
+    (link_out refuses it) or OSError and leaves the old bytes. A link inside the project is written through."""
+    from solo_sdd import layout  # layout imports this module through integrations
+    why = link_out(folder, rel)
+    if why:
+        raise SettingsError(why)
+    layout.write_raw(os.path.join(folder, rel), text)
+
+
 def link_refusal(root):
-    """Why solo-sdd/config at root is not written, or None: a symlink, wherever it leads."""
+    """Why solo-sdd/config at root is not written, or None: a symlink, wherever it leads, or link_out."""
     path = os.path.join(root, SETTINGS_FILE)
     return "%s is a symlink to %s: not written, put the file itself in its place" % (
-        SETTINGS_FILE, os.readlink(path)) if os.path.islink(path) else None
+        SETTINGS_FILE, os.readlink(path)) if os.path.islink(path) else link_out(root, SETTINGS_FILE)
 
 
 def write_settings(root, text):
     """The one writer of solo-sdd/config: replaces it whole or leaves the old bytes; SettingsError with the reason."""
-    from solo_sdd import layout  # layout imports this module through integrations
     why = link_refusal(root)
     if why:
         raise SettingsError(why)
     try:
-        layout.write_raw(os.path.join(root, SETTINGS_FILE), text)
+        write_file(root, SETTINGS_FILE, text)
     except OSError as e:
         raise SettingsError("cannot write %s: %s" % (SETTINGS_FILE, e.strerror or e))
 

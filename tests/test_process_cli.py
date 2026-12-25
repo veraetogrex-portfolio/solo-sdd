@@ -138,6 +138,17 @@ class NewChange(Base):
         self.assertEqual(out.getvalue(), "no solo-sdd/ tree\n")
 
 
+class NewStaysInTheProject(Base):
+    """Requirement: Project files stay in the project."""
+
+    def test_changes_linked_outside(self):
+        with tempfile.TemporaryDirectory() as out:
+            (self.tree / "changes").symlink_to(out)
+            code, text = self.run_cli("new", "demo")
+            self.assertEqual((code, os.listdir(out)), (1, []), text)
+            self.assertIn("solo-sdd/changes is a link to %s" % os.path.realpath(out), text)
+
+
 class ListChanges(Base):
     def test_two_open_changes(self):
         self.change("a", **{"tasks.md": "## 1. C\n\n- [x] 1\n- [X] 2\n- [ ] 3\n\n## 2. Acceptance\n\n- [ ] 4\n- [ ] 5\n"})
@@ -280,6 +291,49 @@ class ArchiveAtomic(Base):
     def test_archive_folder_exists(self):
         (self.tree / "changes" / "archive" / ("%s-demo" % TODAY)).mkdir(parents=True)
         self.refused({"export": "## ADDED Requirements\n\n" + req("Csv") + "\n"}, "archive folder exists")
+
+    def test_a_planted_temporary_file(self):
+        """Requirement: Archive writes through no link."""
+        with tempfile.TemporaryDirectory() as out:
+            mine = write(out, "mine", "keep\n")
+            planted = self.tree / "specs" / "export" / "spec.md.tmp"
+            planted.symlink_to(mine)
+            self.change("demo", {"export": "## ADDED Requirements\n\n" + req("Csv") + "\n"})
+            code, text = self.run_cli("archive", "demo", "--yes")
+            self.assertEqual((code, mine.read_text(), planted.is_symlink()), (0, "keep\n", True), text)
+            spec = self.tree / "specs" / "export" / "spec.md"
+            self.assertFalse(spec.is_symlink())
+            self.assertIn("### Requirement: Csv", self.spec())
+
+    def test_a_link_on_the_way_is_refused(self):
+        """Requirement: Archive writes through no link; BROKEN: the link leads nowhere."""
+        rows = ["specs/export/spec.md", "specs/export", "specs", "changes/demo", "changes/archive", "changes", "",
+                "specs/export/spec.md BROKEN", "specs/export BROKEN", "specs BROKEN"]
+        self.change("demo", {"export": "## ADDED Requirements\n\n" + req("Csv") + "\n"})
+        (self.tree / "changes" / "archive").mkdir()
+        for row in rows:
+            with self.subTest(row), tempfile.TemporaryDirectory() as out:
+                rel, _, broken = row.partition(" ")
+                path, aside = self.tree / rel if rel else self.tree, pathlib.Path(out) / "aside"
+                os.rename(path, aside)
+                path.symlink_to(pathlib.Path(out) / "none" if broken else aside)
+                before = snapshot(self.root), snapshot(out)
+                code, text = self.run_cli("archive", "demo", "--yes")
+                self.assertEqual((code, (snapshot(self.root), snapshot(out))), (1, before), text)
+                self.assertIn("%s is a link to " % path.relative_to(self.root).as_posix(), text)
+                self.assertIn(os.readlink(path), text)
+                path.unlink()
+                os.rename(aside, path)
+
+    def test_a_failed_archive_keeps_a_file_of_the_old_temporary_name(self):
+        """Requirement: Archive writes through no link."""
+        write(self.root, "solo-sdd/specs/export/spec.md.tmp", "own\n")
+        self.change("demo", {"export": "## ADDED Requirements\n\n" + req("Csv") + "\n"})
+        before = snapshot(self.root)
+        for name in ("replace", "rename"):
+            with self.subTest(name), mock.patch.object(pc.os, name, side_effect=OSError("disk")):
+                code, text = self.run_cli("archive", "demo", "--yes")
+            self.assertEqual((code, snapshot(self.root)), (1, before), text)
 
     def test_no_terminal(self):
         with mock.patch.object(sys.stdin, "isatty", return_value=False):

@@ -2,9 +2,9 @@
 
 Archive applies a change's deltas the way OpenSpec does (RENAMED, REMOVED, MODIFIED, ADDED, then the spec is
 rebuilt with blocks joined by one blank line), but refuses where OpenSpec warns: a missing name is an error."""
-import datetime, json, os, pathlib, re, sys
+import datetime, json, os, pathlib, re, secrets, sys
 
-from solo_sdd import process_format as pf, resources
+from solo_sdd import process_format as pf, resources, settings
 
 KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 DATED = re.compile(r"^\d{4}-\d{2}-\d{2}-(.+)$")
@@ -237,7 +237,7 @@ def new(tree, cid):
         print("not a kebab-case id or reserved: %s" % cid)
         return 1
     change = tree / "changes" / cid
-    if change.exists():
+    if change.exists() or change.is_symlink():
         print("change exists: %s" % change.relative_to(root).as_posix())
         return 1
     archive = tree / "changes" / "archive"
@@ -247,18 +247,34 @@ def new(tree, cid):
         print("archived change exists: %s" % old[0].relative_to(root).as_posix())
         return 1
     texts = {n: (TEMPLATES / n).read_text(encoding="utf-8").replace("<id>", cid) for n in pf.ARTIFACTS}
+    why = settings.link_out(str(root), change.relative_to(root).as_posix())
+    if why:
+        print(why)
+        return 1
     change.mkdir(parents=True)
     for n, t in texts.items():
-        (change / n).write_text(t, encoding="utf-8")
+        settings.write_file(str(root), (change / n).relative_to(root).as_posix(), t)
         print((change / n).relative_to(root).as_posix())
     print("delta spec template: %s" % (TEMPLATES / "spec.md"))
     return 0
+
+
+def links(tree, change):
+    """The refusal line of each symlink among solo-sdd/, the folders and files the archive of change writes or moves."""
+    caps = sorted(d.parent.name for d in change.glob("specs/*/spec.md"))
+    paths = [tree, tree / "changes", change, tree / "changes" / "archive", tree / "specs"]
+    paths += [p for c in caps for p in (tree / "specs" / c, tree / "specs" / c / "spec.md")]
+    return ["%s is a link to %s: archive writes through no link" % (
+        p.relative_to(tree.parent).as_posix(), settings.shown(os.readlink(p))) for p in paths if os.path.islink(p)]
 
 
 def plan_archive(tree, cid, today, force=False):
     """{main spec path: new text}, the archive folder and what was open (archived only with force),
     or raises Refused; reads only."""
     root = tree.parent
+    linked = links(tree, tree / "changes" / cid) if pf.CHANGE_ID.fullmatch(cid) else []
+    if linked:
+        raise Refused("\n".join(linked))
     errs = pf.validate(tree, cid)
     if errs:
         raise Refused("\n".join("%s: %s: %s" % e for e in errs) + "\n%s fails validate" % cid)
@@ -291,7 +307,7 @@ def plan_archive(tree, cid, today, force=False):
 
 def commit(writes, change, dest):
     """Writes the specs and moves the folder; on a failure restores every file and folder it touched."""
-    saved, made = {}, []
+    saved, made, tmp = {}, [], None
     try:
         for p, text in writes.items():
             saved[p] = p.read_bytes() if p.exists() else None
@@ -299,17 +315,20 @@ def commit(writes, change, dest):
                 if not d.exists():
                     d.mkdir()
                     made.append(d)
-            tmp = p.with_name(p.name + ".tmp")
-            with open(tmp, "w", encoding="utf-8", newline="") as f:
+            new = p.with_name(".%s.%s.tmp" % (p.name, secrets.token_hex(8)))
+            with open(new, "x", encoding="utf-8", newline="") as f:  # x: never an existing file, never through a link
+                tmp = new
                 f.write(text)
             os.replace(tmp, p)
+            tmp = None
         if not dest.parent.exists():
             dest.parent.mkdir()
             made.append(dest.parent)
         os.rename(change, dest)
     except BaseException:
+        if tmp:
+            tmp.unlink(missing_ok=True)
         for p, b in saved.items():
-            p.with_name(p.name + ".tmp").unlink(missing_ok=True)
             if b is None:
                 p.unlink(missing_ok=True)
             else:

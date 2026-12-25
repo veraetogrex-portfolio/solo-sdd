@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """solo-sdd init: the solo-sdd/ tree from the package templates, the settings with questions and flags; temporary repositories."""
-import contextlib, io, os, select, subprocess, sys, tempfile, time, unittest
+import contextlib, io, os, select, shutil, subprocess, sys, tempfile, time, unittest
 import marks
 from unittest import mock
 
@@ -9,6 +9,7 @@ from hypothesis import given, settings, strategies as st
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 from solo_sdd import cli, init, rules_block  # noqa: E402
+from solo_sdd import settings as project_settings  # noqa: E402
 
 FILES = ("solo-sdd/project.md", "solo-sdd/analyze.md", "docs/waiting.md")
 TREE = FILES + ("solo-sdd/specs", "solo-sdd/changes")
@@ -505,6 +506,124 @@ def body():
         return rules_block.norm(f.read())
 
 
+class ProjectFilesStayInTheProject(unittest.TestCase):
+    """Requirement: Project files stay in the project (init; the other writers are in their own test files)."""
+
+    def linked(self, e, rel, target):
+        """rel of the project as a link to target; the outside folder of the environment with one file."""
+        out = os.path.join(e.tmp.name, "out")
+        os.makedirs(os.path.join(out, "dir"), exist_ok=True)
+        with open(os.path.join(out, "rules.md"), "w") as f:
+            f.write("mine\n")
+        os.symlink(target.replace("OUT", out), os.path.join(e.proj, rel))
+        return out
+
+    def state(self, e, out):
+        with open(os.path.join(e.proj, ".git", "config"), "rb") as f:
+            return snapshot(out), sorted(os.listdir(e.proj)), f.read()
+
+    def test_refused_before_the_first_write(self):
+        rows = [("AGENTS.md", "OUT/rules.md"), ("AGENTS.md", "OUT/none"), ("AGENTS.md", "AGENTS.md"),
+                ("docs", "OUT/dir"), ("docs", "OUT/none"), ("docs", "docs"), ("solo-sdd", "OUT/dir"),
+                (".gitignore", "OUT/rules.md"), (".gitignore", ".git/config")]
+        with Env() as e:
+            if os.path.exists(os.path.join(e.proj, ".GIT")):
+                rows.append((".gitignore", ".GIT/config"))
+        for rel, target in rows:
+            with self.subTest(rel=rel, target=target), Env() as e:
+                out = self.linked(e, rel, target)
+                before = self.state(e, out)
+                code, printed = e.init("--yes")
+                self.assertEqual(code, 1, printed)
+                self.assertIn("%s is a link to " % rel, printed)
+                self.assertIn(os.path.basename(target), printed)
+                self.assertEqual(self.state(e, out), before)
+
+    def test_a_solo_sdd_folder_outside_that_lacks_only_a_folder(self):
+        with Env() as e:
+            e.init("--yes")
+            out = self.linked(e, "x", "OUT/dir")
+            os.rename(os.path.join(e.proj, "solo-sdd"), os.path.join(out, "tree"))
+            os.rmdir(os.path.join(out, "tree", "specs"))
+            os.symlink(os.path.join(out, "tree"), os.path.join(e.proj, "solo-sdd"))
+            before = self.state(e, out)
+            code, printed = e.init("--yes")
+            self.assertEqual((code, self.state(e, out)), (1, before), printed)
+            self.assertIn("solo-sdd is a link to ", printed)
+
+    def test_links_that_keep_working(self):
+        with Env() as e:  # inside the project, and the project itself behind a link
+            e.write("AGENTS.md", "own\n")
+            os.symlink("AGENTS.md", os.path.join(e.proj, "CLAUDE.md"))
+            os.symlink(e.proj, os.path.join(e.tmp.name, "way"))
+            real, e.proj = e.proj, os.path.join(e.tmp.name, "way")
+            code, printed = e.init("--yes")
+            self.assertEqual(code, 0, printed)
+            self.assertEqual(os.readlink(os.path.join(real, "CLAUDE.md")), "AGENTS.md")
+            self.assertEqual(self.read(real, "AGENTS.md"), "own\n\n" + rules_block.block(body()))
+        with Env() as e:  # a linked file init does not write
+            out = self.linked(e, "CLAUDE.md", "OUT/rules.md")
+            before = snapshot(out)
+            code, printed = e.init("--yes")
+            self.assertEqual((code, snapshot(out)), (0, before), printed)
+            self.assertTrue(os.path.islink(os.path.join(e.proj, "CLAUDE.md")))
+
+    @staticmethod
+    def read(root, rel):
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            return f.read()
+
+    TARGETS = ("DIR", "a", "b", "c", "../a", "../b", "b/c", "a/../b", ".", "..", "../..", "../out", "../../out", "OUT",
+               "OUT/f", "OUT/none", ".git", ".git/config", "../.git/config", ".GIT/config", "PROJ/b", "none")
+
+    @given(tops=st.tuples(*[st.sampled_from(TARGETS)] * 3), subs=st.tuples(*[st.sampled_from(TARGETS)] * 2),
+           rel=st.lists(st.sampled_from("abc"), min_size=1, max_size=3).map("/".join))
+    @settings(max_examples=300, deadline=None)
+    def test_project_files_stay_in_the_project_property(self, tops, subs, rel):
+        """A write changes nothing outside the project or in its .git, and one it refuses changes nothing at all."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)
+            proj, out = os.path.join(tmp, "proj"), os.path.join(tmp, "out")
+            for d in (os.path.join(proj, ".git"), out):
+                os.makedirs(d)
+            for f in (os.path.join(proj, ".git", "config"), os.path.join(out, "f")):
+                with open(f, "w") as h:
+                    h.write("keep\n")
+
+            def put(folder, names, targets):
+                for name, target in zip(names, targets):
+                    path = os.path.join(folder, name)
+                    if target == "DIR":
+                        os.mkdir(path)
+                        if folder == proj:
+                            put(path, "bc", subs)
+                    else:
+                        os.symlink(target.replace("OUT", out).replace("PROJ", proj), path)
+            put(proj, "abc", tops)
+
+            def state(root):
+                return {os.path.join(d, n): os.readlink(p) if os.path.islink(p) else os.path.isdir(p) or self.read(d, n)
+                        for d, dirs, names in os.walk(root) for n in dirs + names for p in [os.path.join(d, n)]}
+            kept = [out, os.path.join(proj, ".git")]
+            before, whole = [state(k) for k in kept], state(tmp)
+            real = os.path.realpath(os.path.join(proj, rel))
+            with mock.patch.object(project_settings, "git", lambda root, *a: (0, proj + "\n", "")):
+                try:
+                    project_settings.write_file(proj, rel, "new\n")
+                    wrote = True
+                except project_settings.SettingsError:
+                    wrote = False
+                except OSError:  # the path is a folder, or a file stands where a folder should
+                    wrote = None
+            self.assertEqual([state(k) for k in kept], before)
+            if wrote:
+                self.assertEqual(self.read(proj, rel), "new\n")
+            elif wrote is False:
+                self.assertEqual(state(tmp), whole)
+            else:
+                self.assertTrue(real.startswith(proj), "an outside path is refused by the check, not by the system")
+
+
 class ProjectRules(unittest.TestCase):
     """Requirement: Project rules block; Requirement: Rules scope setting."""
 
@@ -574,10 +693,10 @@ class ProjectRules(unittest.TestCase):
         with Env() as e:
             root = os.path.join(e.tmp.name, "pkg")
             os.makedirs(os.path.join(root, "global"))
+            shutil.copytree(os.path.join(REPO, "templates"), os.path.join(root, "templates"))
             with open(os.path.join(root, "global/AGENTS.md"), "w", encoding="utf-8", newline="") as f:
                 f.write(body().replace("\n", "\r\n"))
-            with mock.patch.object(init.resources, "ROOT", root), mock.patch.object(init.shutil, "copyfile",
-                                                                                     lambda a, b: open(b, "w").close()):
+            with mock.patch.object(init.resources, "ROOT", root):
                 e.init()
                 code, out = e.init()
             self.assertEqual(code, 0)
