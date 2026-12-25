@@ -6,7 +6,7 @@ Reproduced by the audit of 2026-12-25 at 430a8ad on a temporary project whose `s
 
 ## What Changes
 
-- A replay copy holds no other change, also when the project keeps its archive in git.
+- A replay copy, and a worktree made from it, holds no change but its own and its direct dependencies, also when the project keeps its archive in git; the change's own folder in the copy holds only the state before code.
 
 ## Capabilities
 
@@ -17,12 +17,13 @@ Reproduced by the audit of 2026-12-25 at 430a8ad on a temporary project whose `s
 
 ## Impact
 
-`global/sdd_eval.py`, `tests/test_sdd_eval.py`
+`global/sdd_eval.py`, `tests/test_sdd_eval.py`, `tests/stands/eval-copy-archive.py`, `tests/eval/README.md`
 
 ## Out of Scope
 
 - The four known ways to fool the oracle.
-- A changed `AGENTS.md` in the copy that `land-local` may refuse: seen in the code only; task 1.2 records what it finds.
+- A changed `AGENTS.md` in the copy that `land-local` may refuse: seen in the code only; task 1.2 records what it finds in `verification.md`.
+- The replay itself of a project that tracks its tree: it stays unsupported (`tests/eval/README.md`). The copy's rules, specs and own change folder are uncommitted, so the plan answers `not committed`, and a worktree of the copy has the change's own folder as the base had it. A commit by `setup` would move `HEAD` off the base.
 - The other findings of the same audit: the neighbouring changes of this plan take the P1 ones, the P2 and P3 ones wait for a next batch.
 
 ## Depends On

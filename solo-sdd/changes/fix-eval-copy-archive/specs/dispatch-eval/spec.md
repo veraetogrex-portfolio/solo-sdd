@@ -27,8 +27,8 @@
 
 #### Scenario: The archive is in git
 - **WHEN** the project tracks `solo-sdd/changes/`, archive included, and `setup` copies a change without dependencies
-- **THEN** the working tree of the copy has no archived change and no open change but its own, `git log --all` of the copy names no commit after the base, and `git status --short` lists no deletion of these folders
+- **THEN** the working tree of the copy, and of a worktree made from it, has no archived change and no open change but its own, also under the `openspec/` a base from before the import tracks; `git log --all` of the copy names no commit after the base; `git status --short` lists no deletion of another change's folder; `git add -A` in the copy takes a new archive folder
 
 #### Scenario: A tracked dependency
-- **WHEN** the change names one archived change in `Depends On` in the same project
+- **WHEN** the project tracks `solo-sdd/changes/` with several archived changes, and the change names one of them in `Depends On`
 - **THEN** the copy's archive holds that one folder only
