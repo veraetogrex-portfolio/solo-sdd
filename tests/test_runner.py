@@ -661,7 +661,7 @@ class WorkBoundsInCpuTime(unittest.TestCase):
         self.assertLess(self.reading("import time; time.sleep(1)"), 0.2)
 
     @marks.slow
-    @settings(max_examples=10, deadline=None, database=None)
+    @settings(max_examples=marks.examples(10), deadline=None, database=None)
     @given(st.floats(0, 0.5), st.floats(0, 0.5))
     def test_work_bounds_in_cpu_time_property(self, spin, sleep):
         got = self.reading(self.spin(spin) + "time.sleep(%r)\n" % sleep)
@@ -745,6 +745,84 @@ class ImportsFound(unittest.TestCase):
         for text, want in rows.items():
             (d / "AGENTS.md").write_text(text, encoding="utf-8")
             self.assertEqual(run_mod.install_command(), want, text)
+
+
+PROPERTY = """import os, shutil, subprocess, sys, tempfile, unittest
+import marks
+from hypothesis import example, given, settings, strategies as st
+N = [0]
+
+
+def start():
+    subprocess.run(["true"], check=True)
+
+
+def repository(name):
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "a", ".git", name))
+        shutil.copytree(os.path.join(d, "a"), os.path.join(d, "b"))
+
+
+class T(unittest.TestCase):
+    %s
+    @given(st.integers())
+    @example(0)
+    def test_p(self, n):
+        N[0] += 1
+        %s
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+
+
+class BudgetForm(unittest.TestCase):
+    """Requirement: Budget form checked."""
+
+    def check(self, settings, body, count, tier="slow", name="test_x.py"):
+        """The run of a file with this property test fails naming the count, or passes when count is None."""
+        t = Tree(self, {name: PROPERTY % (settings, body)})
+        code, out, err = t.run("--tier", tier)
+        self.assertEqual(code, 0 if count is None else 1, out + err)
+        lines = re.findall(r"(?m)^%s: T\.test_p: T\.test_p starts .* max_examples=(\d+):" % re.escape(name), out)
+        self.assertEqual(lines, [] if count is None else [str(count)], out)
+
+    @marks.slow
+    def test_a_new_property_test_with_a_fixed_count(self):
+        for tier in marks.TIERS:
+            self.check("@settings(max_examples=60, deadline=None)", "start()", 60, tier)
+        self.check("@settings(max_examples=60, deadline=None)", "os.system('true')", 60)
+        self.check("@settings(max_examples=marks.examples(60), deadline=None)", "start()", None)
+
+    def test_the_same_number_written_by_hand(self):
+        self.assertEqual(marks.examples(60, tier="slow"), 20)
+        self.check("@settings(max_examples=20, deadline=None)", "marks.examples(60); start()", 20)
+
+    def test_a_property_test_with_no_count(self):
+        self.check("@settings(deadline=None)", "start()", 100)
+
+    def test_a_repository_copied_without_a_process(self):
+        self.check("@settings(max_examples=30, deadline=None)", "repository('objects')", 30)
+        self.check("@settings(max_examples=30, deadline=None)", "repository('refs')", None)
+
+    def test_a_test_that_starts_nothing(self):
+        self.check("@settings(max_examples=300, deadline=None)", "sorted([n])", None)
+
+    def test_a_test_that_rarely_starts_a_process(self):
+        for body in ("N[0] % 50 or start()", "N[0] > 1 or start()"):  # 4 of 200 examples; a fixture in the first one
+            self.check("@settings(max_examples=200, deadline=None)", body, None)
+
+    def test_the_excepted_file(self):
+        self.check("@settings(max_examples=30, deadline=None)", "start()", None, name="test_work_hooks.py")
+
+    def test_a_broken_file_keeps_its_traceback(self):
+        body = PROPERTY % ("@settings(max_examples=30, deadline=None)", "start()")
+        t = Tree(self, {"test_x.py": body.replace("unittest.main()", "unittest.main(exit=False); raise KeyError('mine')")})
+        code, out, _ = t.run()
+        self.assertEqual(code, 1, out)
+        self.assertIn("KeyError: 'mine'", out)
+        self.assertIn("max_examples=30", out)
 
 
 if __name__ == "__main__":

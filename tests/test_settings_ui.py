@@ -540,7 +540,7 @@ class SameResultProperty(unittest.TestCase):
     """Requirement: Same result as the command (property)."""
 
     @marks.slow
-    @hsettings(max_examples=40, deadline=None)
+    @hsettings(max_examples=marks.examples(40), deadline=None)
     @given(setups())
     @example(([], [], [], "", 0))  # no integration besides the bundled ones
     @example((["alpha"], ["beta"], ["beta"], "integrations: alpha\n", 2))  # every one enabled, a broken one
@@ -549,7 +549,7 @@ class SameResultProperty(unittest.TestCase):
 
     @marks.slow
     def test_a_screen_that_never_switches_fails_the_property(self):
-        @hsettings(max_examples=40, deadline=None, database=None)
+        @hsettings(max_examples=marks.examples(40), deadline=None, database=None)
         @given(setups())
         def mutant(setup):
             same_result(space_does_nothing, *setup)
@@ -557,7 +557,7 @@ class SameResultProperty(unittest.TestCase):
             mutant()
 
     def test_save_without_rules_fails_the_property(self):
-        @hsettings(max_examples=40, deadline=None, database=None)
+        @hsettings(max_examples=marks.examples(40), deadline=None, database=None)
         @given(setups())
         @example((["alpha"], [], [], "", 0))
         def mutant(setup):

@@ -908,7 +908,7 @@ class PrefixChangeGuardProperty(ConfigDir):
     """Requirement: Prefix change guard (property)."""
 
     @marks.slow
-    @hsettings(max_examples=150, deadline=None)
+    @hsettings(max_examples=marks.examples(150), deadline=None)
     @given(PREFIXES)
     def test_prefix_change_guard_property(self, prefix):
         check_prefix_guard(self.dir, prefix)
@@ -916,7 +916,7 @@ class PrefixChangeGuardProperty(ConfigDir):
     def test_no_ref_check_fails_the_property(self):
         from unittest import mock
 
-        @hsettings(max_examples=150, deadline=None, database=None)
+        @hsettings(max_examples=marks.examples(150), deadline=None, database=None)
         @given(PREFIXES)
         def mutant(prefix):
             check_prefix_guard(self.dir, prefix)

@@ -73,7 +73,7 @@ class OldHistoryPushGuard(unittest.TestCase):
     refs = st.lists(st.tuples(st.sampled_from(KINDS), st.integers(min_value=0, max_value=1)), min_size=1, max_size=4)
 
     @marks.slow
-    @settings(max_examples=15, deadline=None)
+    @settings(max_examples=marks.examples(15), deadline=None)
     @given(pushed=refs)
     @example(pushed=[("delete", 0)])
     @example(pushed=[("main", 0)])

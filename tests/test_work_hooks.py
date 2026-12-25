@@ -12,6 +12,7 @@ from unittest import mock
 from hypothesis import given, settings, strategies as st
 
 import marks
+import script_group
 from cpu_clock import cpu  # the work bounds read CPU time: other processes' load does not grow it
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
@@ -2604,10 +2605,11 @@ class SecretFiles(HookCase):
         refused = bool(bash(script))
         with tempfile.TemporaryDirectory() as t:
             pathlib.Path(t, ".env").write_text("KEY=MARKER\n")
-            out = subprocess.run(["bash", "-c", script], cwd=t, stdin=subprocess.DEVNULL, capture_output=True, timeout=30).stdout
+            out = script_group.run(["bash", "-c", script], cwd=t).stdout
         self.drawn[refused, b"MARKER" in out] += 1
         assert refused or b"MARKER" not in out, script
 
+    @marks.slow
     def test_text_in_a_command_that_is_not_plain_the_commands_the_shell_runs(self):
         self.drawn = collections.Counter()
         self._bash_reads_only_refused()

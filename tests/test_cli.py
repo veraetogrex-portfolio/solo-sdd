@@ -1501,7 +1501,7 @@ class SkillShellHook(unittest.TestCase):
         self.assertEqual(self.doctor(self.new), "warn skill shell guard: off on Claude Code 2.1.332, which runs it; run solo-sdd install --hooks")
 
     @marks.slow
-    @settings(max_examples=50, deadline=None)
+    @settings(max_examples=marks.examples(50), deadline=None)
     @given(st.booleans(), st.lists(st.tuples(st.sampled_from(["new", "old", "exit 1", "none"]), st.booleans()), min_size=1, max_size=6),
            st.sampled_from([{}, MINE]))
     @example(True, [("new", False), ("old", True)], MINE)
@@ -2275,7 +2275,7 @@ class UninstallProperty(unittest.TestCase):
         lambda x: json.dumps(x, ensure_ascii=False), lambda x: json.dumps(x, indent=2, ensure_ascii=False)])
 
     @marks.slow
-    @settings(max_examples=60, deadline=None)
+    @settings(max_examples=marks.examples(60), deadline=None)
     @given(st.data())
     def test_uninstall_restores_property(self, data):
         human = data.draw(BlockProperty.human)
@@ -2890,7 +2890,7 @@ class ProcessPathsStayTrackedProperty(IgnoreRepo):
             assert self.git("check-ignore", "-q", path).returncode == 1, (value, path)
 
     @marks.slow
-    @settings(max_examples=30, deadline=None)
+    @settings(max_examples=marks.examples(30), deadline=None)
     @given(IGNORE_ITEMS)
     def test_process_paths_stay_tracked_property(self, items):
         self.check(items)
@@ -2899,7 +2899,7 @@ class ProcessPathsStayTrackedProperty(IgnoreRepo):
     def test_refusal_by_name_only_fails_the_property(self):
         from solo_sdd import settings as conf
 
-        @settings(max_examples=30, deadline=None, database=None, report_multiple_bugs=False)
+        @settings(max_examples=marks.examples(30), deadline=None, database=None, report_multiple_bugs=False)
         @given(IGNORE_ITEMS)
         def mutant(items):
             self.check(items)

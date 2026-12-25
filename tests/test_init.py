@@ -487,7 +487,7 @@ class RepeatAndReconfigure(unittest.TestCase):
                                       "agents: codex", "# note", "", "broken line", "colour: red"]), st.text(max_size=20))
 
     @marks.slow
-    @settings(max_examples=60, deadline=None)
+    @settings(max_examples=marks.examples(60), deadline=None)
     @given(st.lists(LINE, max_size=6), st.sampled_from(["\n", "\r\n", ""]),
            st.lists(st.sampled_from(range(8)), max_size=5), st.lists(st.sampled_from(["", "team", "pr", "x"]), max_size=4))
     def test_repeat_and_reconfigure_property(self, lines, end, picks, answers):
