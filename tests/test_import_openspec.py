@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """solo-sdd import openspec on toy openspec/ trees in temporary folders."""
-import contextlib, io, os, pathlib, subprocess, sys, tempfile, unittest
+import contextlib, io, os, pathlib, re, shutil, subprocess, sys, tempfile, time, unittest
 import marks
 from unittest import mock
 
-from hypothesis import given, settings, strategies as st
+from hypothesis import HealthCheck, assume, given, settings, strategies as st
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
@@ -161,6 +161,33 @@ class ImportPlanAndWrite(Tmp):
         self.assertEqual(io_.main(["openspec", "--force"]), None)
 
 
+# From the YAML 1.2 specification (examples 7.4-7.12, 8.1-8.22) and the forms of the requirement.
+FORMS = [
+    ("context:\n  one\n  two\n\n  three # note\nschema: solo\n", "one two\nthree"),
+    ("context: 1st non-empty\n\n   2nd non-empty \n  \t3rd non-empty\n", "1st non-empty\n2nd non-empty 3rd non-empty"),
+    ("context: ' 1st non-empty\n\n   2nd non-empty \n  \t3rd non-empty '\n", " 1st non-empty\n2nd non-empty 3rd non-empty "),
+    ('context: " 1st non-empty\n\n   2nd non-empty \n  \t3rd non-empty "\n', " 1st non-empty\n2nd non-empty 3rd non-empty "),
+    ('context: "folded \n  to a space,\t\n   \n  to a line feed, or \t\\\n   \\ \tnon-content"',
+     "folded to a space,\nto a line feed, or \t \tnon-content"),
+    ("context: 'here''s to \"quotes\"'  # note\n", "here's to \"quotes\""),
+    ('context: "\\x41 \\u00e9 \\U0001F600 \\ud83d\\ude00 \\/ \\" \\n b\\ \n  c"', "A \xe9 \U0001f600 \U0001f600 / \" \n b  c"),
+    ('"context": "a: b # c"\n', "a: b # c"), ("'context' : a#b:c\n", "a#b:c"),
+    ("context: |\n  # Head\n\n    code\n  \ttext\n# note\nschema: solo\n", "# Head\n\n  code\n\ttext"),
+    ("context: |2-  # note\n   one\n  two\n", " one\ntwo"), ("context:\n  |\n   one\n", "one"),
+    ("context: >\n\n  folded\n  line\n\n  next\n  line\n    * bullet\n\n    * list\n    * lines\n\n  last\n  line\n",
+     "\nfolded line\nnext line\n  * bullet\n\n  * list\n  * lines\n\nlast line"),
+    ("%YAML 1.2\n---\n  schema: x\n  context: one\n   two\n  z: 1\n---\ncontext: other\n", "one two"),
+    ("--- # note\ncontext: |\n  a\n", "a"), ("context: a\n? rules\n: x\n", "a"),
+    ("context: one\r  two\r", "one two"), ("context: 5\n", "5")]
+UNREAD = [
+    "context:\n  - a\n", "context:\n- a\n", "context:\n- a: b\n", "context: [a, b]\n", "context: {a: b}\n", "context:\n  a: b\n",
+    "context: a: b\n", "context: &x text\n", "context: *x\n", "context: !!str text\n", 'context: "a\n', "context: 'a\n  b\nz: 1\n",
+    'context: "a" b\n', 'context: "\\q"\n', 'context: "\\ud800"\n', 'context: "\\U00110000"\n', "context: a\0b\n",
+    "context: a\x1b[2J\n", "context: a\x7f\n", "context: a\ncontext: b\n", "{context: a}\n", '{\n "context": "a"}\n',
+    "--- {context: a}\n", "? context\n: a\n", "&x context: a\n", "context: |\n\ta\n", "context: |\n   a\n  b\n", "context: |x\n  a\n",
+    "context: a\nb\n", "context: a # c\n  b\n", "context: `a`\n"]
+
+
 class ImportProjectFiles(Tmp):
     def test_context_and_language(self):
         toy(self.root)
@@ -176,6 +203,57 @@ class ImportProjectFiles(Tmp):
 
     def test_one_line_context(self):
         self.assertEqual(io_.project_text('context: "Mode: demo"\n'), "# Project\n\nMode: demo\n")
+
+    def test_forms_of_the_context(self):
+        for config, want in FORMS:
+            with self.subTest(config=config):
+                self.assertEqual(io_.context(config), want)
+
+    def test_byte_order_mark(self):
+        toy(self.root)
+        (self.root / "openspec/config.yaml").write_bytes(b'\xef\xbb\xbf"context":\r\n  one\r\n  two\r\n\r\n  three\r\n')
+        self.assertEqual(run(self.root, "--write")[0], 0)
+        self.assertEqual((self.root / "solo-sdd/project.md").read_bytes(), b"# Project\n\none two\nthree\n")
+
+    def test_keys_in_a_folded_text(self):
+        for config in ("context: >\n  Language: en\n  Mode: prod\n  one\n  two\n",
+                       'context: "Language: en\n  Mode: prod\n  one\n  two"\n',
+                       "context: '\n  Language: en.\n\n  Mode: prod\n  one\n  two'\n"):
+            with self.subTest(config=config):
+                self.assertEqual(io_.project_text(config), "# Project\n\nLanguage: en\nMode: prod\n\none two\n")
+
+    def test_a_context_the_import_cannot_read(self):
+        for config in UNREAD:
+            with self.subTest(config=config), tempfile.TemporaryDirectory() as d:
+                root = toy(d, 1, 0, 0)
+                (root / "openspec/config.yaml").write_text(config, encoding="utf-8")
+                for args in ((), ("--write",)):
+                    code, out = run(root, *args)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("openspec/config.yaml: context: ", out)
+                    self.assertEqual(len(out.splitlines()), 1)
+                    self.assertFalse((root / "solo-sdd").exists())
+
+    def test_no_context(self):
+        for config in ("", "# context: x\n", "schema: solo\n", "context:\n", "context: # later\nschema: solo\n", "context: null\n",
+                       "context: Null", "context: NULL\n", "context:\n  ~\n", "rules:\n- context\n", "{schema: x, rules: [context]}\n",
+                       "? rules # context\n: x\n", "a:\n  context: x\n"):
+            with self.subTest(config=config):
+                self.assertEqual(io_.project_text(config), "# Project\n\n")
+
+    def test_long_values_are_read_in_linear_time(self):
+        n = 1_000_000
+        start = time.process_time()
+        for config, want in (("context: " + "x" * n, "x" * n), ('context: "' + "x" * n + '"', "x" * n),
+                             ("context: 'a" + " " * n + "b'", "a" + " " * n + "b"), ("context: a" + " " * n, "a"),
+                             ('context: "' + "\\\\" * n + '"', "\\" * n), ("context:\n" + "\n" * n + "  a", "a"),
+                             ("context: >\n" + "  a\n" * (n // 4), "a " * (n // 4 - 1) + "a")):
+            self.assertTrue(io_.context(config) == want, config[:20])
+        for config in ('context: "' + "x" * n, "context: '" + "''" * n, 'context: "' + "\\" * (n + 1)):
+            with self.assertRaises(ValueError):
+                io_.context(config)
+        self.assertTrue(io_.project_text("context: 'Mode: a" + " " * n + "b'").endswith("b\n"))
+        self.assertLess(time.process_time() - start, 30)
 
     def test_analyze(self):
         toy(self.root)
@@ -214,6 +292,171 @@ class ImportProjectFiles(Tmp):
         run(self.root, "--write")
         self.assertEqual((self.root / "solo-sdd/changes/c0/CLAIM").read_text(), "claude 2026-11-09 session=x\n")
         self.assertEqual((self.root / "solo-sdd/changes/c1/WAITING").read_text(), "keys\n")
+
+
+LINES = st.lists(st.text(st.sampled_from("ab \t'\"\\\\#:-|>&{%.\xe9\U0001f600"), max_size=8), min_size=1, max_size=5)
+
+
+def written(form, lines):
+    """(config.yaml value, the text it stands for) of the drawn lines, or None where the form cannot hold them."""
+    if form in ("|", ">"):
+        lines = [l.rstrip() for l in lines]
+        while lines and not lines[-1]:
+            lines.pop()
+        if not lines or not lines[0] or form == ">" and any(l[:1] in (" ", "\t") for l in lines):
+            return None
+        body = ("\n\n" if form == ">" else "\n").join(lines)  # a break of a folded block is written as two
+        if form == ">":
+            body = re.sub("\n+", lambda m: "\n" * (len(m.group()) // 2 + 1), body)
+        return "%s2\n%s" % (form, "\n".join("  " + l if l else "" for l in body.split("\n"))), "\n".join(lines)
+    text = "\n".join(lines)
+    if form == '"':  # each break is an escape, then an escaped break and a \\-guarded first character of the next line
+        guarded = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n ", "\n\\ ").replace("\n\t", "\n\\t")
+        return '"%s"' % guarded.replace("\n", "\\n\\\n  "), text
+    lines = [l.strip(" \t") for l in lines]
+    if not all(lines) or form == "" and (re.match(r"['\"&{%|>#]|[-:]( |\t|$)", lines[0]) or any(
+            re.search(r"(^|[ \t])#|:([ \t]|$)", l) for l in lines)):
+        return None
+    body = "\n\n  ".join(lines)
+    return (body if form == "" else "'%s'" % body.replace("'", "''")), "\n".join(lines)
+
+
+def read_back(form, lines, key, end):
+    """The property: the text a form stands for is the text the import reads."""
+    got = written(form, lines)
+    if got is None:
+        return False
+    config = ("schema: solo\n%s: %s\nrules: x\n" % (key, got[0])).replace("\n", end)
+    assert io_.context(config) == got[1], (config, got[1])
+    return True
+
+
+class ImportProjectFilesProperty(unittest.TestCase):
+    @settings(max_examples=400, deadline=None, suppress_health_check=[HealthCheck.filter_too_much])
+    @given(st.sampled_from(["|", ">", '"', "'", ""]), LINES, st.sampled_from(["context", '"context"', "'context'"]),
+           st.sampled_from(["\n", "\r\n"]))
+    def test_import_project_files(self, form, lines, key, end):
+        assume(read_back(form, lines, key, end))
+
+    def test_mutation_dropping_a_form_fails(self):
+        for form, name in (("|", "block"), (">", "fold"), ('"', "quoted"), ("'", "quoted"), ("", "fold")):
+            with self.subTest(form=form), mock.patch.object(io_, name, lambda *a: ""):
+                with self.assertRaises(AssertionError):
+                    read_back(form, ["ab", "b"], "context", "\n")
+
+
+class LinksInTheImportedTreeRefused(Tmp):
+    def refused(self, *names, writes=((), ("--write",))):
+        """Every run exits 1 with one line that names one of names, prints no outside text and changes nothing."""
+        before = tree(self.root)
+        for args in writes:
+            code, out = run(self.root, *args)
+            self.assertEqual((code, len(out.splitlines())), (1, 1), out)
+            self.assertTrue(any("%s is a symlink to " % n in out for n in names), out)
+            self.assertNotIn("SECRET", out)
+            self.assertEqual(tree(self.root), before)
+        return out
+
+    def replace(self, rel, target):
+        p = self.root / rel
+        if p.is_dir():
+            shutil.rmtree(p)
+        else:
+            p.unlink(missing_ok=True)
+        p.symlink_to(target)
+
+    def test_places_and_targets(self):
+        with tempfile.TemporaryDirectory() as away:
+            pathlib.Path(away, "f").write_text("SECRET\n")
+            for rel in ("openspec", "openspec/changes", "openspec/specs", "openspec/config.yaml", "openspec/analyze.md",
+                        "openspec/specs/cap0/spec.md", "openspec/changes/c0/tasks.md", "openspec/changes/c0/.openspec.yaml", "solo-sdd"):
+                for target in (away, away + "/f", "/nowhere/x", pathlib.Path(rel).name):
+                    with self.subTest(rel=rel, target=target), tempfile.TemporaryDirectory() as d:
+                        self.root = toy(d)
+                        self.replace(rel, target)
+                        self.refused(rel)
+
+    def test_link_to_an_ignored_file_of_the_project(self):
+        toy(self.root)
+        (self.root / ".env").write_text("KEY=SECRET\n")
+        self.replace("openspec/changes/c0/tasks.md", "../../../.env")
+        self.refused("openspec/changes/c0/tasks.md")
+
+    def test_target_with_control_characters(self):
+        toy(self.root)
+        self.replace("openspec/analyze.md", "a\x1b[2J\nb")
+        self.assertIn("a\\x1b[2J\\x0ab", self.refused("openspec/analyze.md"))
+
+    def test_target_that_cannot_be_read(self):
+        toy(self.root)
+        self.replace("openspec/analyze.md", "x" * 300)
+        self.assertIn("x" * 300, self.refused("openspec/analyze.md"))
+
+    def test_link_the_import_does_not_read(self):
+        toy(self.root)
+        (self.root / "openspec/AGENTS.md").symlink_to("../AGENTS.md")
+        self.assertEqual(run(self.root, "--write")[0], 0)
+
+    def test_project_under_a_linked_folder(self):
+        toy(self.root / "real")
+        (self.root / "way").symlink_to("real")
+        self.assertEqual(run(self.root / "way", "--write")[0], 0)
+        self.assertTrue((self.root / "real/solo-sdd/project.md").is_file())
+
+    def test_link_before_the_difference(self):
+        toy(self.root)
+        run(self.root, "--write")
+        (self.root / "solo-sdd/specs/cap0/spec.md").write_text("mine\n")
+        self.replace("solo-sdd/specs/cap1/spec.md", "/nowhere")
+        self.refused("solo-sdd/specs/cap1/spec.md")
+        self.replace("openspec/specs/cap1/spec.md", "/nowhere")
+        self.refused("openspec/specs/cap1/spec.md")
+
+
+def tree(root):
+    """{path: link target, bytes or None for a folder} under root, no link followed."""
+    out = {}
+    for d, dirs, names in os.walk(root):
+        for p in (pathlib.Path(d, n) for n in dirs + names):
+            out[p.relative_to(root).as_posix()] = os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else None
+    return out
+
+
+def link_refused(d, place, target):
+    """The property: a link at any place of either tree, wherever it leads, is refused and nothing changes."""
+    root = toy(pathlib.Path(d) / "p", 1, 1, 1)
+    (root / "openspec/analyze.md").write_text("x\n")
+    assert run(root, "--write")[0] == 0
+    (root.parent / "out").mkdir()
+    for p in (root.parent / "out/f", root / ".env"):
+        p.write_text("SECRET\n")
+    places = [r for r in tree(root) if r.startswith(("openspec", "solo-sdd"))]
+    rel = places[place % len(places)]
+    p = root / rel
+    shutil.rmtree(p) if p.is_dir() else p.unlink()
+    p.symlink_to({"in": root / ".env", "out": root.parent / "out/f", "folder": root.parent / "out", "missing": "no", "loop": p.name}[target])
+    before = tree(root)
+    code, out = run(root, "--write")
+    assert code == 1 and "%s is a symlink to " % rel in out and "SECRET" not in out, (rel, target, out)
+    assert tree(root) == before
+
+
+class LinksInTheImportedTreeRefusedProperty(unittest.TestCase):
+    @marks.slow
+    @settings(max_examples=100, deadline=None)
+    @given(st.integers(0, 99), st.sampled_from(["in", "out", "folder", "missing", "loop"]))
+    def test_links_in_the_imported_tree_refused(self, place, target):
+        with tempfile.TemporaryDirectory() as d:
+            link_refused(d, place, target)
+
+    def test_mutation_unchecked_read_fails(self):
+        real = io_.settings.link_refusal
+        for skipped in ("openspec/analyze.md", "openspec/config.yaml", "openspec/specs/cap0/spec.md"):
+            with mock.patch.object(io_.settings, "link_refusal", lambda r, rel, what: None if rel == skipped else real(r, rel, what)):
+                with self.subTest(skipped=skipped), self.assertRaises(AssertionError):
+                    for place in range(30):
+                        with tempfile.TemporaryDirectory() as d:
+                            link_refused(d, place, "in")
 
 
 class ImportIsIdempotentAndSafe(Tmp):
