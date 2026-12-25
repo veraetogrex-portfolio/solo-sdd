@@ -1903,20 +1903,53 @@ def guard_override_write(tool, ti, path):
         deny("Writing %s into %s is denied: only the owner turns on the model rules bypass, outside an agent session." % (OVERRIDE_VAR, path))
 
 
-def tee_writes_config(w):
-    """The words of one command, quotes removed, hold a tee (behind xargs or sudo -u too) with a carrier file after it."""
-    k = next((k for k, x in enumerate(w) if os.path.basename(x) == "tee"), len(w))
+def words_write_config(w):
+    """The words of one command, quotes removed, hold a tee or a sed with an in-place option (behind xargs or sudo -u too)
+    with a carrier file after it."""
+    k = next((k for k, x in enumerate(w) if os.path.basename(x) in ("tee", "sed", "gsed")), len(w))
+    if os.path.basename((w[k:] or [""])[0]) != "tee" and not any(
+            re.match(r"-[a-zA-Z]*?[iI]", x) if x[:2] != "--" else long_prefix(x, ("--in-place",)) for x in w[k + 1:]):
+        return False
     return any(is_env_config(x) for x in w[k + 1:])
+
+
+# an output redirection (zsh `>!` too) with its target, the quoted parts of the target whole
+WRITE_TO = r""">[>|&!]*[ \t]*((?:\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^\s;&|<>()'"\\])+)"""
+WRITE_TO_BLIND = re.compile(WRITE_TO)
+WRITE_TO_QUOTED = re.compile(r"""\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|""" + WRITE_TO)  # a quoted text is stepped over whole
+
+
+def redirects_to_config(cmd, depth=0):
+    """An output redirection of the line goes into a carrier file. command_runs drops redirections, so they are read here;
+    substitutions, eval and a shell's -c string are read again, and a line whose quotes this reader cannot follow
+    (UNREADABLE) once more with quotes ignored, as command_runs does."""
+    cmd = strip_heredocs(cmd)
+    readers = (WRITE_TO_QUOTED, WRITE_TO_BLIND) if UNREADABLE.search(cmd) else (WRITE_TO_QUOTED,)
+    if any(m.group(1) and is_env_config(flat(m.group(1))) for r in readers for m in r.finditer(cmd)):
+        return True
+    if depth >= 3:
+        return False
+    inner = substituted(cmd)
+    for part in split_cmd(cmd)[::2]:
+        w = split_words(part)
+        for k, a in enumerate(w):
+            prog = os.path.basename(a.lstrip("({!"))
+            if prog == "eval" or prog in SHELLS and any(re.fullmatch(r"-\w*c\w*", x) for x in w[k + 1:]):
+                inner.append(" ".join(w[k + 1:]))
+                break
+    return any(redirects_to_config(x, depth + 1) for x in inner)
 
 
 def guard_override_bash(cmd):
     if OVERRIDE_VAR not in cmd:
         return
-    # write target: the file right after >, >>, tee or in sed -i; reading the same file in a neighbouring command does not count
+    # write target: the file right after >, >>, tee or in sed -i; reading the same file in a neighbouring command does not count.
+    # The patterns see the plain forms inside a quoted text too; the readers of the words see quoted signs and paths
     names = r"[\"']?[^\s;&|]*(?:%s|\.claude/settings(?:\.local)?\.json)" % "|".join(re.escape(n) for n in PROFILES)
     writes = re.search(r"(?:>[>|]?|\btee\b(?:\s+-\w+)*)\s*" + names, cmd) or \
         re.search(r"\bsed\s+[^;&|\n]*-\w*i[^;&|\n]*?\s" + names, cmd)
-    if re.search(r"launchctl\s+setenv", cmd) or writes or command_runs(command_text(cmd), cmd, tee_writes_config):
+    if re.search(r"launchctl\s+setenv", cmd) or writes or redirects_to_config(cmd) or \
+            command_runs(command_text(cmd), cmd, words_write_config):
         deny("The command carries %s into the environment of future sessions. Only the owner turns on the model rules bypass." % OVERRIDE_VAR)
 
 

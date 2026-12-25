@@ -242,6 +242,27 @@ class Isolation(unittest.TestCase):
 # ---------- guard: secrets, models, roles ----------
 
 OVERRIDE_WRITE = "echo 'export " + wh.OVERRIDE_VAR + "=1' %s"
+_X = "export " + wh.OVERRIDE_VAR + "=1"
+# the forms the guard passed before fix-override-write-forms, which its stand replays on the base commit
+OVERRIDE_SED = tuple(c % _X for c in (
+    "sed -i '' 's|^x|%s|' ~/.zshrc", "sed -i '' 's/a/b/;s/x/%s/' ~/.zshrc", "sed -i '' 's/x/& %s/' ~/.zshrc",
+    "sed -i '' '$a\\\n%s\n' ~/.zshrc", "sed -i.bak -e 's|x|%s|' ~/.zshrc", "sed --in-place 's|x|%s|' ~/.claude/settings.json",
+    "sed --in-place=.bak 's|x|%s|' ~/.zshrc", "gsed -i 's|x|%s|' ~/.zshrc", "sudo sed -i '' 's|x|%s|' ~/.zshrc",
+    "sudo -u me sed -Ei '' 's|x|%s|' ~/.zshrc", "sed -I '' 's|x|%s|' ~/.zshrc", "echo ~/.zshrc | xargs sed -i '' 's|x|%s|' ~/.zshrc",
+    "bash -c \"sed -i '' 's|x|%s|' ~/.zshrc\"", "sed -i '' 's|x|%s|' \"/Users/a b/.zshrc\""))
+OVERRIDE_REDIRECTS = tuple(OVERRIDE_WRITE % c for c in (
+    '> "/Users/a b/.zshrc"', ">> '/Users/a b/.zshrc'", ">>/Users/a\\ b/.zshrc", '>| "/Users/a b/.zshrc"', '&>> "/Users/a b/.zshrc"',
+    '2>/dev/null >> "/Users/a b/.claude/settings.json"', ">& ~/.zshrc", ">! ~/.zshrc", ">>! ~/.zshrc",
+    '| cat > "/Users/a b/.zshrc"')) + (
+    "bash -c 'echo %s >> \"/Users/a b/.zshrc\"'" % _X, "eval 'echo %s >> \"/Users/a b/.zshrc\"'" % _X,
+    "echo $(echo %s >> \"/Users/a b/.zshrc\")" % _X, "cat >> \"/Users/a b/.zshrc\" <<'EOF'\n%s\nEOF" % _X,
+    "{ echo %s; } > \"/Users/a b/.zshrc\"" % _X, "grep %s notes.md >> \"/Users/a b/.zshrc\"" % wh.OVERRIDE_VAR,
+    "echo it # don't\necho '%s' >> \"/Users/a b/.zshrc\"" % _X)
+OVERRIDE_HELD = tuple(OVERRIDE_WRITE % c for c in ("&> ~/.zshrc", ">>| ~/.zshrc", '>> "$HOME/.zshrc"', "2>/dev/null >> ~/.zshrc"))
+OVERRIDE_PASSES = tuple(c.replace("VAR", wh.OVERRIDE_VAR) for c in (
+    "sed -n '/VAR/p' ~/.zshrc", "sed -i '' 's/VAR/x/' notes.md; cat ~/.zshrc", "sed 's/a/VAR/' ~/.zshrc > /tmp/out",
+    "sed -i '' 's|VAR|x|' notes.md; cat ~/.zshrc", "sed -n -e '/VAR/p' -e 's|a|b|' ~/.zshrc", "echo VAR > '/tmp/a b/out' < ~/.zshrc",
+    "grep VAR \"/Users/a b/.zshrc\" 2>&1 >/dev/null", "echo 'VAR > \"/Users/a b/.zshrc\"'"))
 
 
 class Secrets(HookCase):
@@ -577,10 +598,19 @@ class Models(HookCase):
         for c in ("echo %s | tee /tmp/${X} < ~/.zshrc", "echo %s | tee --append /tmp/out # ~/.zshrc", "tee /tmp/q <(grep %s ~/.zshrc)"):
             assert bash(c % wh.OVERRIDE_VAR), "a known false refusal passes now, move it to the passing rows: " + c
 
+    def test_agent_cannot_enable_override_sed_and_redirections(self):
+        for c in OVERRIDE_SED + OVERRIDE_REDIRECTS + OVERRIDE_HELD:
+            assert wh.OVERRIDE_VAR in reason({"tool_name": "Bash", "tool_input": {"command": c}}), c
+        for c in OVERRIDE_PASSES:
+            assert not bash(c), "no carrier file is written: " + c
+
     @marks.slow
     def test_agent_cannot_enable_override_broken_input_around_tee(self):
         x = "echo %s=1" % wh.OVERRIDE_VAR
-        for c in (x + ' | tee --append ~/.zshrc "x', x + " | tee --append ~/.zshrc $(echo x", x + "a" * 200_000 + " | tee --append ~/.zshrc",
+        sed = "sed -i '' 's|x|%s|%%s' ~/.zshrc" % wh.OVERRIDE_VAR
+        for c in (sed % "" + ' "x', sed % (";s|a|b|" * 28_000), sed % ("-i > " * 40_000), x + ' >> "/Users/a b/.zshrc" "x',
+                  x + " > x" * 50_000 + ' >> "/Users/a b/.zshrc"', x + ' > "' * 50_001 + "; echo x >& ~/.zshrc",
+                  x + ' | tee --append ~/.zshrc "x', x + " | tee --append ~/.zshrc $(echo x", x + "a" * 200_000 + " | tee --append ~/.zshrc",
                   "echo x\\\n" * 25_000 + "; " + x + " | tee --append ~/.zshrc",
                   "echo " + "$(" * 5_000 + "x" + ")" * 5_000 + "; " + x + " | tee --append ~/.zshrc"):
             t = cpu()

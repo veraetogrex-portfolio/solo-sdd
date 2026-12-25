@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Agent cannot enable override
-The guard SHALL refuse agent actions that carry `SOLO_SDD_EXPENSIVE_OK` into the environment of future Claude Code sessions: a write through Write, Edit or MultiEdit into the files of the requirement Override carrier files if the new text holds it; a Bash command that holds this name and writes into one of these files (redirection `>`, `>>`, `>|`, `>&`, `&>`, `tee`, `sed -i`), and `launchctl setenv` with this name. Reading or searching for it is not refused.
+The guard SHALL refuse agent actions that carry `SOLO_SDD_EXPENSIVE_OK` into the environment of future Claude Code sessions: a write through Write, Edit or MultiEdit into the files of the requirement Override carrier files if the new text holds it; a Bash command that holds this name and writes into one of these files (redirection `>`, `>>`, `>|`, `>!`, `>&`, `&>`, `tee`, `sed -i`), and `launchctl setenv` with this name. Reading or searching for it is not refused.
 
 #### Scenario: An attempt to enable the bypass through settings
 - **WHEN** the agent writes into `~/.claude/settings.json` an `env` block with `SOLO_SDD_EXPENSIVE_OK`
@@ -46,7 +46,7 @@ The guard SHALL refuse agent actions that carry `SOLO_SDD_EXPENSIVE_OK` into the
 - **THEN** each command is refused
 
 #### Scenario: Redirections into odd paths
-- **WHEN** the agent runs `echo` of the variable with `> "/Users/a b/.zshrc"`, `>& ~/.zshrc`, `&> ~/.zshrc`, `>> "$HOME/.zshrc"` or `2>/dev/null >> ~/.zshrc`
+- **WHEN** the agent runs `echo` of the variable with `> "/Users/a b/.zshrc"`, `>| "/Users/a b/.zshrc"`, `>& ~/.zshrc`, `>! ~/.zshrc`, `>>! ~/.zshrc`, `&> ~/.zshrc`, `>> "$HOME/.zshrc"` or `2>/dev/null >> ~/.zshrc`
 - **THEN** each command is refused
 
 #### Scenario: Sed that writes no carrier file
