@@ -200,7 +200,8 @@ def mark_specs_none(proposal):
 def source(root, rel):
     """The path of rel under root, checked: every file and folder the import reads passes here, a tree from its top
     down, so no part of a path is a link."""
-    why = settings.link_refusal(root, rel, "not read, put the file or folder itself in its place")
+    why = settings.link_refusal(
+        root, rel, "%s is a symlink to %s: not read, put the file or folder itself in its place")
     if why:
         raise OSError("linked %s not supported: %s" % ("folder" if os.path.isdir(root / rel) else "file", why))
     return root / rel
