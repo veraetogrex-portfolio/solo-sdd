@@ -16,7 +16,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 HOME_RE = re.compile(r"/(?:Users|home)/(?!you/)[A-Za-z0-9_.-]+/")
 SESSION_RE = re.compile(r"(?:session=|session )[0-9a-f]{8,}", re.I)
 CLONE_RE = re.compile(r"(?:Desktop|Code/tools/sdd)/solo-sdd")
-CLONE_SCOPE = ("skills/", "global/", "templates/", "scripts/")
+CLONE_SCOPE = ("skills/", "global/", "integrations/", "templates/", "scripts/")
 CLONE_FILES = ("ALGORITHM.md", "README.md")
 SKIP_PREFIXES = ("solo-sdd/",)
 SPECS = "solo-sdd/specs/"  # main specs: only the local list (history under solo-sdd/changes/ stays unchecked)
@@ -232,9 +232,10 @@ class TestScan(TempRepo):
         self.assertEqual(len(res), 1, res)
         self.assertIn("skills/project-init/SKILL.md:1", res[0])
 
-    def test_clone_path_desktop_in_global_found(self):
+    def test_clone_path_desktop_in_shipped_folders_found(self):
         self.put("global/x", "~/Desktop/solo-sdd\n")
-        self.assertEqual(len(scan(self.root)), 1)
+        self.put("integrations/x", "~/Desktop/solo-sdd\n")
+        self.assertEqual([r.split(":")[0] for r in scan(self.root)], ["global/x", "integrations/x"])
 
     def test_clone_path_outside_scope_ok(self):
         self.put("solo-sdd/changes/x/verification.md", "~/Code/tools/sdd/solo-sdd\n")

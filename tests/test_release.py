@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Release check (scripts/release_check.py) and the release workflow (.github/workflows/release.yml)."""
-import importlib.util, json, os, re, shutil, subprocess, sys, tarfile, tempfile, unittest, zipfile
+import importlib.util, json, os, re, shutil, signal, subprocess, sys, tarfile, tempfile, textwrap, unittest, zipfile
 import marks
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(REPO, "scripts", "release_check.py")
@@ -339,6 +339,137 @@ class Workflow(unittest.TestCase):
         self.assertIn("--clobber", block)
         self.assertIn("--notes-file", block)
         self.assertNotIn("--generate-notes", block)
+
+
+def publish_step(text):
+    """The script of the step Publish of the npm job, without its indentation."""
+    body = jobs(text)["npm"].split("- name: Publish\n        run: |\n", 1)[1]
+    return textwrap.dedent(re.match(r"(?:(?: {10}.*)?\n)+", body)[0])
+
+
+# The registry of the fakes is files in $FAKE: `clock` the seconds, `calls` one line per question or publication.
+FAKES = {
+    "date": 'read -r now < "$FAKE/clock"; echo "$now"\n',
+    "sleep": 'read -r now < "$FAKE/clock"; echo $((now + $1)) > "$FAKE/clock"\n',
+    "npm": """read -r now < "$FAKE/clock"
+echo "$1 $now" >> "$FAKE/calls"
+if [ "$1" = publish ]; then
+  cat "$FAKE/publish.out" >&2
+  read -r code < "$FAKE/publish.code"
+  exit "$code"
+fi
+read -r slow < "$FAKE/slow"
+echo $((now + slow)) > "$FAKE/clock"
+read -r left < "$FAKE/left"
+if [ "$left" -gt 0 ]; then
+  echo $((left - 1)) > "$FAKE/left"
+  echo "npm error code E404" >&2
+  exit 1
+fi
+echo 9.9.9
+""",
+}
+EXISTS = "npm error You cannot publish over the previously published versions: 9.9.9.\n"
+CONFLICT = "npm error publish fail Cannot publish over existing version.\n"
+LATEST = 'npm error Cannot implicitly apply the "latest" tag because previously published version 10.0.0 is higher\n'
+RIGHTS = "npm error code E403\nnpm error 403 Forbidden - you do not have permission to publish\n"
+
+
+class NpmPublishStep(unittest.TestCase):
+    """Requirement: npm job waits for the registry. The step itself runs, with npm and the clock faked."""
+
+    def setUp(self):
+        with open(WORKFLOW, encoding="utf-8") as f:
+            self.step = publish_step(f.read())
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        for name, body in FAKES.items():
+            path = os.path.join(self.tmp, name)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\n" + body)
+            os.chmod(path, 0o755)
+
+    def put(self, name, value):
+        with open(os.path.join(self.tmp, name), "w") as f:
+            f.write(value)
+
+    def run_step(self, unanswered, refusal="", slow=0, step=None):
+        """(code, output, the calls as (verb, second)) of one run: `unanswered` questions find nothing."""
+        for name, value in (("clock", "1000\n"), ("calls", ""), ("left", "%d\n" % unanswered), ("slow", "%d\n" % slow),
+                            ("publish.out", refusal), ("publish.code", "%d\n" % bool(refusal))):
+            self.put(name, value)
+        env = {"PATH": self.tmp + ":/usr/bin:/bin", "FAKE": self.tmp, "GITHUB_REF_NAME": "v9.9.9"}
+        out = os.path.join(self.tmp, "out")
+        # a group of its own, ended whole at the timeout, and a file size limit: a broken wait never ends
+        with open(out, "w") as f:
+            p = subprocess.Popen(["/bin/bash", "-c", "ulimit -f 2048; exec /bin/bash -e -c \"$1\"", "-", step or self.step],
+                                 cwd=self.tmp, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=f, start_new_session=True)
+            try:
+                p.wait(timeout=120)
+            finally:
+                if p.poll() is None:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.wait()
+        with open(out) as f, open(os.path.join(self.tmp, "calls")) as g:
+            return p.returncode, f.read(), [(c.split()[0], int(c.split()[1])) for c in g]
+
+    def test_registry_answers_late(self):
+        code, out, calls = self.run_step(4)  # one question before the publication, the fourth after it is answered
+        self.assertEqual((code, [c for c, _ in calls]), (0, ["view", "publish"] + ["view"] * 4), out)
+
+    def test_registry_never_answers(self):
+        code, out, calls = self.run_step(1000)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("npm does not list solo-sdd 9.9.9 after 15 minutes, its last answer:\nnpm error code E404\n", out)
+        self.assertEqual([t for c, t in calls if c == "view"][1:], list(range(1000, 1901, 15)))
+
+    def test_rerun_in_the_gap(self):
+        for refusal in (EXISTS, CONFLICT):
+            code, out, calls = self.run_step(3, refusal)
+            self.assertEqual((code, [c for c, _ in calls]), (0, ["view", "publish"] + ["view"] * 3), out)
+
+    def test_another_failure_of_the_publication(self):
+        for refusal in (LATEST, RIGHTS):
+            code, out, calls = self.run_step(3, refusal)
+            self.assertNotEqual(code, 0, out)
+            self.assertIn(refusal, out)
+            self.assertEqual([c for c, _ in calls], ["view", "publish"])
+
+    def check_wait(self, unanswered, refusal, slow, step=None):
+        code, out, calls = self.run_step(unanswered, refusal, slow, step)
+        verbs = [c for c, _ in calls]
+        self.assertEqual(verbs.count("publish"), int(unanswered > 0), out)
+        self.assertEqual(code == 0, verbs[-1] == "view" and len(verbs) - verbs.count("publish") == unanswered + 1, out)
+        if refusal in (LATEST, RIGHTS) and unanswered:
+            self.assertEqual((code, verbs), (1, ["view", "publish"]), out)
+        elif unanswered:
+            asked = [t - calls[1][1] for _, t in calls[2:]]
+            self.assertTrue(asked and asked[-1] <= 900, asked)
+            if code:
+                self.assertGreater(asked[-1] + slow + 15, 900, "gave up before the limit")
+
+    @marks.slow
+    @settings(max_examples=marks.examples(100), deadline=None)
+    @given(st.integers(0, 64), st.sampled_from(["", EXISTS, CONFLICT, LATEST, RIGHTS]), st.integers(0, 40))
+    @example(61, "", 0)  # the last question within the limit is answered
+    @example(62, "", 0)  # the first one past it would be
+    @example(62, EXISTS, 0)
+    def test_npm_job_waits_for_the_registry_property(self, unanswered, refusal, slow):
+        self.check_wait(unanswered, refusal, slow)
+
+    @marks.slow
+    def test_property_catches_broken_waits(self):
+        wait = self.step.index("until listed")
+        mutants = {
+            "no wait": (self.step[:self.step.index("end=")], (3, "", 0)),
+            "success after the limit": (self.step[:wait] + self.step[wait:].replace("exit 1", "exit 0"), (62, "", 0)),
+            "a wait after any failure": (self.step.replace("|| exit 1", "|| true"), (3, RIGHTS, 0)),
+        }
+        for name, (step, case) in mutants.items():
+            with self.subTest(name):
+                self.assertNotEqual(step, self.step)
+                with self.assertRaises(AssertionError):
+                    self.check_wait(*case, step=step)
 
 
 def tree(root, version, changelog=None, archive=None):
