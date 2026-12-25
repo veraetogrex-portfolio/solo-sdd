@@ -1039,6 +1039,29 @@ class IntegrationErrorsInTheSessionContext(HookCase):
         assert len(found) == 1 and found[0].endswith("; 2 in all"), found
         assert "solo-sdd/integrations/marker-check/integration:3" in found[0], found
 
+    def test_integration_errors_in_the_session_context_a_bundled_integration_listed_by_name(self):
+        state = os.path.join(H, ".local/share/solo-sdd/state.json")
+        os.makedirs(os.path.dirname(state), exist_ok=True)
+        self.addCleanup(lambda: os.path.lexists(state) and os.remove(state))
+        source = os.path.join(H, "package")
+        self.addCleanup(shutil.rmtree, source, True)
+        os.makedirs(os.path.join(source, "integrations", "stand-bundled"))
+        open(os.path.join(source, "integrations/stand-bundled/integration"), "w").write(
+            MARKER.replace("marker-check", "stand-bundled"))
+        json.dump({"_source": source}, open(state, "w"))
+        self.config("integrations: stand-bundled\n")
+        assert self.lines() == []
+        self.config("integrations: stand-bundled, no-such\n")
+        found = self.lines()
+        assert len(found) == 1 and found[0].startswith("integration errors: no-such: ") and "stand-bundled" not in found[0], found
+        assert "bundled" not in found[0], found
+        self.config("integrations: stand-bundled\n")
+        for text in ("{}", '{"_source": 7}', "{broken", '{"_source": "%s/gone"}' % H):
+            open(state, "w").write(text)
+            found = self.lines()
+            assert len(found) == 1 and found[0].startswith("integration errors: stand-bundled: "), (text, found)
+            assert "bundled integrations not found" in found[0] and "solo-sdd install" in found[0], (text, found)
+
     def test_integration_errors_in_the_session_context_a_broken_read_is_logged(self):
         self.put(BROKEN)
         self.config("integrations marker-check\n")
@@ -1575,6 +1598,17 @@ class StopWithoutAnIntegrationRun(HookCase):
         open(self.tr, "a").write(json.dumps({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "Edit", "input": {"file_path": os.path.join(REPO, "notes.txt")}}]}}) + "\n")
         assert self.reason() == [], "committed on the base: check --changed sees nothing to run"
+
+    def test_both_names_of_a_renamed_file_the_stop_hook_after_a_rename(self):
+        open(os.path.join(REPO, "r.py"), "w").write("one\ntwo\n")
+        git("add", "-A"); git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base files")
+        self.edit("notes.txt")  # keeps the uncommitted reason of reason()
+        open(self.tr, "a").write(json.dumps({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Edit", "input": {"file_path": os.path.join(REPO, "r.py")}}]}}) + "\n")
+        assert self.reason() == []
+        git("mv", "r.py", "r.txt")
+        found = self.reason()
+        assert len(found) == 1 and "marker-check" in found[0], found
 
     def test_stop_without_an_integration_run_a_broken_description_in_the_hook(self):
         open(self.desc, "a").write("nosuchkey: 1\n")

@@ -139,9 +139,10 @@ def base_ref(root):
 
 
 def changed_files(root):
-    """Sorted paths from the root that differ between the working copy and base_ref, untracked not ignored included."""
+    """Sorted paths from the root that differ between the working copy and base_ref, untracked not ignored included; a
+    renamed file by both its paths."""
     ref = base_ref(root)
-    out = git(root, "diff", "--name-only", "-z", "--relative", ref) if ref else git(root, "ls-files", "-z")
+    out = git(root, "diff", "--name-only", "--no-renames", "-z", "--relative", ref) if ref else git(root, "ls-files", "-z")
     out += git(root, "ls-files", "--others", "--exclude-standard", "-z")
     return sorted({os.fsdecode(p) for p in out.split(b"\0") if p})
 # tree-hash:end

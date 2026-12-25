@@ -6,7 +6,8 @@ project initialised by `solo-sdd init --yes` and a temporary HOME.
 The fictional marker-check has a rules.md; the fictional style-notes has `points: review`, `material: method.md` and a
 command that appends a line to a counter file in its folder, so a start of it would show. PATH holds a `solo-sdd`
 command running the package of this tree. Step 7 of the scenario (the whole suite) is the suite command itself, not
-run here. Run from the repository root: python3 tests/stands/integration-rules.py. The temporary folder is removed;
+run here. The last step is of change fix-integration-descriptions: a broken description of the enabled marker-check
+refuses `init --yes`. Run from the repository root: python3 tests/stands/integration-rules.py. The temporary folder is removed;
 the last line is the summary."""
 import os, pathlib, re, shutil, subprocess, sys, tempfile
 
@@ -114,7 +115,9 @@ def main():
         skills = next((d for d in laid if os.path.isfile(os.path.join(d, "spec-next", "SKILL.md"))), laid[0])
         flat = {n: re.sub(r"\s+", " ", read(os.path.join(skills, n, "SKILL.md")).decode())
                 for n in ("spec-next", "spec-audit")}
-        step7a = flat["spec-next"].split(" 7a. ", 1)[-1].split(" 8. ", 1)[0]
+        # the body of step 7a lies in its step file
+        flat["spec-next"] += re.sub(r"\s+", " ", " " + read(os.path.join(skills, "spec-next", "acceptance.md")).decode())
+        step7a = flat["spec-next"].rsplit(" 7a. ", 1)[-1]
         audit = flat["spec-audit"].split(" 3. ", 1)[-1].split(" 4. ", 1)[0]
         want = [("spec-next step 7a", step7a, "`MATERIAL <name>: <path>` lines of `solo-sdd check --point review "
                                               "--changed`"),
@@ -124,6 +127,22 @@ def main():
         missing = ["%s: %s" % (n, w) for n, text, w in want if w not in text]
         step("6 the laid-out skills", p.returncode == 0 and not missing,
              "push code %d, %s; %s" % (p.returncode, os.path.relpath(skills, home), missing or "%d phrases found" % len(want)))
+
+        sdd("config", "set", "rules.scope", "project")
+        code, out = sdd("init", "--yes")
+        had = tail in block()[1]
+        put(os.path.join(marker, "integration"), MARKER + "nosuchkey: 1\n")
+        files, bad = (read(agents), read(config)), []
+        for args in (("init", "--yes"), ("integrations", "disable", "style-notes")):
+            code, out = sdd(*args)
+            if code != 1 or "solo-sdd/integrations/marker-check/integration:5: unknown key nosuchkey" not in out:
+                bad.append("%s: code %d, %s" % (" ".join(args), code, out.strip()))
+        kept = had and (read(agents), read(config)) == files
+        code, _ = sdd("integrations", "disable", "marker-check")
+        gone = "## Integration: marker-check" not in block()[1]
+        step("7 a broken description keeps the rules", kept and not bad and code == 0 and gone,
+             bad or "init and disable of another one exit 1 naming the line, the section kept: %s; disable of the broken "
+                    "one exits %d, its section gone: %s" % (kept, code, gone))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("integration-rules: %d of %d checks passed" % (passed, total))

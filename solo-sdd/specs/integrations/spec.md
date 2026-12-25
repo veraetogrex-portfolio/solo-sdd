@@ -21,7 +21,7 @@ An integration SHALL be a folder `<name>/` holding a file `integration` of `key:
 - **THEN** it is refused naming the file and `command`
 
 ### Requirement: Field defaults
-`mode` SHALL take `gate` or `advice` and default to `advice`; `missing` SHALL take `warn` or `fail` and default to `warn`; `timeout` and `output` SHALL take a whole number from 1 and default to 120 seconds and 20 lines. `command` SHALL be required for the points `checks` and `ship`, `material` (a path inside the integration folder) for `review` and `audit`. An empty `applies` SHALL match any changed file.
+`mode` SHALL take `gate` or `advice` and default to `advice`; `missing` SHALL take `warn` or `fail` and default to `warn`; `timeout` and `output` SHALL take a whole number from 1 to 999999999 and default to 120 seconds and 20 lines. `command` SHALL be required for the points `checks` and `ship`, `material` (a path inside the integration folder) for `review` and `audit`. An empty `applies` SHALL match any changed file.
 
 #### Scenario: Defaults applied
 - **WHEN** a description has only `name`, `about`, `points: checks` and `command`
@@ -30,6 +30,10 @@ An integration SHALL be a folder `<name>/` holding a file `integration` of `key:
 #### Scenario: Material outside the folder
 - **WHEN** a description with `points: review` has `material: ../secret.md`
 - **THEN** it is refused naming the file, the line and `material`
+
+#### Scenario: The bounds
+- **WHEN** a description has `output: 999999999`, and then `output: 1000000000`
+- **THEN** the first reads, the second is refused naming the line and `output`
 
 ### Requirement: Integration sources
 Integrations SHALL be found in the project's `solo-sdd/integrations/<name>/` and in the owner's `~/.local/share/solo-sdd/integrations/<name>/` (under the passed home). When both hold the same name, the project one SHALL be used and `integrations list` SHALL name the owner one as shadowed.
@@ -58,7 +62,7 @@ An integration SHALL run only when the `integrations` setting of `solo-sdd/confi
 - **THEN** `integrations list` shows `antislop bundled enabled`
 
 ### Requirement: Broken description refused
-A line that is not `key: value`, an unknown key, a repeated key, a wrong value or a missing required key SHALL be refused with the file path, the line number (none for a missing key) and the key, and SHALL NOT be skipped silently. `integrations list` SHALL still print the readable integrations and exit 1.
+A line that is not `key: value`, an unknown key, a repeated key, a wrong value (a `timeout` or `output` above 999999999 included) or a missing required key SHALL be refused with the file path, the line number (none for a missing key) and the key, and SHALL NOT be skipped silently. `integrations list` SHALL still print the readable integrations and exit 1.
 
 #### Scenario: An unknown key
 - **WHEN** line 3 of `solo-sdd/integrations/marker-check/integration` is `colour: red`
@@ -68,8 +72,12 @@ A line that is not `key: value`, an unknown key, a repeated key, a wrong value o
 - **WHEN** a description has `mode: strict`
 - **THEN** it is refused naming the line and listing `gate, advice`
 
+#### Scenario: A number too long
+- **WHEN** a description has `timeout: ` and 401 or 5,001 digits, on Python 3.9 and on 3.11 or newer
+- **THEN** `integrations list`, `check --point checks` and `doctor` name the file, the line and `timeout`, print the other integrations and no traceback; `list` and `check` exit 1
+
 ### Requirement: Integrations command
-`solo-sdd integrations list` SHALL print one line `<name> <source> enabled|disabled <points>: <about>` per found integration. `integrations enable <name>` and `disable <name>` SHALL work for any one, change only the `integrations` line of `solo-sdd/config` (`integrations.off` for a bundled one) and rewrite the solo-sdd block of `AGENTS.md`; `enable` SHALL refuse an unknown name or a broken description (exit 1), `disable` a name neither listed nor found. A repeated call SHALL change nothing.
+`solo-sdd integrations list` SHALL print one line `<name> <source> enabled|disabled <points>: <about>` per found integration. `integrations enable <name>` and `disable <name>` SHALL change only the `integrations` line of `solo-sdd/config` (`integrations.off` for a bundled one) and rewrite the solo-sdd block of `AGENTS.md`; `enable` SHALL refuse an unknown name or a broken description (exit 1), `disable` a name neither listed nor found. A repeated or refused call SHALL change nothing.
 
 #### Scenario: Enable an owner integration
 - **WHEN** the owner folder holds `dup-scan` and `solo-sdd integrations enable dup-scan` runs in a project
@@ -86,3 +94,7 @@ A line that is not `key: value`, an unknown key, a repeated key, a wrong value o
 #### Scenario: Disable a bundled one
 - **WHEN** `integrations disable antislop` runs
 - **THEN** only the `integrations.off` line changes, and it holds `antislop`
+
+#### Scenario: Another enabled one is broken
+- **WHEN** `mc` and `other` are enabled, the description of `mc` has an unknown key, and `integrations disable other`, or `disable` of a listed name without a folder, runs
+- **THEN** exit 1 naming `solo-sdd/integrations/mc/integration` and the line; `solo-sdd/config` and `AGENTS.md` keep their bytes
