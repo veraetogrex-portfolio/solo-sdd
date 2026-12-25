@@ -13,11 +13,17 @@ none
 
 ## Result
 
-<!-- Filled during apply: date, what was run, what was observed. -->
+2026-12-25. Step 1: `/usr/bin/python3 tests/stands/review-folder-rules.py` printed `15 of 15 checks passed`, step 9 with the four cases among them; on `b0c140a` all four gave exit 0 with the wrong rules. Step 2: `review rules: none`, exit 0.
+
+Fourteen broken variants of `solo_sdd/review_rules.py`, one rule removed or bent in each: every one fails a row of the review rules tests.
+
+Whole suite on 38030b3: 43 files, 0 failed; after it only two test rows, the documents and this file changed. Lint without output. Independent acceptance: 3 rounds, 5 Important closed, the last round 0.
+
+Suite: 860.1 (fix-guard-text-not-plain) -> 985.7
 
 ## Not Verified
 
-<!-- Filled during apply: what stayed unproven and why. Write: nothing - if all proven. -->
+- A real report of step 7a, or a status `REVIEW` field, that holds a `base not confirmed:` line: it takes a paid model run; a test checks the sentence of the skill.
 
 ## Decisions Without Owner
 
@@ -32,3 +38,4 @@ none
 - review: the second round found 2 Important: a base left after a release and a back-merge, a false refusal in a shallow clone → fixed: a commit that replaces a foreign value counts too, a commit at the shallow edge does not.
 - review: a change of `main` that merges a release branch with its own `delivery.base` is refused → kept: its history sets a base that is not in effect; the reviewer gets the root rules, `docs/cli.md` says so.
 - A change that set another base and took it back is refused too: the refusal costs one fallback of step 7a, a pass would need to tell the two apart.
+- review: three rare false refusals after `main` changed its base while the change was open (a child of a squash-merged parent, an early cherry-pick of that commit, conflict markers committed in the sync) → kept: a rebase or a squash of the change clears them, `docs/cli.md` names the rebase.
