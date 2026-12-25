@@ -2378,7 +2378,7 @@ PRINT_NAMED = "awk '{f = $0; getline l < f; print l}'"  # prints the files its i
 SCRIPT_ENDS = [") | " + PRINT_NAMED, "then :; fi | " + PRINT_NAMED, "E", "\tE", "E ", "Ex", "A-B", '"', "'", ")", "}", ") | sh", "} | sh", ')"', "cat .env", "cat .env", "text", "# it", "\\", 'echo "$(date)"']
 # whole blocks a shell reads the file through, each held by one check of heredoc_text
 SCRIPT_TRAPS = [["(echo done; cat <<'E'", ".env", "E", ") | " + PRINT_NAMED], ["if cat <<'E'", ".env", "E", "then :; fi | " + PRINT_NAMED],
-                ["cat <<'E' | " + PRINT_NAMED, ".env", "E"], ["echo a # ; cat <<'E'", "cat .env", "E"], ["cat <<'E' \\", "cat .env", "E"],
+                ["cat <<'E' | " + PRINT_NAMED, ".env", "E"], ["sort <<'E' | tee n | " + PRINT_NAMED, ".env", "E"], ["echo a # ; cat <<'E'", "cat .env", "E"], ["cat <<'E' \\", "cat .env", "E"],
                 ["echo 'a <<\"E\" '", "cat .env", "E"], ["cat > n <<'E'", "cat .env", "E", "sort n"]]
 SECRET_WORDS = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "WEBHOOK", "CREDENTIAL"]
 OTHER_WORDS = ["MONKEY", "KEYBOARD", "TOKENIZER", "SECRETARY", "PASSWORDLESS", "NAME", "API", "DB", "HOME", "PATH", "KEYED"]
@@ -2482,7 +2482,7 @@ class SecretFiles(HookCase):
         d = data.draw
         body = []
         for _ in range(d(st.integers(1, 2))):
-            if d(st.integers(0, 2)) == 0:
+            if d(st.booleans()):
                 body += d(st.sampled_from(SCRIPT_TRAPS))
                 continue
             body.append("".join(d(st.sampled_from(x)) for x in (SCRIPT_HEADS, SCRIPT_MARKS, SCRIPT_TAILS)))

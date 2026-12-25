@@ -17,7 +17,7 @@ Keeps the agent from printing secrets: what `guard` refuses about `.env` files a
 - **THEN** the call passes
 
 ### Requirement: Secret file reads in Bash
-As an accident guard, not a boundary, `guard` SHALL refuse a Bash command that gives a `.env` file path to a program, redirects input from it, runs `source` or `.` on it, or copies or moves it. `ls`, `test`, `[`, `stat`, `touch`, `chmod`, `git check-ignore`, `grep`/`rg` with `-c`, `-q` or `-l` and an output redirect into it SHALL pass, only in a plain command: one holding `#`, `$'`, `${`, `$(`, a backquote or a backslash SHALL be refused when it names a `.env` file anywhere.
+Against accidents, `guard` SHALL refuse a Bash command that gives a `.env` file path to a program, redirects input from it, runs `source` or `.` on it, or copies or moves it. `ls`, `test`, `[`, `stat`, `touch`, `chmod`, `git check-ignore`, `grep`/`rg` with `-c`, `-q` or `-l` and an output redirect into it SHALL pass, only in a plain command: one holding `#`, `$'`, `${`, `$(`, a backquote or a backslash SHALL be refused when it names a `.env` file outside Text in a command that is not plain.
 
 #### Scenario: Indirect reads in Bash
 - **WHEN** the agent runs `python3 -c "print(open('.env').read())"`, `cp .env /tmp/e`, `source .env && echo ok`, `git diff .env` or `while read l; do echo $l; done < .env`
@@ -40,7 +40,7 @@ As an accident guard, not a boundary, `guard` SHALL refuse a Bash command that g
 - **THEN** each gets the verdict it gets on main: the `cat` forms are refused except `cat a.env.local` and `cat .env.example`, which pass, in both forms; `git add .ENV` passes and `git add .env/` is refused with the reason `Do not add .env to git`
 
 ### Requirement: Environment dumps refused
-As a guard against accidental dumps, not a boundary, `guard` SHALL refuse a Bash command that runs `env` or `printenv` without arguments, `set` without arguments, `export -p` or `declare -p`, alone or in a pipe, and a command that is not plain and holds such a word outside a quoted argument of `grep` or `rg` free of `$(` and a backquote, and outside an `env` at a command position with its options, values, assignments, a literal nested `env` and a program that is no dump word.
+Against accidental dumps, `guard` SHALL refuse a Bash command that runs `env` or `printenv` without arguments, `set` without arguments, `export -p` or `declare -p`, alone or in a pipe, and a command that is not plain and holds such a word outside a heredoc body of Text in a command that is not plain, a quoted argument of `grep` or `rg` free of `$(` and a backquote, or an `env` at a command position with its options, values, assignments, a literal nested `env` and a program that is no dump word.
 
 #### Scenario: A shell dump
 - **WHEN** the agent runs `set | grep -i api` or `export -p`
@@ -64,7 +64,7 @@ As a guard against accidental dumps, not a boundary, `guard` SHALL refuse a Bash
 
 #### Scenario: Shell forms the exemption cannot read
 - **WHEN** the agent runs `echo ${X:-"a b"}; grep "x env" f`, `echo "$(date)"; grep "env x`, `echo "$(date)"; grep "a\\" ; env ; "x"`, `echo "$(date)"; grep x f # it's`, a newline, `printenv; echo 'y'`, or `echo "$(true "; grep "; env; true "x")"`
-- **THEN** each command is refused: a `#`, a form of `UNCUT`, a heredoc or `case` anywhere in the command, an open quote or a trailing backslash leaves the whole command counted, and the inside of `$(…)`, `${…}` and a backquote is read with its own quotes and never cut; `echo "$(date)"; grep "x` passes, as it holds no dump word
+- **THEN** each command is refused: a `#`, a form of `UNCUT`, a heredoc whose body stays counted or `case` anywhere in the command outside a heredoc body that does not count, an open quote or a trailing backslash leaves the whole command counted, and the inside of `$(…)`, `${…}` and a backquote is read with its own quotes and never cut; `echo "$(date)"; grep "x` passes, as it holds no dump word
 
 #### Scenario: A wrapper option with a value
 - **WHEN** the agent runs `env -u X printenv`, `env -C /tmp printenv`, `env -P /usr/bin printenv`, `/usr/bin/env -u X printenv`, `timeout 5 env -u X printenv`, `sudo -u root printenv`, `sudo -u root env`, `sudo -u root printenv GITHUB_TOKEN`, `env -u X sh -c env`, `sudo -u root sh -c printenv`, `caffeinate -t 5 printenv`, `caffeinate -w 1 printenv`, `exec -a NAME printenv`, `npx -p x printenv`, `npx --package x printenv`, `time -o /tmp/x printenv`, `/usr/bin/time -f %e printenv`, `time --output /tmp/x printenv` or `/usr/bin/time --format %e printenv`
@@ -103,11 +103,15 @@ As a guard against accidental dumps, not a boundary, `guard` SHALL refuse a Bash
 
 #### Scenario: The listed bypasses
 - **WHEN** `docs/hooks.md` is read
-- **THEN** it names as known bypasses brace expansion, `sh -c` with the file as a positional argument, process substitution with a quoted `)`, a heredoc marker line with an open quote, `${X:-env}`, BSD `sed r` unspaced, a pipe into or out of a compound command or into a shell's `-c` string, a case item's program behind its pattern, and, in a plain command, an interpreter's script that runs or reads the environment or a dump word another program runs from its argument (`xargs`, sed `e`, a spaced `env -S`)
+- **THEN** it names as known bypasses brace expansion, a glob that matches the name, `sh -c` with the file as a positional argument, process substitution with a quoted `)`, a heredoc marker line with an open quote, `${X:-env}`, BSD `sed r` unspaced, a pipe into or out of a compound command or into a shell's `-c` string, a case item's program behind its pattern, and, in a plain command, an interpreter's script that runs or reads the environment or a dump word another program runs from its argument (`xargs`, sed `e`, a spaced `env -S`), and, in any command, the body of a `python3` or `node` heredoc that reads the file or the environment and a file the call writes and hands to another program than a shell, or runs by its bare name or from a folder whose name starts with `-`
 
 #### Scenario: Pipe walk forms outside the guard
 - **WHEN** the agent runs `echo env | (true; sh)`, `echo env | (cd /tmp && sh)`, `echo env | if true; then sh; fi`, `echo env | case x in x) sh;; esac`, `echo env | sh -c sh`, `echo env | (sh)2>/dev/null`, `echo env | (cat) | sh`, `echo env | (eval cat) | sh` or `case x in x) env;; esac`
 - **THEN** the guard lets each through, each pinned by a known-bypass test, and `docs/hooks.md` lists a pipe into or out of a compound command or into a shell's `-c` string and a case item's program behind its pattern as known bypasses
+
+#### Scenario: Text another program runs
+- **WHEN** the agent runs `echo "$(date)"; python3 - <<'EOF'` with the body `print(open('.env').read())`, or `echo "$(date)"; cat > x.py <<'EOF'` with that body and `python3 x.py` on the line after the closing marker
+- **THEN** the guard lets each through, each pinned by a known-bypass test, and `docs/hooks.md` lists the form as a known bypass
 
 ### Requirement: Secret variable names
 A variable SHALL count as secret when one part of its name, split at `_`, digits and a lower-to-upper case change and compared in any case, is `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `WEBHOOK` or `CREDENTIAL`, alone or with a trailing `S`. `guard` SHALL refuse `echo`, `printf` and `printenv` of a secret variable and SHALL pass them for any other variable.
@@ -187,3 +191,38 @@ When `guard_env_write`, `guard_env_read` or `guard_secrets_bash` raises, or the 
 #### Scenario: Monitor input
 - **WHEN** `guard` gets a `Monitor` call whose `tool_input` is `["x"]`, one with `cwd` `5`, one with `command` `["cat", ".env"]`, and one with a `ws` object (Monitor's WebSocket source, which runs no shell command) and no `command`
 - **THEN** the first two are denied naming `guard input`, the third is denied naming `guard_secrets_bash`, and the last gets no answer
+
+### Requirement: Text in a command that is not plain
+In a command that is not plain `guard` SHALL NOT count a `.env` name or a dump word in the body of a heredoc with a quoted marker, outside any substitution, that only Heredoc text readers get, nor a `.env` name in a `grep` or `rg` pattern that is one quoted word, piped to them only. Such text SHALL count when the call elsewhere names a word of Words that run text, runs a program by path or variable or defines a function, and wherever the guard cannot tell text from commands as the shell does.
+
+#### Scenario: Words that run text
+- **WHEN** a command holds, outside that heredoc body or pattern, in quotes, another pattern and substitutions too, a word `sh`, `bash`, `zsh`, `dash`, `ksh`, `csh`, `tcsh`, `fish`, `source`, `eval`, `alias`, `function`, `xargs`, `trap`, `builtin`, `parallel`, `script`, `stdbuf`, `setsid`, `arch`, `watch`, `noglob`, `nocorrect`, `coproc` or `repeat`, an option `-exec`, `-execdir`, `-ok` or `-okdir`, or a word `.` before a file name or `--`
+- **THEN** its text counts, also where the word runs nothing: a known false refusal
+
+#### Scenario: Text written by a heredoc
+- **WHEN** the agent runs `echo "$(date)"; cat > notes.md <<'EOF'` with the body lines `Keep keys in .env` and `run env | sort`, the same with `<<"EOF"`, with `<<-'EOF'` and a tab before the closing marker, with `| tee copy.md` after the marker, or `python3 - <<'EOF'` with the body `s = "a\n.env\n"` and `echo "$(date)"` on the line after the closing marker
+- **THEN** each command passes, as it does without the substitution, also with the body lines `# Title` and `in case of env`
+
+#### Scenario: A quoted search pattern
+- **WHEN** the agent runs `grep -n "\.env" docs/hooks.md`, `grep -n "\.env\|bash" docs/hooks.md`, `grep -rn 'env_file\|\.env' src | head -5`, `echo "$(date)"; rg -n -e "\.env" src` or `T="${TMPDIR:-/tmp}"; grep -n "process.env" src/main`
+- **THEN** each command passes
+
+#### Scenario: A read beside the text
+- **WHEN** the agent runs `echo "$(date)"; cat > a <<'EOF'` with the body `text` and `cat .env` or `printenv` on the line after the closing marker, `echo "$(date)"; cat .env - <<'EOF'` with the body `text`, `grep "a\|b" ".env"`, `grep -e "a\|b" ".env"`, `grep -f ".env" "a\b"`, `grep --context "a\|b" ".env"` (BSD `grep` takes no next word there), `grep "a\|b" -e ".env"`, `grep -9Z "a\b" ".env"`, `echo "$(date)"; grep "$(cat .env)" f`, or, a known false refusal, `grep -n -e"\.env" f` or `X=$(grep -n "\.env" f)`
+- **THEN** each command is refused
+
+#### Scenario: Text a command may run
+- **WHEN** the agent runs, after `echo "$(date)"; `, `bash <<'EOF'`, `cat <<'EOF' | sh`, `bash -s $(true; cat f) <<'EOF'`, `cat <<'EOF' > >(sh)`, `cat <<'EOF' | tee >(sh)`, `(cat <<'EOF'` closed by `) | sh`, `cat $(cat <<'EOF'` closed by `)`, `cat() { sh; }; cat <<'EOF'`, `alias cat=sh; cat <<'EOF'`, `cat > x <<'EOF'` followed by `sh x`, `source x`, `. x`, `sudo -u a sh x`, `echo "$(sh x)"`, `MSG="a b" bash x`, `A+=1 ./x`, `ls x | xargs -n1 bash`, `find . -name x -exec {} \;`, `trap '. ./x' 0`, `. -- ./x`, `env -u HOME ./x`, `exec -a n ./x`, `./x` or `$X`, each with the body `cat .env`, or `grep -o "cat .env" f | sh`, `grep "\.env" f | xargs cat` or `grep -oh "cat .env" f > x; sh x`
+- **THEN** each command is refused, as are `(echo done; cat <<'EOF'` closed by `) | awk 1`, `if cat <<'EOF'` closed by `then :; fi | awk 1` and `cat <<'EOF' | { cat; } | awk 1` with the body `.env`: a compound command and a pipe into another program than a text reader anywhere in the call
+
+#### Scenario: A heredoc the guard cannot read
+- **WHEN** a command that is not plain has `cat .env` on a line of its own after a line with `# <<'E'`, `echo "a <<'E'`, `echo \<<'E'`, `cat <<'A-B'`, `cat <<'E'x`, `cat <<E`, `cat f # <<'E'`, `echo 'a <<"E"'`, a vertical tab or a no-break space between `<<` and `'E'`, a `<<` split by a backslash and a newline, `echo $((1<<'E'`, `echo ${X:-"}" <<'E'` or `cat <<'E' \`, or its heredoc has no closing marker
+- **THEN** each command is refused
+
+#### Scenario: The commands the shell runs
+- **WHEN** bash runs a script that is not plain, its first line `echo "$(date)"`, of lines drawn from heredoc openings, closing markers, comments, open and closed quotes, substitutions, groups, pipes, a redirect into a file, `cat .env` and a last `sh` of that file, and prints the `.env` file
+- **THEN** `guard` refuses the script
+
+#### Scenario: Long text answered in time
+- **WHEN** a command that is not plain holds 2,000 heredocs, 150 heredocs in one pipeline, a body of 100,000 lines, an unterminated heredoc of 100,000 lines, 1,000 nested `$(` in a body, or a quoted pattern of 100,000 characters
+- **THEN** `guard` answers within 5 s of its CPU time and `errors.log` stays empty

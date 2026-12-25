@@ -179,8 +179,8 @@ The hooks SHALL cut no commit message and no search pattern on a line that holds
 - **THEN** `guard` lets it through; `T=${X:-"a b"}; git commit -m "a; gh pr merge 5"` is refused
 
 #### Scenario: A plain expansion is not plain for the secret guard
-- **WHEN** the agent runs `T="${TMPDIR:-/tmp}"; grep -n "process.env" apps/desktop/src/main`
-- **THEN** `guard` refuses it, as before: Secret file reads in Bash counts a `.env` name anywhere in a command holding `${`
+- **WHEN** the agent runs `T="${TMPDIR:-/tmp}"; echo "process.env"`
+- **THEN** `guard` refuses it, as before: Secret file reads in Bash counts a `.env` name in a command holding `${` outside the text of its requirement Text in a command that is not plain
 
 #### Scenario: A brace command substitution
 - **WHEN** the agent runs `X=${ kill 1; }; git commit -m "done"`
