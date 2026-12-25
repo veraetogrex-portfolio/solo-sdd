@@ -24,5 +24,6 @@ none
 - analyze: whether zsh `>!` and `>>!` belong to the redirections → they do, named in the requirement and its scenario — zsh is the owner's shell and they write as `>|` does.
 - analyze: which rows fail before the fix → named in task 1.1 — some redirections of the scenario are refused already.
 - The old patterns stay beside the readers: they also see a plain form inside a quoted text, and no form refused before passes now. Their path part no longer runs over `>`, which made a run of `>` quadratic.
-- Review: `sed` after a comment with an apostrophe and a `$'…'` script are read too, by dropping comments and rewriting `$'…'` before the words are split — the redirections got the same reading in place of a second pass with quotes ignored, which refused quoted text in a commit message.
+- Review: a `#` or an apostrophe in a comment, a `$'…'`, a `${x%% #*}` or a heredoc body moves the quotes one reading sees, so a line is read in three ways and a write any of them sees is refused; the price is one more false refusal the test pins, `sed -n … ~/.zshrc # -i no`.
+- Review: a backquoted write inside a single-quoted commit message is refused → left, as the base branch refuses its `>>` form and `tee` reads backquotes the same way.
 - Left as on the base branch, outside this change: the time of the old `sed` pattern on hundreds of repeated `sed -i` words, of many heredoc markers and of deep `$(` nesting; the refusal of `grep sed -i` on a profile and of a write into `~/.zshrc.bak`.

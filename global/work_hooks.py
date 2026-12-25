@@ -1924,30 +1924,39 @@ WRITE_TO = re.compile(r"""\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|"""
 
 
 def plain_quotes(cmd):
-    """cmd without heredoc bodies for text readers and comments, a $'…' as a plain quoted word: an apostrophe in them
-    moves the quotes the readers of the words see."""
-    return QUOTE_SHIFTS.sub(lambda m: "" if m.group(2) else shlex.quote(m.group(1)[2:-1]) if m.group(1) else m.group(0),
-                            strip_heredocs(cmd))
+    """cmd without comments and with each $'…' as a plain quoted word: an apostrophe in them moves the quotes the readers
+    of the words see."""
+    text = lambda x: shlex.quote(re.sub(r"\\([\s\S])", lambda e: "\n" if e.group(1) == "n" else e.group(1), x))
+    return QUOTE_SHIFTS.sub(lambda m: "" if m.group(2) else text(m.group(1)[2:-1]) if m.group(1) else m.group(0), cmd)
 
 
-def redirects_to_config(cmd, depth=0):
-    """An output redirection of the line goes into a carrier file. command_runs drops redirections, so they are read here;
-    substitutions, eval and a shell's -c string are read again."""
-    cmd = plain_quotes(cmd)
-    if any(m.group(1) and is_env_config(flat(m.group(1))) for m in WRITE_TO.finditer(cmd)):
-        return True
-    if depth >= 3:
-        return False
-    inner = substituted(cmd)
-    for part in split_cmd(cmd)[::2]:
-        w = split_words(part)
-        last_c = max((k for k, x in enumerate(w) if re.fullmatch(r"-\w*c\w*", x)), default=-1)
-        for k, a in enumerate(w):
-            prog = os.path.basename(a.lstrip("({!"))
-            if prog == "eval" or prog in SHELLS and k < last_c:
-                inner.append(" ".join(w[k + 1:]))
-                break
-    return any(redirects_to_config(x, depth + 1) for x in inner)
+def command_readings(cmd):
+    """Every text the shell may run in cmd: the line, its substitutions, the words of eval and a shell's -c string, three
+    levels deep. Each is read as it stands and with plain_quotes after and around strip_heredocs: a `#` that is no comment
+    (${x%% #*}) and an apostrophe in a comment before a heredoc each mislead one of the readings, not all."""
+    level = {cmd}
+    for _ in range(4):
+        texts = {r for c in level for h in [strip_heredocs(c)]
+                 for r in (h, plain_quotes(h), plain_quotes(strip_heredocs(plain_quotes(c))))}
+        yield from texts
+        level = set()
+        for text in texts:
+            level.update(substituted(text))
+            for part in split_cmd(text)[::2]:
+                w = split_words(part)
+                last_c = max((k for k, x in enumerate(w) if "c" in x and re.fullmatch(r"-\w+", x)), default=-1)
+                for k, x in enumerate(w):
+                    prog = os.path.basename(x.lstrip("({!"))
+                    if prog == "eval" or prog in SHELLS and k < last_c:
+                        level.add(" ".join(w[k + 1:]))
+                        break
+
+
+def text_writes_config(text):
+    """One of command_readings holds an output redirection into a carrier file (command_runs drops redirections, so they
+    are read here) or a sed with an in-place option on one."""
+    return any(m.group(1) and is_env_config(flat(m.group(1))) for m in WRITE_TO.finditer(text)) or \
+        "sed" in text and gh_merges(text, 3, match=sed_writes_config)  # 3: the nested texts are readings of their own
 
 
 def guard_override_bash(cmd):
@@ -1958,9 +1967,8 @@ def guard_override_bash(cmd):
     names = r"[\"']?[^\s;&|>]*(?:%s|\.claude/settings(?:\.local)?\.json)" % "|".join(re.escape(n) for n in PROFILES)
     writes = re.search(r"(?:>[>|]?|\btee\b(?:\s+-\w+)*)\s*" + names, cmd) or \
         re.search(r"\bsed\s+[^;&|\n]*-\w*i[^;&|\n]*?\s" + names, cmd)
-    if re.search(r"launchctl\s+setenv", cmd) or writes or redirects_to_config(cmd) or \
-            command_runs(command_text(cmd), cmd, tee_writes_config) or \
-            "sed" in cmd and command_runs(plain_quotes(cmd), plain_quotes(cmd), sed_writes_config):
+    if re.search(r"launchctl\s+setenv", cmd) or writes or any(map(text_writes_config, command_readings(cmd))) or \
+            command_runs(command_text(cmd), cmd, tee_writes_config):
         deny("The command carries %s into the environment of future sessions. Only the owner turns on the model rules bypass." % OVERRIDE_VAR)
 
 
