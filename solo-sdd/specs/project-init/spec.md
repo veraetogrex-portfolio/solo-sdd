@@ -63,11 +63,19 @@ In a project where `project-init` creates `.gitignore`, it SHALL NOT ignore `sol
 - **THEN** exit 1 names the `.gitignore` line, `solo-sdd/` is created, `.gitignore` keeps its bytes
 
 ### Requirement: Hidden process artifacts
-If `.gitignore` already exists and `git check-ignore` names one of the paths `solo-sdd/`, `AGENTS.md` or `CLAUDE.md`, the `project-init` skill SHALL change nothing in `.gitignore` except the solo-sdd block by the requirement Built-in worktree folder ignored, not commit the artifacts, and write into the report the path, the `.gitignore` line that hides it, and that such artifacts reach a worktree only through `sdd-worktree.py`.
+If `.gitignore` already exists and git ignores (a `!` rule that shows a path again is no hiding) one of the paths `solo-sdd/`, `AGENTS.md` or `CLAUDE.md`, the `project-init` skill SHALL change nothing in `.gitignore` except the solo-sdd block by the requirement Built-in worktree folder ignored, not commit the artifacts, and write into the report the path, the `.gitignore` line that hides it, and that such artifacts reach a worktree only through `sdd-worktree.py`.
 
 #### Scenario: Only CLAUDE.md is hidden
 - **WHEN** the existing `.gitignore` has the line `CLAUDE.md`, and no solo-sdd block
 - **THEN** only the solo-sdd block is appended to `.gitignore` and committed in a separate commit of `.gitignore` alone, the artifacts are not committed, the report names `CLAUDE.md`, the line `CLAUDE.md` and the transfer only through `sdd-worktree.py`
+
+#### Scenario: A rule that shows the files again
+- **WHEN** the existing, committed `.gitignore` has `/*`, `!/AGENTS.md`, `!/CLAUDE.md` and `!/solo-sdd/`
+- **THEN** none of the paths counts as hidden, the artifacts are committed by the requirement Process artifacts in git, and the report names no hiding rule
+
+#### Scenario: A pattern that shows only the two rule files again
+- **WHEN** the existing `.gitignore` has `*.md`, `!AGENTS.md` and `!CLAUDE.md`, and `solo-sdd/` has a file git does not ignore (`solo-sdd init` writes `solo-sdd/config`)
+- **THEN** none of the three paths counts as hidden, and the commit holds `AGENTS.md`, `CLAUDE.md` and the files under `solo-sdd/` that git does not ignore
 
 ### Requirement: Codebase map
 When `/project-init` runs in a repository whose `HEAD` has files outside `docs/`, `solo-sdd/` and the files it commits itself (`AGENTS.md`, `CLAUDE.md`, `.gitignore`), it SHALL create `docs/codebase/STACK.md` (stack, dependencies, external services), `ARCHITECTURE.md` (layers, data flow, entry points, folder structure), `CONVENTIONS.md` (naming, error handling, tests) and `CONCERNS.md` (debt, security, bottlenecks, risks). A repository without such commits SHALL get no map.
