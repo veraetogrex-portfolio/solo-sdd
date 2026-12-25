@@ -381,3 +381,45 @@ When `AGENTS.md` of `MAIN` exists but cannot be opened (no read permission, a fo
 #### Scenario: Transport with an unopenable file
 - **WHEN** `AGENTS.md` of `MAIN` cannot be opened, and an artifact is changed in `WORKTREE`
 - **THEN** `transport` and `plan` end with code 1, stderr names `AGENTS.md` and the reason, `MAIN` is unchanged
+
+### Requirement: Links in the main folder
+`sdd-worktree.py plan` and `transport` SHALL neither read nor write an artifact whose path in `MAIN` is a symlink or runs through one: they SHALL end with code 1 naming each such path that WORKTREE added, changed or deleted, before any file of `MAIN` changes and before a conflict is reported. An artifact left as in the snapshot, one the requirement Symlinked artifacts skips and an archived file gone from WORKTREE SHALL not stop them. Settings are still read through a link.
+
+#### Scenario: A link of the change leads to an owner-only folder
+- **WHEN** `delivery.owner-only` is `secret/**`, `worktree.paths` has `notes`, the branch commits the link `notes/s` to `../secret`, and WORKTREE has a real folder `notes/s` with `new.md` behind `skip-worktree`
+- **THEN** `land-local` undoes the merge and gives code 1, `land` gives code 7 after the merge on GitHub, both name `notes/s/new.md`, and `secret/` of `MAIN` is as before
+
+#### Scenario: A link that stood in the main folder
+- **WHEN** `MAIN` has `notes/out`, a link to a folder outside the project, a broken link, a link loop or a link to a file, and WORKTREE added `notes/out/a.md`
+- **THEN** `plan` and `transport` give code 1 naming the path, `land` and `land-local` merge nothing with code 1, nothing outside is written
+
+#### Scenario: A file deleted under the link
+- **WHEN** the folder of a snapshot file became a link in `MAIN`, and WORKTREE deleted the file
+- **THEN** `transport` gives code 1 naming the path, and the file the link leads to stays
+
+#### Scenario: A conflict beside the link
+- **WHEN** one artifact conflicts and another that WORKTREE changed lies under a link in `MAIN`
+- **THEN** `transport` gives code 1 naming the path under the link, `MAIN` is as before
+
+#### Scenario: Nothing changed under the link
+- **WHEN** `MAIN` has the link `notes/out`, and WORKTREE changed only `notes/b.md`
+- **THEN** `transport` carries `notes/b.md`, code 0
+
+#### Scenario: The same link on both sides
+- **WHEN** the folder of a snapshot file is a link both in `MAIN` and in WORKTREE
+- **THEN** `transport` skips the file as a symlinked artifact, code 0
+
+#### Scenario: An archived file under the link
+- **WHEN** an archived snapshot file is gone from WORKTREE and its folder in `MAIN` became a link
+- **THEN** `transport` gives code 0 and the file the link leads to stays
+
+### Requirement: Refresh and undo past a link in the main folder
+`sdd-worktree.py refresh` SHALL neither read nor write a snapshot file whose path in `MAIN` is a symlink or runs through one, and `undo` SHALL neither delete nor write such a path. Each SHALL name it on stderr and go on with the others, its exit code unchanged.
+
+#### Scenario: Refresh past a link
+- **WHEN** a snapshot file or its folder became a link in `MAIN`, and another artifact changed in `MAIN`
+- **THEN** `refresh` gives code 0, names the path under the link on stderr, leaves its WORKTREE and snapshot copies as they were, and carries the other artifact
+
+#### Scenario: Undo after the link came back
+- **WHEN** `transport` created `notes/s/new.md` and replaced `notes/s/old.md` in a real folder, and a rollback then put the link `notes/s` to `../secret` in its place, `secret/` holding both names
+- **THEN** `undo` gives code 0, names both paths on stderr, and `secret/` is as before

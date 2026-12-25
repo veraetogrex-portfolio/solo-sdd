@@ -1005,7 +1005,12 @@ def main_folder(cwd=None):
 
 
 def pr_files(repo, n, step="not merged"):
-    """PR file names (including previous ones) and each file's patch; a failure or broken response means die."""
+    """PR file names (including previous ones) and each file's patch; a failure, a broken response or fewer rows than
+    the PR's changed files means die. The count is read first: a push in between that adds a file refuses nothing."""
+    c = sh("gh", "api", f"repos/{repo}/pulls/{n}", "--jq", ".changed_files")
+    if c.returncode or not re.fullmatch(r"[0-9]{1,9}", c.stdout.strip()):
+        die(f"{step}: PR files: count not read: " + (brief(c.stderr or c.stdout)[:200] or "empty answer"))
+    count, rows = int(c.stdout.strip()), 0
     p = sh("gh", "api", "--paginate", f"repos/{repo}/pulls/{n}/files",
            "--jq", ".[] | {filename, previous_filename, patch}")
     if p.returncode:
@@ -1021,10 +1026,14 @@ def pr_files(repo, n, step="not merged"):
             die(f"{step}: PR files: not JSON: " + line[:200])
         if not isinstance(name, str):
             die(f"{step}: PR files: no filename: " + line[:200])
+        rows += 1
         names.append(name)
         patches[name] = row.get("patch")
         if isinstance(row.get("previous_filename"), str):
             names.append(row["previous_filename"])
+    if rows < count:
+        die(f"{step}: PR files: {rows} of {count}: the list is not whole, GitHub lists at most 3,000 files; "
+            "a person merges such a pull request on GitHub")
     return names, patches
 
 
