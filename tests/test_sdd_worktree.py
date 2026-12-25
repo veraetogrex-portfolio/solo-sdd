@@ -468,6 +468,96 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(tree(str(r.wt) + ".undo"), undo)
 
 
+class MainLinksTests(unittest.TestCase):
+    """Requirements: Links in the main folder; Refresh and undo past a link in the main folder."""
+
+    def set_up(root):
+        put(root / "main", "solo-sdd/config", "worktree.paths: notes\n")
+        put(root / "main", "notes/b.md", "b\n")
+        put(root / "main", "notes/s/old.md", "old\n")
+        put(root / "main", "solo-sdd/changes/archive/x/tasks.md", "t\n")
+        put(root, "outside/old.md", "outside\n")
+        assert run("setup", root / "main", root / "wt").returncode == 0
+
+    def make(self):
+        r = Repo(ignore="solo-sdd/\nnotes/\n", then=MainLinksTests.set_up)
+        self.addCleanup(r.close)
+        return r
+
+    def link(self, side, rel, target):
+        p = side / rel
+        if p.is_symlink():
+            p.unlink()
+        shutil.rmtree(p, ignore_errors=True)
+        os.symlink(target, p)
+
+    def test_a_link_that_stood_in_main(self):
+        targets = {"folder": "outside", "broken": "gone", "loop": "main/notes/out", "file": "outside/old.md"}
+        for kind, target in targets.items():
+            r = self.make()
+            self.link(r.main, "notes/out", r.root / target)
+            put(r.wt, "notes/out/a.md", "a\n")
+            put(r.main, "notes/b.md", "M\n")
+            put(r.wt, "notes/b.md", "W\n")  # a conflict beside the link: the link is told first
+            state = lambda: ((r.main / "notes/b.md").read_text(), tree(r.root / "outside"), os.readlink(r.main / "notes/out"))
+            before = state()
+            for cmd in ("plan", "transport"):
+                with self.subTest(kind=kind, cmd=cmd):
+                    res = run(cmd, r.main, r.wt)
+                    self.assertEqual((res.returncode, res.stdout, res.stderr),
+                                     (1, "", "error: a symlink in MAIN, nothing transported: notes/out/a.md\n"))
+                    self.assertEqual(state(), before)
+                    self.assertFalse(os.path.lexists(r.root / "gone"))
+
+    def test_a_line_break_in_the_name_forges_no_line(self):
+        r = self.make()
+        self.link(r.main, "notes/out", r.root / "outside")
+        put(r.wt, "notes/out/a\nmerged 1", "a\n")
+        res = run("plan", r.main, r.wt)
+        self.assertEqual((res.returncode, res.stderr),
+                         (1, "error: a symlink in MAIN, nothing transported: 'notes/out/a\\nmerged 1'\n"))
+
+    def test_the_link_does_not_stop_the_others(self):
+        """Scenarios Nothing changed under the link, The same link on both sides, An archived file under the link."""
+        r = self.make()
+        self.link(r.main, "notes/s", r.root / "outside")
+        put(r.root, "outside/tasks.md", "outside\n")
+        self.link(r.main, "solo-sdd/changes/archive/x", r.root / "outside")
+        shutil.rmtree(r.wt / "solo-sdd/changes/archive")
+        for i in range(2):
+            put(r.wt, "notes/b.md", "W%d\n" % i)
+            res = run("transport", r.main, r.wt)
+            self.assertEqual((res.returncode, res.stdout.splitlines()[-1]),
+                             (0, "transported: copied 0, merged 1, deleted 0"), res.stderr)
+            self.assertEqual((r.main / "notes/b.md").read_text(), "W%d\n" % i)
+            self.link(r.wt, "notes/s", r.root / "outside")  # the second pass: a link on both sides
+            put(r.main, "notes/b.md", "b\n")
+        self.assertIn("not transported: notes/s/old.md (symlink)", res.stdout)
+        self.assertEqual(tree(r.root / "outside"), {"old.md": b"outside\n", "tasks.md": b"outside\n"})
+
+    def test_root_beyond_a_link(self):
+        """refresh with an artifact root that lies beyond a link of MAIN: git refuses such a path, refresh does not."""
+        r = self.make()
+        put(r.main, "solo-sdd/config", "worktree.paths: notes, notes/s/old.md\n")
+        self.link(r.main, "notes/s", r.root / "outside")
+        res = run("refresh", r.main, r.wt)
+        self.assertEqual((res.returncode, res.stderr), (0, "skipped, a symlink in MAIN: notes/s/old.md\n"))
+
+    def test_undo_after_the_link_came_back(self):
+        r = self.make()
+        put(r.wt, "notes/s/new.md", "n\n")
+        put(r.wt, "notes/s/old.md", "W\n")
+        put(r.wt, "notes/b.md", "W\n")
+        self.assertEqual(run("transport", r.main, r.wt).returncode, 0)
+        put(r.root, "outside/new.md", "outside\n")
+        self.link(r.main, "notes/s", r.root / "outside")
+        res = run("undo", r.main, r.wt)
+        self.assertEqual((res.returncode, res.stdout, res.stderr),
+                         (0, "undone\n", "skipped, a symlink in MAIN: notes/s/new.md, notes/s/old.md\n"))
+        self.assertEqual(tree(r.root / "outside"), {"old.md": b"outside\n", "new.md": b"outside\n"})
+        self.assertEqual((r.main / "notes/b.md").read_text(), "b\n")
+
+
 def link_out(r, rel):
     """WORKTREE's rel becomes a symlink to a file outside the worktree with other text; that file."""
     out = r.root / "outside.md"
@@ -1502,6 +1592,56 @@ class PropertyTests(unittest.TestCase):
         self.assertEqual((dst / "AGENTS.md").read_text(), "a\nmore\n")
         self.assertIn(SPEC, err.getvalue())
         self.assertEqual("not transported: %s (symlink)" % SPEC in text, cmd == "transport")
+
+    @marks.slow
+    @settings(max_examples=marks.examples(60), deadline=None)
+    @example("transport", "folder", 2, "add")
+    @example("transport", "file", 0, "change")
+    @example("transport", "folder", 1, "delete")
+    @example("transport", "loop", 1, "same")
+    @example("refresh", "folder", 2, "same")
+    @given(st.sampled_from(["plan", "transport", "refresh"]), st.sampled_from(["folder", "file", "broken", "loop"]),
+           st.integers(0, 2), st.sampled_from(["add", "change", "delete", "same"]))
+    def test_links_in_the_main_folder_property(self, cmd, kind, up, op):
+        """Requirement: Links in the main folder; Refresh and undo past a link. SPEC itself (up 0) or a folder above it
+        is a link in MAIN: the target, the snapshot and WORKTREE's copy stay. Fails without the question about MAIN in
+        plan (add, change, delete), and without it in refresh."""
+        r = self.r
+        self.reset(["s"])
+        rel = SPEC if op != "add" else SPEC.replace("spec.md", "new.md")
+        parts = SPEC.split("/")
+        link = r.main.joinpath(*parts[:len(parts) - up]) if up or op != "add" else r.main / rel
+        out = r.root / "outside"
+        shutil.rmtree(out, ignore_errors=True)
+        for name in ("spec.md", "new.md"):
+            put(out, "/".join(parts[len(parts) - up:-1] + [name]), "s\n" if op == "delete" else "outside\n")
+        shutil.rmtree(link) if link.is_dir() else link.unlink(missing_ok=True)
+        os.symlink({"folder": out if up else out / "spec.md", "file": out / "spec.md" if up < 2 else out / "cap/spec.md",
+                    "broken": out / "gone", "loop": link}[kind], link)
+        if op == "delete":
+            (r.wt / rel).unlink()
+        elif op != "same":
+            put(r.wt, rel, "W\n")
+        put(r.main if cmd == "refresh" else r.wt, "AGENTS.md", "a\nmore\n")
+        base = pathlib.Path(str(r.wt) + ".base")
+
+        def state():
+            return tree(out), os.readlink(link), tree(base / "openspec"), tree(r.wt / "openspec")
+        before, err = state(), io.StringIO()
+        with contextlib.redirect_stderr(err):
+            if cmd != "refresh" and op != "same":
+                with self.assertRaisesRegex(RuntimeError, "a symlink in MAIN.*" + rel):
+                    sw.transport(str(r.main), str(r.wt)) if cmd == "transport" else sw.plan(str(r.main), str(r.wt))
+                self.assertEqual((r.main / "AGENTS.md").read_text(), "a\n")
+            elif cmd == "plan":
+                self.assertEqual(list(sw.plan(str(r.main), str(r.wt))[0]), ["AGENTS.md"])
+            else:
+                code, text = call(getattr(sw, cmd), str(r.main), str(r.wt))
+                self.assertEqual(code, 0, text)
+                self.assertEqual((r.wt / "AGENTS.md").read_text(), (r.main / "AGENTS.md").read_text())
+        self.assertEqual(state(), before)
+        if cmd == "refresh" and (up or op != "add"):  # else the link is no path of the snapshot
+            self.assertIn("a symlink in MAIN: " + SPEC, err.getvalue())
 
     @marks.slow
     @settings(max_examples=marks.examples(40), deadline=None)
