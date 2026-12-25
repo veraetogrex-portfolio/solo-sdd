@@ -20,6 +20,7 @@ State of each copy:
                  --replace-foreign (then with a backup), and adds the block to a rules file
     drift        the copy was edited in place after the last layout; push skips it, pull or --force needed
     unreachable  no read or write access (the folder is closed to this process) or the file is not UTF-8
+    no source    an unedited copy of an owner integration skill that is gone or refused; push removes it
 
 Hashes of what was laid out live in ~/.local/share/solo-sdd/state.json by paths from ~ (so the state is one
 for this computer and for a session where the home folder is mounted at another path);
@@ -418,11 +419,28 @@ def prune_backups(current):
         print(f"pruned backups: {pruned}")
 
 
+def copies(state):
+    """[(state, name, path, block)] of every copy status and doctor count: the laid-out ones, then the existing recorded
+    integration skill copies without a readable source, where an unedited one is `no source`, or `ok` when push holds it."""
+    out = [(classify(read(source), target, state, block)[0], name, target, block)
+           for name, source, target, block in laid(chosen(state), global_rules(state))]
+    if not state.get(SKILLS):
+        return out
+    current, _, held = integration_pairs(providers.ALL)
+    every = pairs(providers.ALL, True) + current
+    lost = orphans(state, every, held)
+    for item in orphans(state, every):
+        kind = classify(None, item[2], state)[0]
+        if kind == "outdated":  # equal to its last layout
+            kind = "no source" if item in lost else "ok"
+        if kind != "missing":
+            out.append((kind, item[0], item[2], False))
+    return out
+
+
 def status(quiet=False):
-    state = load_state()
     rows = []
-    for name, source, target, block in laid(chosen(state), global_rules(state)):
-        kind, _ = classify(read(source), target, state, block)
+    for kind, name, target, _ in copies(load_state()):
         rows.append((kind, name, target))
         if not quiet or kind != "ok":
             print(f"{kind:11} {name:38} {short(target)}")

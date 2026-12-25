@@ -1,5 +1,6 @@
 #!/usr/bin/python3
-"""Live scenario of change integration-skills, steps 1-5: the skill of the fictional owner integration dup-scan laid
+"""Live scenario of changes integration-skills, steps 1-5, and fix-integration-skill-rows, step 5 (the `no source`
+and `drift` rows and the layout row of doctor): the skill of the fictional owner integration dup-scan laid
 out by `solo-sdd install --agents claude,codex` into every skill root, its `integration:dup-scan` status rows, an
 edited copy kept as drift, the taken name `ship` refused, and the copies removed when the folder is deleted, on a
 temporary HOME. Step 6 of the scenario (the whole suite) is the suite command itself, not run here.
@@ -88,7 +89,17 @@ def main():
                     p = os.path.join(d, f)
                     if "dup-scan-review" not in p:
                         before[p] = raw(p)
+        def rows():
+            """(sorted states of the integration rows of status, the layout row of doctor)."""
+            lines = [line for line in sdd("status")[1].splitlines() if "integration:dup-scan" in line]
+            layout = [line for line in sdd("doctor")[1].splitlines() if line.split()[1:2] == ["layout:"]]
+            return sorted(line.split("integration:")[0].strip() for line in lines), layout
+
         shutil.rmtree(owner)
+        states, layout = rows()
+        step("5 rows without a source", states == ["drift", "no source", "no source"] and len(layout) == 1
+             and layout[0].startswith("fail") and "drift 1" in layout[0] and "no source 2: solo-sdd update" in layout[0],
+             "%s; %s" % (states, layout))
         code, out = sdd("update")
         removed = [line for line in out.splitlines() if line.startswith("removed") and "dup-scan-review" in line]
         gone = all(read(copy(r)) is None for r in (".codex/skills", ".agents/skills"))
@@ -96,6 +107,20 @@ def main():
         after = {p: raw(p) for p in before}
         step("5 the folder deleted", len(removed) == 2 and gone and kept and after == before,
              "removed: %s; kept as drift: %s; other copies unchanged: %s" % (removed, kept, after == before))
+        states, layout = rows()
+        step("5 the kept copy has a row", states == ["drift"] and len(layout) == 1 and "drift 1" in layout[0]
+             and "no source" not in layout[0], "%s; %s" % (states, layout))
+
+        os.remove(copy(".claude/skills"))
+        put(os.path.join(owner, "integration"), "name: dup-scan\nabout: finds duplicate code\npoints: checks\ncommand: true\n")
+        put(os.path.join(owner, "skills/dup-scan-review/SKILL.md"), SKILL)
+        sdd("install", "--agents", "codex")
+        shutil.rmtree(owner)
+        before_update = rows()
+        sdd("update")
+        after_update = rows()
+        step("5 update cleans the rows", set(before_update[0]) == {"no source"} and before_update[1][0].startswith("warn")
+             and after_update[0] == [] and after_update[1][0].startswith("ok"), "%s -> %s" % (before_update, after_update))
     finally:
         shutil.rmtree(tmp, True)
     print("integration-skills: %d of %d checks passed" % (passed, total))
