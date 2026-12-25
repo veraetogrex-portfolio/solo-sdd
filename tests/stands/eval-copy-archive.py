@@ -3,7 +3,6 @@
 tracks solo-sdd/changes/ (finished changes, an open one and the replayed changes); prints what the copies and a
 worktree made from one hold. The stand removes its folder."""
 import json
-import os
 import pathlib
 import subprocess
 import sys
