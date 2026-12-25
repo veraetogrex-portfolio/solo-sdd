@@ -16,6 +16,14 @@ The README leads with what solo-sdd is, its quick start and its own features, st
 - **WHEN** a stop condition exists in `global/AGENTS.md`, `ALGORITHM.md` or a skill and `docs/stop-conditions.md` does not list it
 - **THEN** the reviewer marks the requirement as not met
 
+#### Scenario: The text is where the row says
+- **WHEN** `tests/test_readme.py` runs
+- **THEN** for every row and every file the row names, the phrase the test holds for that row and that file, which states the condition and is no pointer to a step file, is in that file; a row or a file without a phrase, a phrase whose row is absent, and a row that names the file its text moved out of, fail the test
+
+#### Scenario: Integration gate, legacy tree and fact check
+- **WHEN** a reader looks for what stops a commit on a failed `gate` integration, work in a project with only `openspec/`, or a third pass of the fact check
+- **THEN** each has a row with the file that holds the rule
+
 ### Requirement: Own features first
 `README.md` SHALL start with what solo-sdd is in at most two sentences and the quick start (install with `--hooks`, `solo-sdd init`, `/project-init`, `/spec-plan`, `/spec-next`) before line 40, then its own features. It SHALL NOT compare solo-sdd with other tools and SHALL NOT name OpenSpec; `docs/migrate.md` holds the move from it (the `openspec/` folder and the `import openspec` command are a path and a command, not the name).
 
