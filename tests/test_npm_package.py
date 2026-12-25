@@ -37,6 +37,18 @@ def run(args, home, path=None, extra=None):
     return p.returncode, p.stdout, p.stderr
 
 
+def pythons():
+    """The Pythons 3.9+ found, the oldest first."""
+    found = {sys.version_info[:2]: sys.executable}
+    for name in ["python3"] + ["python3.%d" % n for n in range(9, 30)]:
+        path = shutil.which(name)
+        p = path and subprocess.run([path, "-V"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        m = p and p.returncode == 0 and re.match(r"Python 3\.([0-9]+)", p.stdout)
+        if m and int(m.group(1)) >= 9:
+            found.setdefault((3, int(m.group(1))), path)
+    return [found[k] for k in sorted(found)]
+
+
 class Versions(unittest.TestCase):
     def test_same_version(self):
         v = versions(REPO)
@@ -101,7 +113,7 @@ class Wrapper(unittest.TestCase):
         fake = os.path.join(self.home, "bin")
         os.makedirs(fake)
         scripts = {"python3": "echo 3.8\n",
-                   "python": 'case "$1" in -c) case "$2" in *version_info*) echo 3.12; exit 0;; esac;; esac\n'
+                   "python": 'case "$1" in -V) echo Python 3.12.1; exit 0;; esac\n'
                              'echo "PYTHONPATH=$PYTHONPATH"; shift 3; echo "ARGS=$*"; exit 5\n'}
         for name, body in scripts.items():
             with open(os.path.join(fake, name), "w") as f:
@@ -117,7 +129,7 @@ class Wrapper(unittest.TestCase):
     def test_signal_passed(self):
         fake = os.path.join(self.home, "py")
         with open(fake, "w") as f:
-            f.write('#!/bin/sh\ncase "$2" in *version_info*) echo 3.12; exit 0;; esac\nkill -TERM $$\n')
+            f.write('#!/bin/sh\ncase "$1" in -V) echo Python 3.12.1; exit 0;; esac\nkill -TERM $$\n')
         os.chmod(fake, 0o755)
         code, _, _ = run([NODE, WRAPPER, "status"], self.home, extra={"SOLO_SDD_PYTHON": fake})
         self.assertEqual(code, -15)
@@ -135,6 +147,37 @@ class Wrapper(unittest.TestCase):
             os.chmod(os.path.join(fake, name), 0o755)
         code, out, _ = run([NODE, WRAPPER, "status"], self.home, path=fake, extra={"SOLO_SDD_PYTHON": ""})
         self.assertEqual((code, out), (1, "solo-sdd: Python 3.9+ needed (found: 3.8, 3.8)\n"))
+
+    def test_old_python_on_stderr(self):
+        fake = os.path.join(self.home, "python")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\necho Python 2.7.18 >&2\n")
+        os.chmod(fake, 0o755)
+        code, out, _ = run([NODE, WRAPPER, "status"], self.home, path=self.home, extra={"SOLO_SDD_PYTHON": ""})
+        self.assertEqual((code, out), (1, "solo-sdd: Python 3.9+ needed (found: 2.7)\n"))
+
+    def test_npm_wrapper_imports_nothing_of_the_current_folder(self):
+        """Requirement "npm wrapper": files named like standard modules, all of them too, PYTHONPATH naming the folder."""
+        def listed(python, cwd, pythonpath=None):
+            env = dict(os.environ, HOME=self.home, SOLO_SDD_PYTHON=python)
+            env.pop("PYTHONPATH", None)
+            if pythonpath is not None:
+                env["PYTHONPATH"] = pythonpath
+            p = subprocess.run([NODE, WRAPPER, "list"], cwd=cwd, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            return p.returncode, p.stdout, p.stderr
+        empty, few, every = (os.path.join(self.home, d) for d in ("empty", "few", "every"))
+        mark = os.path.join(self.home, "mark")
+        os.makedirs(empty)
+        marks.plant(few, mark, ("json", "runpy", "os", "sitecustomize", "linecache"))
+        marks.plant(every, mark, getattr(sys, "stdlib_module_names", ("json", "linecache", "traceback")))
+        found = pythons()
+        for python in {found[0], found[-1]}:
+            want = listed(python, empty)
+            for cwd, pythonpath in ((few, None), (few, "/nonexistent" + os.pathsep), (few, few), (every, None)):
+                with self.subTest(python=python, cwd=os.path.basename(cwd), pythonpath=pythonpath):
+                    got = listed(python, cwd, pythonpath)
+                    self.assertEqual(marks.taken(mark), [], "a file of the current folder ran")
+                    self.assertEqual(got, want)
 
 
 @marks.release
