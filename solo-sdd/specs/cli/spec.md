@@ -6,7 +6,7 @@ One command `solo-sdd` installs the solo-sdd process into a person's home folder
 ## Requirements
 
 ### Requirement: Entry point
-The `solo_sdd` package SHALL run as `solo-sdd` (the `pyproject.toml` entry point) and as `python3 -m solo_sdd` on Python 3.9+ without third-party dependencies. The data (`skills/`, `global/`, `schema/`, `templates/`, `targets.json`, `ALGORITHM.md`) SHALL be found both from an installed wheel and from a repository clone. With an unknown command, or without a command when stdin or stdout is not a terminal, the command list is printed and code 2 returned.
+The `solo_sdd` package SHALL run as `solo-sdd` (the `pyproject.toml` entry point) and as `python3 -m solo_sdd` on Python 3.9+ without third-party dependencies. The data (`skills/`, `global/`, `integrations/`, `templates/`, `targets.json`, `ALGORITHM.md`) SHALL be found both from an installed wheel and from a repository clone. With an unknown command, or without a command when stdin or stdout is not a terminal, the command list is printed and code 2 returned.
 
 #### Scenario: Version
 - **WHEN** `solo-sdd --version` runs

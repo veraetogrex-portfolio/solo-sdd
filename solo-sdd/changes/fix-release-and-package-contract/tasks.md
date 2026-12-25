@@ -1,9 +1,0 @@
-## 1. Implementation
-
-- [ ] 1.1 Class `NpmPublishStep` in `tests/test_release.py`: tests that take the step from the workflow file and run it by `bash -e` with a fake `npm`, `date` and `sleep` first on `PATH`: rows for the scenarios The registry answers late, The registry never answers and A rerun in the gap, which fail on the current file, and for Another failure of the publication (a refused `latest` tag, an `E403` without `cannot publish over`), which pass on it and guard against a wait after any failure. `test_npm_job_waits_for_the_registry_property` (`marks.examples`) draws the first `npm view` answer, the `npm publish` result, the seconds a question takes and the number of failed questions from 0 to past the limit, with the last question in the limit and the first past it as fixed examples: code 0 only after `npm view` answered the version, at most one `npm publish`, none when the first question answers; it fails on three mutants of the step: the wait removed, success after the limit, a wait after any failure of `npm publish`. `integrations/` in the clone path scope of `tests/test_public_tree.py`, with a row that fails on the current code, and an `integrations/` path in the wheel list of `tests/test_cli.py`
-- [ ] 1.2 The wait in `.github/workflows/release.yml`, with the limit in one place, makes the rows of 1.1 pass; `grep -n '15 minutes' docs/release.md` finds the line under "When a run fails"; `tests/test_npm_package.py`, `tests/test_public_tree.py` and `tests/test_cli.py` pass
-
-## 2. Acceptance
-
-- [ ] 2.1 Run the Live Scenario (or its Fallback) from verification.md and record the Result, Not Verified and Decisions Without Owner sections
-- [ ] 2.2 Run `solo-sdd validate fix-release-and-package-contract` and archive the change with `solo-sdd archive fix-release-and-package-contract --yes`; after it `grep -rn 'schema/' solo-sdd/specs` finds nothing
