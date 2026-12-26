@@ -1,7 +1,7 @@
 """Checks the helpers of change slow-tests-cost: tests/shared_repo.py (Shared repository fixtures), the example counts
 of tests/marks.py (Example budgets), tests/script_group.py (Drawn scripts leave nothing
-behind) and the counter of the stand tests/stands/slow-tests-cost.py (No check lost)."""
-import importlib.util
+behind) and the counter of test methods and assertions (No check lost)."""
+import ast
 import os
 import pathlib
 import shutil
@@ -19,9 +19,6 @@ import shared_repo
 from hypothesis import Phase, example, given, settings, strategies as st
 
 HERE = pathlib.Path(__file__).resolve().parent
-_spec = importlib.util.spec_from_file_location("slow_tests_cost", HERE / "stands/slow-tests-cost.py")
-stand = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(stand)
 
 
 def git(repo, *args):
@@ -309,35 +306,45 @@ class DrawnScripts(unittest.TestCase):
             check_drawn(lambda args, limit, **kw: script_group.run(args, limit=4 * limit, **kw), NO_SHRINK)
 
 
+def counts(src):
+    """(test methods, assertions) of a test file's source."""
+    tests = asserts = 0
+    for n in ast.walk(ast.parse(src)):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test_"):
+            tests += 1
+        elif isinstance(n, ast.Assert):
+            asserts += 1
+        elif (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr.startswith("assert")
+              and isinstance(n.func.value, ast.Name) and n.func.value.id == "self"):
+            asserts += 1
+    return tests, asserts
+
+
+def lost(base, branch):
+    """The files whose counts differ: {file: (base counts, branch counts)}."""
+    return {f: (base[f], branch.get(f)) for f in base if base[f] != branch.get(f)}
+
+
 class NoCheckLost(unittest.TestCase):
-    """Requirement: No check lost. The stand's counter on a real test file and on a mutant of it."""
+    """Requirement: No check lost. The counter on a real test file and on a mutant of it."""
 
     def test_a_deleted_assert_in_is_reported(self):
         src = (HERE / "test_sdd_dispatch.py").read_text(encoding="utf-8")
-        tests, asserts = stand.counts(src)
+        tests, asserts = counts(src)
         self.assertGreater(tests, 0)
         mutant = src.replace("        self.assertIn(\"LIVE: timeout after 1 s\", r.stdout)\n", "", 1)
         self.assertNotEqual(mutant, src)
-        self.assertEqual(stand.counts(mutant), (tests, asserts - 1))
-        base = {"tests/test_sdd_dispatch.py": stand.counts(src), "tests/test_x.py": (1, 1)}
-        self.assertEqual(stand.lost(base, dict(base)), {})
-        got = stand.lost(base, {"tests/test_sdd_dispatch.py": stand.counts(mutant), "tests/test_x.py": (1, 1)})
+        self.assertEqual(counts(mutant), (tests, asserts - 1))
+        base = {"tests/test_sdd_dispatch.py": counts(src), "tests/test_x.py": (1, 1)}
+        self.assertEqual(lost(base, dict(base)), {})
+        got = lost(base, {"tests/test_sdd_dispatch.py": counts(mutant), "tests/test_x.py": (1, 1)})
         self.assertEqual(list(got), ["tests/test_sdd_dispatch.py"])
 
     def test_what_counts(self):
         src = ("class T:\n    def test_a(self):\n        assert 1\n        self.assertEqual(1, 1)\n"
                "        self.assertTrue(x.assertIn)\n        other.assertIn(1, 2)\n    def helper(self):\n"
                "        self.assertIn(1, [1])\n    async def test_b(self):\n        pass\n")
-        self.assertEqual(stand.counts(src), (2, 4))
-
-    def test_touched_classes(self):
-        """The stand times the classes the diff reaches: through a base class and a helper they name."""
-        base = ("import os\n\ndef build(r):\n    os.mkdir(r)\n\nclass Fix:\n    def setUp(self):\n        build(1)\n\n"
-                "class A(Fix):\n    def test_a(self):\n        pass\n\nclass B:\n    def test_b(self):\n        pass\n")
-        branch = base.replace("os.mkdir(r)", "os.makedirs(r)")
-        self.assertEqual(stand.touched(base, branch) & {"A", "B", "Fix"}, {"A", "Fix"})
-        self.assertEqual(stand.touched(base, base), set())
-        self.assertIn("B", stand.touched(base, base.replace("pass\n", "assert 1\n")))
+        self.assertEqual(counts(src), (2, 4))
 
 
 if __name__ == "__main__":

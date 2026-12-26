@@ -14,13 +14,14 @@ The cause: each compares the tree with the commit before one finished change, an
 
 - Each of the five is deleted when tests hold the checks that still mean something, or keeps only those checks and passes without a commit outside main's history.
 - A check no test holds goes into an existing test before its stand is deleted.
+- The requirement No check lost of `test-cost` names the counter in the tests instead of the deleted stand and speaks of a change that lowers test cost, not of one finished change.
 
 ## Capabilities
 
 ### New Capabilities
 
 ### Modified Capabilities
-Specs: none
+- `test-cost`: No check lost
 
 ## Impact
 
@@ -34,6 +35,9 @@ Specs: none
 - `tests/test_shared_repo.py`
 - `tests/affected.json`
 - `tests/test_skill_commands.py`
+- `tests/test_vendor_antislop.py`
+- `tests/test_cli.py`
+- `solo-sdd/specs/test-cost/spec.md`
 
 ## Out of Scope
 

@@ -268,6 +268,11 @@ class TestOwnerTools(TempRepo):
         self.put("skills/other/SKILL.md", "a notes vault, if the project names one\n")
         self.assertEqual(scan(self.root), ["skills/context-resume/SKILL.md:2: NotesApp"])
 
+    def test_a_source_by_kind(self):
+        text = (REPO / "skills/context-resume/SKILL.md").read_text(encoding="utf-8")
+        for kind in ("a notes vault, if the project names one", "chat search, if the agent has it"):
+            self.assertIn(kind, text)
+
 
 class TestUnsourcedCitations(TempRepo):
     """No unsourced citations: a dated work without an address fails, one with its address passes."""
