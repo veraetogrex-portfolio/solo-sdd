@@ -324,7 +324,12 @@ def build_copy(project, main, spec, cfg, out, c):
     cid, oracle = c["id"], c["oracle"]
     copy = os.path.join(out, cid)
     base = git(project, "rev-parse", oracle + "^1").strip()
-    git(out, "clone", "-q", "--no-checkout", "-b", main, project, copy)
+    # The base alone is fetched into a new repository: a clone of project brings the later objects, and its reflog names them.
+    # Protocol 2 serves a commit no ref points at; --update-shallow takes over the boundary of a shallow project;
+    # GIT_NO_LAZY_FETCH=0 lets a partial clone get the blobs of the base it lacks from its own remote.
+    git(out, "init", "-q", "--object-format=" + ("sha256" if len(base) == 64 else "sha1"), copy)
+    git(copy, "-c", "protocol.version=2", "fetch", "-q", "--no-tags", "--update-shallow",
+        "--upload-pack=GIT_NO_LAZY_FETCH=0 git-upload-pack", project, base)
     pt, arch, lines, notes = process_root(project), archived(project, cid), [], []
     prop = os.path.join(arch, "proposal.md")
     deps = []
@@ -337,9 +342,6 @@ def build_copy(project, main, spec, cfg, out, c):
     hide_changes(copy, base, {"%s/changes/%s" % (pt, cid)} |
                  {"%s/changes/archive/%s" % (pt, os.path.basename(da)) for da in deps})
     git(copy, "checkout", "-q", "-B", main, base)
-    git(copy, "remote", "remove", "origin")
-    for t in git(copy, "tag", "-l").split():
-        git(copy, "tag", "-d", t)
     carry(project, copy, "CLAUDE.md")
     write(os.path.join(copy, "AGENTS.md"), patch_agents(read(os.path.join(project, "AGENTS.md")),
                                                         cfg.get("working_copy", [])))
