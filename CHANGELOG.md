@@ -2,6 +2,24 @@
 
 The changes each version archived, by name; the change folders are in `solo-sdd/changes/archive/<date>-<change>` of the author's working folder, which is not published.
 
+## 0.4.1
+
+- fix-guard-text-not-plain
+- fix-review-base-unconfirmed
+- fix-eval-copy-archive
+- fix-cwd-modules
+- fix-commented-delta
+- fix-writes-through-links
+- fix-owner-gate-blind-spots
+- fix-stop-list-and-hidden-check
+- fix-override-write-forms
+- fix-integration-skill-rows
+- fix-import-links-and-context
+- fix-integration-descriptions
+- fix-init-refusals-and-old-keywords
+- fix-release-and-package-contract
+- fix-property-test-budgets
+
 ## 0.4.0
 
 - analyze-outside
