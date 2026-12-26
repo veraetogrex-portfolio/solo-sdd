@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Stand of change fix-init-refusals-and-old-keywords: `solo-sdd init` and `solo-sdd config` through the command in
-temporary projects, first from the package of the base commit 6fbc3bd, then from this tree. The temporary folder is
-removed by the stand."""
+temporary projects, first from the package of the base commit 6fbc3bd, then from this tree. Then the rows of change
+fix-init-late-refusals: files `init` cannot read and two of its files in one, from the base 1b08fc47 and this tree. The
+temporary folder is removed by the stand."""
 import io
 import os
 import pathlib
@@ -13,7 +14,7 @@ import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 PY = "/usr/bin/python3"
-BASE = "6fbc3bd"
+BASE, LATE_BASE = "6fbc3bd", "1b08fc47"
 sys.path.insert(0, str(REPO))
 from solo_sdd import keywords  # noqa: E402
 
@@ -67,15 +68,81 @@ def demo(tmp):
     return root
 
 
+FOLDER = object()
+SETTINGS = b"mode: solo\n"
+A, C, G, R = "AGENTS.md", "solo-sdd/config", ".gitignore", "solo-sdd/rules-block"
+W, P = "docs/waiting.md", "solo-sdd/project.md"
+YES, GLOBAL, AGAIN = ["--yes"], ["--yes", "--set", "rules.scope=global"], ["--yes", "--reconfigure"]
+NO_DIR, NO_TEXT, NO_FILE = "Is a directory", "not UTF-8", "No such file"
+# (scenario, {path: bytes, FOLDER or the text of a link}, flags, words of the refusal line; None: exit 0)
+LATE = [
+    ("AGENTS.md cannot be read", {A: FOLDER}, YES, (A, NO_DIR)),
+    ("AGENTS.md cannot be read", {A: b"\xe9"}, YES, (A, NO_TEXT)),
+    ("The settings file cannot be read", {C: FOLDER}, YES, (C, NO_DIR)),
+    ("The settings file cannot be read", {C: b"\xe9"}, YES, (C, NO_TEXT)),
+    ("The settings file cannot be read", {C: FOLDER}, AGAIN, (C, NO_DIR)),
+    ("The settings file cannot be read", {C: b"\xe9"}, AGAIN, (C, NO_TEXT)),
+    ("The ignore file cannot be read", {G: FOLDER}, YES, (G, NO_DIR)),
+    ("The ignore file cannot be read", {G: b"\xe9"}, YES, (G, NO_TEXT)),
+    ("The record leads nowhere", {R: "nowhere"}, YES, (R, NO_FILE)),
+    ("Global rules", {A: b"\xe9"}, GLOBAL, None),
+    ("The config leads to another file of init", {C: "rules-block"}, YES, (C, "rules-block")),
+    ("The config leads to another file of init", {C: "project.md"}, YES, (C, "project.md")),
+    ("The config leads to another file of init", {C: "../.gitignore"}, YES, (C, "../.gitignore")),
+    ("The config leads to another file of init", {C: "rules-block", R: b"0f\n"}, YES, (C, "to rules-block")),
+    ("The config leads to another file of init", {C: "project.md", P: b"text\n"}, YES, (C, "to project.md")),
+    ("The config leads to another file of init", {C: "../.gitignore", G: b"notes/\n"}, AGAIN, (C, "to ../.gitignore")),
+    ("The ignore file leads to a new file of init", {G: W, "docs/x": b""}, YES, (G, W)),
+    ("Two files of init in one, spelled in two Unicode forms", {A: "notes/caf\u00e9", G: "notes/cafe\u0301", "notes/x": b""},
+     YES, (A, "a path init lays out")),
+    ("A config of its own through a link, missing", {C: "../settings/solo", "settings/x": b""}, YES, (C, "../settings/solo")),
+    ("A config of its own through a link", {C: "../settings/solo", "settings/solo": SETTINGS}, YES, None),
+    ("A broken block in init", {G: b"a\n# solo-sdd:begin\nx\n"}, YES, (".gitignore:2",)),
+]
+
+
+def late(tree, tmp, home, paths, flags, words):
+    """Whether `init` in a fresh repository with paths refuses in one line before any write, or (words None) finishes
+    and keeps the paths."""
+    root = tempfile.mkdtemp(dir=tmp)
+    assert run(["git", "init", "-q"], root, home).returncode == 0
+    for rel, what in paths.items():
+        path = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if what is FOLDER:
+            os.mkdir(path)
+        elif isinstance(what, str):
+            os.symlink(what, path)
+        else:
+            pathlib.Path(path).write_bytes(what)
+
+    def state():
+        found = (p for p in pathlib.Path(root).rglob("*") if ".git" not in p.relative_to(root).parts)
+        return {str(p.relative_to(root)): os.readlink(p) if p.is_symlink() else FOLDER if p.is_dir() else p.read_bytes()
+                for p in found}
+    before = state()
+    r = run(["init"] + flags, root, home, tree)
+    after = state()
+    if words is None:
+        return r.returncode == 0 and all(after[rel] == what for rel, what in paths.items()) and P in after
+    lines = r.stdout.splitlines()
+    return (r.returncode == 1 and after == before and not r.stderr and len(lines) == 1 and all(w in lines[0] for w in words)
+            and lines[0].endswith("nothing written"))
+
+
+def package(tmp, commit):
+    files = subprocess.run(["git", "-C", str(REPO), "archive", commit], check=True, capture_output=True).stdout
+    tarfile.open(fileobj=io.BytesIO(files)).extractall(os.path.join(tmp, commit))
+    return os.path.join(tmp, commit)
+
+
 def named(r):
     return r.stderr.count("solo-sdd migrate-agents")
 
 
 with tempfile.TemporaryDirectory(prefix="init-refusals-") as tmp:
-    home, base = os.path.join(tmp, "home"), os.path.join(tmp, "base")
+    home, base, late_base = os.path.join(tmp, "home"), package(tmp, BASE), package(tmp, LATE_BASE)
     os.makedirs(home)
-    files = subprocess.run(["git", "-C", str(REPO), "archive", BASE], check=True, capture_output=True).stdout
-    tarfile.open(fileobj=io.BytesIO(files)).extractall(base)
     for key, value in VALUES:
         for config in (False, True):
             name = "init %s--set %s=%s" % ("--reconfigure " if config else "", key, value)
@@ -91,6 +158,12 @@ with tempfile.TemporaryDirectory(prefix="init-refusals-") as tmp:
     checks.append(("migrate-agents --write exits 0", run(["migrate-agents", ".", "--write"], root, home, REPO).returncode == 0))
     r = run(get, root, home, REPO)
     checks.append(("after it config get prints pr and no such line", (r.returncode, r.stdout, named(r)) == (0, "pr\n", 0)))
+    for scenario, paths, flags, words in LATE:
+        name = "%s: %s init %s" % (scenario, ", ".join("%s %s" % (rel, "folder" if v is FOLDER else "-> " + v if isinstance(
+            v, str) else ascii(v)) for rel, v in paths.items()), " ".join(flags))
+        checks.append(("base %s %s: %s" % (LATE_BASE, "finishes too" if words is None else "does not refuse so", name),
+                       late(late_base, tmp, home, paths, flags, words) == (words is None)))
+        checks.append((name, late(REPO, tmp, home, paths, flags, words)))
 
 for name, good in checks:
     print(("ok   " if good else "FAIL ") + name)

@@ -87,6 +87,20 @@ def ignore_block(text, name=".gitignore"):
     return found
 
 
+def ignore_read(folder, name=".gitignore"):
+    """The text of the .gitignore in folder, "" without one; ValueError ending in "nothing written" that names the file
+    as name when it cannot be read or its solo-sdd block is broken. `init` asks it before its first write."""
+    try:
+        with open(os.path.join(folder, ".gitignore"), encoding="utf-8", newline="") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return ""
+    except (OSError, UnicodeDecodeError) as e:
+        raise ValueError("cannot read %s: %s; nothing written" % (name, getattr(e, "strerror", None) or "not UTF-8"))
+    ignore_block(text, name)
+    return text
+
+
 def ignore_text(text, lines):
     """The .gitignore text with the solo-sdd block holding lines (no lines: no block), every other byte kept; a new
     block goes at the end after one added line break, with the file's CRLF line endings; an existing block keeps the
@@ -161,22 +175,22 @@ def ignore(folder=".", write=False):
     top = r.stdout.rstrip("\n")
     prefix = ignore_prefix(top, folder)
     base = os.path.join(top, prefix.rstrip("/")) if prefix else top
-    path, name = os.path.join(base, ".gitignore"), prefix + ".gitignore"
+    name = prefix + ".gitignore"
     try:
         value = settings.read_settings(base)[settings.IGNORE_KEY][0]
         why = settings.tree_refusal(base, value)
         if why:
             raise ValueError("%s: %s" % (settings.SETTINGS_FILE, why))
-        items = [i for i in value.split(", ") if i]
-        with open(path, encoding="utf-8", newline="") as f:
-            text = f.read()
-    except FileNotFoundError:
-        text = ""
     except (OSError, ValueError) as e:
         print(write and settings.link_out(top, name) or "%s; nothing written" % e)
         return 1
+    items = [i for i in value.split(", ") if i]
     try:
-        ignore_block(text, name)  # a broken block is named with its folder; the calls below meet none
+        text = ignore_read(base, name)
+    except ValueError as e:
+        print(write and settings.link_out(top, name) or e)
+        return 1
+    try:
         hidden = ignore_hidden(top, prefix, text, [i for i in items if not i.startswith("!")])
         lines = [i for i in items if i not in hidden]
         new = ignore_text(text, lines)

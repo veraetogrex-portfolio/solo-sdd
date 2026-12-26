@@ -2,7 +2,7 @@
 
 Detection and proposals live in setup_detect.py; the only external programs are git and gh, read-only.
 """
-import hashlib, os, sys
+import hashlib, os, sys, unicodedata
 
 from solo_sdd import integrations, providers, resources, rules_block, settings, setup_detect
 
@@ -147,23 +147,38 @@ def _rules_text(folder):
         return None
 
 
-def layout_clash(folder, rules):
-    """Why a link to a missing path is refused, or None: init lays that path out itself, as a file where the link
-    stands for a folder or the reverse, or the link is an AGENTS.md init writes (rules). An AGENTS.md link to CLAUDE.md
-    is no clash: project_rules leaves the file it wrote the block into."""
-    claude = providers.PROVIDERS["claude"]["project_rules"]
-    files = tuple(rel for rel, template in TREE if template) + (settings.SETTINGS_FILE, RECORD, ".gitignore")
-    written = files + ((RULES,) if rules else ()) + (
-        (claude,) if rules and not os.path.lexists(os.path.join(folder, claude)) else ())
+def _one_file(folder, a, b):
+    """Whether the project paths a and b lead to one place through symbolic links, there or missing. The case and the
+    Unicode form are dropped: a missing path has no other spelling to compare by; for paths that are there samefile
+    decides, and two names of a hard link stay two files."""
+    def plain(path):
+        return unicodedata.normalize("NFC", path).casefold()
+    a, b = (os.path.realpath(os.path.join(folder, rel)) for rel in (a, b))
+    if plain(os.path.basename(a)) != plain(os.path.basename(b)):
+        return False
+    pairs = (os.path.dirname(a), os.path.dirname(b)), (a, b)
+    return all(os.path.samefile(x, y) if os.path.exists(x) and os.path.exists(y) else plain(x) == plain(y)
+               and os.path.exists(x) == os.path.exists(y) for x, y in pairs)
 
-    def real(rel):  # the case dropped: a missing path has no other spelling to compare by
-        return os.path.realpath(os.path.join(folder, rel)).casefold()
-    for rel in reversed(FOLDERS + files + (RULES, claude)):  # AGENTS.md is named before a folder that leads to the same path
+
+def layout_clash(folder, rules):
+    """Why a link is refused, or None: it leads to a file init lays out or changes under another name (rules: AGENTS.md,
+    CLAUDE.md and RECORD count), or to a missing path init lays out as a file where the link stands for a folder or
+    the reverse. AGENTS.md and CLAUDE.md may be one file: project_rules leaves the file it wrote the block into.
+    Only links are looked at: without one no two of these paths, all named differently, are one file."""
+    claude = providers.PROVIDERS["claude"]["project_rules"]
+    own = tuple(rel for rel, template in TREE if template) + (settings.SETTINGS_FILE, ".gitignore")
+    files = own + ((RECORD, claude, RULES) if rules else ())
+    for rel in reversed(FOLDERS + own + (RECORD, RULES, claude)):  # AGENTS.md is named before a folder that leads to the same path
         path = os.path.join(folder, rel)
-        if not os.path.islink(path) or os.path.exists(path):
+        if not os.path.islink(path):
             continue
-        others = written if rel in FOLDERS else FOLDERS + written if rules and rel == RULES else FOLDERS
-        if any(real(o) == real(rel) for o in others if o != rel and {o, rel} != {RULES, claude}):
+        missing = not os.path.exists(path)
+        if rel in FOLDERS:
+            others = files if missing else ()
+        else:
+            others = (FOLDERS if missing else ()) + (files if rel in files else ())
+        if any(_one_file(folder, o, rel) for o in others if o != rel and {o, rel} != {RULES, claude}):
             return "%s is a link to %s, a path init lays out: not written" % (rel, settings.shown(os.readlink(path)))
     return None
 
@@ -303,7 +318,14 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
         return 1
     config = os.path.join(folder, settings.SETTINGS_FILE)
     old = new = None
-    if os.path.lexists(config) and not reconfigure:
+    kept = os.path.lexists(config) and not reconfigure
+
+    def unread(e):  # the settings file cannot be read or holds no settings: a link to another file of init is the cause
+        scope = None if kept else given.get("rules.scope")
+        print("%s; nothing written" % (os.path.islink(config) and layout_clash(folder, scope != "global") or settings.link_out(
+            folder, settings.SETTINGS_FILE) or settings.read_error(folder, e)))
+        return 1
+    if kept:
         if given:
             print("%s kept, the flags are not applied: solo-sdd init --reconfigure" % settings.SETTINGS_FILE)
     else:
@@ -315,8 +337,7 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
                 old, given, interactive, read, agents)
             was, now = (settings.effective(settings.parse_settings(t or ""), agents=agents) for t in (old, new))
         except (OSError, ValueError) as e:
-            print(settings.read_error(folder, e))
-            return 1
+            return unread(e)
         why = settings.link_refusal(folder) if new != old else None
         if why:
             print("%s; nothing written" % why)
@@ -326,13 +347,10 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
         if why:
             print(settings.shown(why))  # as `config set` prints it
             return 1
-    try:  # the rules are refused before the first write; a broken config is named where the scope is read below
+    try:  # the rules are refused before the first write; a broken line is named where the scope is read below
         text = new if new is not None else settings.read_settings_text(folder)
-    except (OSError, ValueError) as e:  # one that cannot be opened is named where the scope is read
-        text, why = "", settings.link_out(folder, settings.SETTINGS_FILE)
-        if why or isinstance(e, ValueError):
-            print("%s; nothing written" % why if why else "%s; nothing created, the rules block is not written" % e)
-            return 1
+    except (OSError, ValueError) as e:
+        return unread(e)
     try:
         sections = rules_sections(folder, home if home is not None else os.path.expanduser("~"), text)
     except integrations.IntegrationError as e:
@@ -341,15 +359,26 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
     planned = [rel for rel, _ in TREE if not os.path.lexists(os.path.join(folder, rel))]
     try:
         scope = settings.effective(settings.parse_settings(text))["rules.scope"][0]
-    except ValueError:  # no rules are written: the broken line is named where the scope is read below
-        scope = "global"
+    except ValueError:  # the broken line is named where the scope is read below
+        scope = "project"
+    unreadable = None
     if scope != "global":
-        planned += rules_writes(rules_state(folder, scope, sections), not os.path.lexists(
+        state = rules_state(folder, scope, sections)
+        unreadable = state[1] if state[0] == "unreadable" else None
+        planned += rules_writes(state, not os.path.lexists(
             os.path.join(folder, providers.PROVIDERS["claude"]["project_rules"])))
     why = link_refusal(folder, planned + [".gitignore"])  # .gitignore always: git reads no linked one
-    why = why or layout_clash(folder, scope != "global")
+    why = why or layout_clash(folder, scope != "global") or unreadable
+    if not why and not os.path.exists(config):  # a link to a missing file: read as empty, never written through
+        why = os.path.islink(config) and settings.link_refusal(folder)
     if why:
         print("%s; nothing written" % why)
+        return 1
+    from solo_sdd import cli  # cli imports this module
+    try:
+        cli.ignore_read(folder)
+    except ValueError as e:
+        print(e)
         return 1
     rel = None
     try:
@@ -378,7 +407,6 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
         print("%s; the rules block is not written" % e)
         return 1
     code = project_rules(folder, scope, sections)
-    from solo_sdd import cli  # cli imports this module
     code = cli.ignore(folder, True) or code  # a refusal keeps the tree and names its reason
     print("next: /project-init")
     return code

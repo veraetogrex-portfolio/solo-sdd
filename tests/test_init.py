@@ -202,7 +202,7 @@ class WorktreeFolderIgnored(unittest.TestCase):
             code, out = e.init("--yes")
             self.assertEqual(code, 1)
             self.assertIn(".gitignore:2", out)
-            self.assertTrue(os.path.isdir(os.path.join(e.proj, "solo-sdd", "specs")))
+            self.assertFalse(os.path.lexists(os.path.join(e.proj, "solo-sdd")))
             self.assertEqual(self.gitignore(e), "a\n# solo-sdd:begin\nx\n")
 
 
@@ -479,7 +479,7 @@ class RepeatAndReconfigure(unittest.TestCase):
                 f.write(b"mode: solo\n# caf\xe9\n")
             code, out = e.init()
             self.assertEqual(code, 1)
-            self.assertIn("the rules block is not written", out)
+            self.assertEqual(out, "solo-sdd/config: not UTF-8; nothing written\n")
 
     FLAGS = (["--solo"], ["--team"], ["--yes"], ["--agents", "claude"], ["--delivery", "pr"],
              ["--set", "dispatch.limit=5"], ["--set", "delivery.mode=cloud"], ["--set", "reply.language=en"])
@@ -823,7 +823,8 @@ def whole(root):
 
 class BlockedPaths(unittest.TestCase):
     """Requirement: A path blocked by a file; Requirement: Rules through a link to a new file; Requirement: A link to a
-    path init lays out."""
+    path init lays out; Requirement: Unreadable files refused before the first write; Requirement: Two files of init in
+    one."""
 
     def project(self, e, links=(), files=()):
         for rel in files:
@@ -918,28 +919,51 @@ class BlockedPaths(unittest.TestCase):
                              (1, {"AGENTS.md": "../newfile"}, False), out)
             self.assertIn("AGENTS.md is a link to ", out)
 
-    # absent, there (a folder, for AGENTS.md and CLAUDE.md a file), a file, or a link to one of these paths
-    KIND = st.sampled_from(["absent", "there", "file", "f", "f/", "new", "new2", "docs", "CLAUDE.md", "AGENTS.md",
+    def test_two_files_that_are_not_one_for_init(self):
+        """Two files of init in one: a hard link is no link, and under rules.scope global AGENTS.md does not count."""
+        with Env() as e:
+            e.write("docs/waiting.md", "keep\n")
+            os.link(os.path.join(e.proj, "docs/waiting.md"), os.path.join(e.proj, ".gitignore"))
+            code, out = e.init("--yes")
+            self.assertEqual((code, whole(e.proj)["docs/waiting.md"]), (0, b"keep\n"), out)
+        for flags, want in (((), 1), (("--set", "rules.scope=global"), 0)):
+            with self.subTest(flags=flags), Env() as e:
+                self.project(e, {"AGENTS.md": "docs/waiting.md"}, ["docs/waiting.md"])
+                code, out = e.init("--yes", *flags)
+                self.assertEqual((code, whole(e.proj)["docs/waiting.md"]), (want, b"keep\n"), out)
+
+    # absent, there (a folder, for a path init needs as a file a file), a file, a folder, a file not UTF-8, or a link to
+    # one of these paths
+    PATHS = init.FOLDERS + ("AGENTS.md", "CLAUDE.md", ".gitignore", CONFIG, init.RECORD)
+    KIND = st.sampled_from(["absent", "there", "file", "folder", "bytes", CONFIG, init.RECORD, "docs/waiting.md", "f", "f/", "new", "new2", "docs", "CLAUDE.md", "AGENTS.md",
                             ".gitignore", "solo-sdd/project.md", "CLAUDE.md/x",
                             "CLAUDE.md/../new", "new/x", "../out", "../none"])
 
+    FILES = FILES + (CONFIG, init.RECORD, ".gitignore", "AGENTS.md")  # CLAUDE.md may be one with AGENTS.md
+
     def check(self, kinds):
+        kinds += ("absent",) * (len(self.PATHS) - len(kinds))
         with Env() as e:
             for d in (e.proj, os.path.join(e.tmp.name, "out")):
                 os.makedirs(d, exist_ok=True)
-            e.write("f", "keep\n")
-            for rel, kind in zip(init.FOLDERS + ("AGENTS.md", "CLAUDE.md", ".gitignore"), kinds):
+            e.write("f", "# keep\n")  # a comment: also a solo-sdd/config a link leads to has no broken line
+            for rel, kind in zip(self.PATHS, kinds):
                 path = os.path.join(e.proj, rel)
                 up = "../" * rel.count("/")
                 parent = os.path.dirname(path)
+                if rel in (CONFIG, init.RECORD) and kind != "absent" and not os.path.lexists(parent):
+                    os.mkdir(parent)
                 if kind in ("absent", rel) or os.path.islink(parent) or not os.path.isdir(parent):
                     continue
                 if kind == "file" or kind == "there" and rel not in init.FOLDERS:
-                    e.write(rel, "own\n")
-                elif kind == "there":
+                    e.write(rel, "# own\n")
+                elif kind == "bytes":
+                    with open(path, "wb") as f:
+                        f.write(b"# \xe9\n")
+                elif kind in ("there", "folder"):
                     os.mkdir(path)
-                elif rel in init.FOLDERS + ("CLAUDE.md",) or not os.path.isdir(os.path.join(e.proj, kind)):
-                    os.symlink(up + kind, path)  # AGENTS.md or .gitignore a folder: named after the tree is laid out
+                else:
+                    os.symlink(up + kind, path)
             before, out = whole(e.tmp.name), os.path.join(e.tmp.name, "out")
             code, printed = e.init("--yes")
             after = whole(e.tmp.name)
@@ -949,23 +973,40 @@ class BlockedPaths(unittest.TestCase):
             else:
                 again, printed = e.init("--yes")
                 assert (again, whole(e.tmp.name)) == (0, after), (kinds, printed)
+                there = [os.path.join(e.proj, rel) for rel in self.FILES if os.path.exists(os.path.join(e.proj, rel))]
+                assert len({os.path.realpath(p) for p in there}) == len(there), (kinds, printed)
 
     @marks.slow
     @settings(max_examples=marks.examples(200, 60), deadline=None)
-    @given(st.tuples(*[KIND] * 7))
+    @given(st.tuples(*[KIND] * 9))
     @example(("absent", "f") + ("absent",) * 5)
     @example(("absent",) * 4 + ("CLAUDE.md", "absent", "absent"))
     @example(("there", "absent", "CLAUDE.md") + ("absent",) * 4)
     @example(("there", "absent", "CLAUDE.md/x") + ("absent",) * 4)
     @example(("there", "absent", "absent", "CLAUDE.md") + ("absent",) * 3)
     def test_blocked_paths_property(self, kinds):
-        """A path blocked by a file; Rules through a link to a new file; A link to a path init lays out:
-        a refused init changes nothing, and after a finished one a second init changes nothing."""
+        """A path blocked by a file; Rules through a link to a new file; A link to a path init lays out; Unreadable
+        files refused before the first write; Two files of init in one: a refused init changes nothing, after a finished
+        one a second init changes nothing and no two files of init are one."""
         self.check(kinds)
 
     def test_init_without_the_folder_check_fails_the_property(self):
         with mock.patch.object(project_settings, "folder_refusal", lambda *a: None), self.assertRaises(AssertionError):
             self.check(("absent", "f") + ("absent",) * 5)
+
+    def test_init_without_the_late_checks_fails_the_property(self):
+        def first(result, real):  # the check before the first write says nothing is wrong, the later calls are real
+            answers = iter([result])
+            return lambda *a, **k: next(answers, None) or real(*a, **k)
+        for obj, name, fake, place, kind in (
+                (init, "_one_file", lambda *a: False, ".gitignore", "docs/waiting.md"),
+                (init, "rules_state", first(("keep", None, "", None), init.rules_state), "AGENTS.md", "folder"),
+                (cli, "ignore_read", first("x", cli.ignore_read), ".gitignore", "bytes")):
+            kinds = tuple("there" if rel == "docs" else kind if rel == place else "absent" for rel in self.PATHS)
+            with self.subTest(name):
+                self.check(kinds)
+                with mock.patch.object(obj, name, fake), self.assertRaises(AssertionError):
+                    self.check(kinds)
 
 
 class ProjectRules(unittest.TestCase):
