@@ -139,7 +139,8 @@ class EntryPoint(unittest.TestCase):
         with zipfile.ZipFile(wheel) as z:
             names = z.namelist()
             for need in ("solo_sdd/data/skills/spec-next/SKILL.md", "solo_sdd/data/targets.json", "solo_sdd/data/sync.py",
-                         "solo_sdd/data/integrations/antislop/integration"):
+                         "solo_sdd/data/integrations/antislop/integration",
+                         "solo_sdd/data/integrations/security-audit/integration"):
                 self.assertIn(need, names)
             z.extractall(folder)
         expected = len(list(layout.pairs(providers.ALL, False)))  # a clean home: no global rules block

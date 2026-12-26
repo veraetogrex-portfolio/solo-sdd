@@ -198,6 +198,7 @@ class ExplicitEnablementBundled(Project):
         code, out = self.cli("list")
         self.assertEqual(code, 0, out)
         self.assertTrue(out.startswith("antislop bundled enabled review: "), out)
+        self.assertIn("\nsecurity-audit bundled enabled audit: ", out)
 
 
 class BundledSource(Project):
@@ -324,12 +325,16 @@ class SkillsReadRulesByPointAndTag(unittest.TestCase):
         return skill_text.read(os.path.join(REPO, "skills", name, "SKILL.md"))
 
     def test_skills_read_rules_by_point_and_tag_rules_off(self):
-        """The call strings and the absence of copy paths are stand step 6; here the sentence for rules that are off,
-        keyed on the bundled name's own MATERIAL line, so another integration of the tag does not keep them on."""
-        for name, line in (("ui-check", "no `MATERIAL antislop:` line"), ("copy-check", "no `MATERIAL antislop:` line"),
-                           ("spec-next", "no `MATERIAL antislop:` line"),
-                           ("spec-audit", "no `MATERIAL security-audit:` line")):
+        """The call of the point and tag, no path of a pinned copy, and the sentence for rules that are off, keyed on
+        the bundled name's own MATERIAL line, so another integration of the tag does not keep them on."""
+        for name, args, line in (("ui-check", "review --tag ui", "no `MATERIAL antislop:` line"),
+                                 ("copy-check", "review --tag copy", "no `MATERIAL antislop:` line"),
+                                 ("spec-next", "review --tag ui", "no `MATERIAL antislop:` line"),
+                                 ("spec-audit", "audit --tag security", "no `MATERIAL security-audit:` line")):
             text = self.skill(name)
+            self.assertIn("solo-sdd check --point " + args, text, name)
+            for path in ("vendor/", "integrations/antislop", "integrations/security-audit", "ui-check/antislop/core.md"):
+                self.assertNotIn(path, text, name)
             found = [ln for ln in text.splitlines() if line in ln]
             self.assertEqual(len(found), 1, name)
             self.assertIn("off in this project", found[0], name)
