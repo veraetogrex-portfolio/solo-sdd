@@ -43,11 +43,11 @@ A test of a real timeout SHALL set the lowest value its setting accepts: at most
 - **THEN** `SDD_DISPATCH_TIMEOUT` is `1` and the test checks `timeout after 1 s`, unless 5 runs showed it fails at 1 s
 
 ### Requirement: No check lost
-The change SHALL keep every test method and every assertion of the files it edits; only fixtures, example counts and timeout values change, and an asserted timeout text follows its new value.
+A change that edits test files only to lower their cost SHALL keep every test method and every assertion of the files it edits; only fixtures, example counts and timeout values change, and an asserted timeout text follows its new value.
 
 #### Scenario: Counts before and after
-- **WHEN** the stand counts, by Python's `ast`, the `test_` methods and the `assert` statements and `self.assert*` calls per edited file on the base commit and the branch
-- **THEN** the counts are equal
+- **WHEN** the counter in `tests/test_shared_repo.py` counts, by Python's `ast`, the `test_` methods and the `assert` statements and `self.assert*` calls per edited file in the sources before and after such a change
+- **THEN** equal counts give no file, and a file whose counts differ is named
 
 ### Requirement: Budget form checked
 In every tier `tests/run.py` SHALL fail a test file, `tests/test_work_hooks.py` excepted, and print the file, the test, the property and its count, when a property test it ran there started a process or created a repository in at least two of its examples and at least a tenth of them, and its `max_examples` is not a value `marks.examples` returned. It SHALL decide by what the run started, not by the text of the test, and SHALL NOT run a test a second time for it.
