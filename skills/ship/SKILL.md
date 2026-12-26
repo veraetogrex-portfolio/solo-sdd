@@ -24,7 +24,9 @@ Done when the local main branch matches the remote and the working tree has no u
 6. **Push.** No `--force`. Rejected: `git pull --rebase`, resolve conflicts, repeat.
 7. **PR.** If needed. A project with `solo-sdd/` (`delivery.mode` `pr`, or the repository rules choose a PR) goes only through the PR tool, so its gates apply: human merge, main moved ahead, code scanning, the owner paths (`delivery.owner-only`, `.github/workflows/**`, an edit of `solo-sdd/config`), checklists; the `gh` PR commands are never called directly there, and the `guard` hook refuses a direct merge.
 
-   `python3 ~/.local/bin/sdd-pr.py open <working folder of the branch> <main branch> "<title by delivery.pr-title>"` pushes the branch and prints `PR #<n> <url>`; `python3 ~/.local/bin/sdd-pr.py wait <url>`: 0 green (or `CI: none`: no checks under `delivery.require-ci: off`, merged as green), 3 red (fix, push, repeat `wait`), 4 infra (rerun the failed run, repeat `wait`), 8 code scanning alerts (fix them, push, repeat `wait`); `python3 ~/.local/bin/sdd-pr.py merge <url> <the merge method of step 1> <git rev-parse HEAD>`.
+   The PR title of a light path edit starts with the text of `solo-sdd config get commit.light-prefix` (default `light:`), then the request; `delivery.pr-title` is for a change.
+
+   `python3 ~/.local/bin/sdd-pr.py open <working folder of the branch> <main branch> "<title>"` pushes the branch and prints `PR #<n> <url>`; `python3 ~/.local/bin/sdd-pr.py wait <url>`: 0 green (or `CI: none`: no checks under `delivery.require-ci: off`, merged as green), 3 red (fix, push, repeat `wait`), 4 infra (rerun the failed run, repeat `wait`), 8 code scanning alerts (fix them, push, repeat `wait`); `python3 ~/.local/bin/sdd-pr.py merge <url> <the merge method of step 1> <git rev-parse HEAD>`.
 
    Code 4 with `checks not read: <error>`: gh could not read the checks and there is no failed run: fix what gh reports (auth, network) and repeat `wait`, no CI rerun and no empty commit; a second `checks not read` stops as not done with the gh error.
 

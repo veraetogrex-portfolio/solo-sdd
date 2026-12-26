@@ -83,16 +83,18 @@ Passes:
 | 3 | Checkability | A task without an observable criterion |
 | 3a | Executable properties | An invariant, round trip or idempotence checked only by examples |
 | 4 | Consumer | A new field, module or value that nobody reads |
+| 4a | Trust boundary | Network input, authentication, secrets, a command or path built from user input, data of several users: no requirement on who may act and what is refused; a secret whose error texts and logs are not described |
 | 5 | Ambiguities | Empty, erroneous and partial cases; "no data" versus "not read"; a repeat; what the user sees in each outcome; term drift; `TBD` |
 | 6 | Wording | A method instead of a property; line numbers instead of structure; hard-coded values; words without a measure |
 | 7 | Consistency | A contradiction with the main spec; a decision in design without a task; a task uses what appears later; drifting from the intent; a task value in backquotes that differs from the value its requirement or scenario names for the same thing |
 | 7a | Requirement compatibility | Requirements that are true one by one and unsatisfiable together; incompatible constraints; an undescribed combination of conditions; a hidden assumption |
+| 7b | Overlap with open changes | Two open changes that modify one requirement of one capability, with no `Depends On` between them |
 
 Checks derived from the defects of a specific project live in its `solo-sdd/analyze.md` (laid out by `solo-sdd init`). The skill picks them up itself.
 
 The author fixes the kept CRITICAL and HIGH findings in the artifacts and writes the decisions into `Decisions Without Owner`. Code does not change in this pass.
 
-**Gate G2:** no open CRITICAL and HIGH; everything from `Depends On` is archived. Otherwise the change is not ready, and `spec-next` takes another.
+**Gate G2:** no open CRITICAL and HIGH; everything from `Depends On` is archived. Otherwise the change is not ready, and `spec-next` takes another. A kept finding the author does not fix, with its reason in `Decisions Without Owner`, counts as closed; an unarchived dependency never does.
 
 ### 5. Implementation: `spec-next`
 
@@ -176,7 +178,7 @@ Project markers and files:
 |---|---|---|---|---|
 | G0 | After `project-init` | The lead agent | validate, the commands from AGENTS.md run, the project comes up by the README | Fix the project or the README |
 | G1 | After `spec-plan` | The lead agent | validate, analyze outside the author (not with `process.analyze: off`), input coverage | Split or complete the changes |
-| G2 | Before code | `spec-analyze` outside the author (`Analyze:`, or `Attack:` and `Judge:`); with `process.analyze: off` the lead agent | No CRITICAL and HIGH (no pass with `process.analyze: off`), dependencies archived | Fix the artifacts; the change is not taken |
+| G2 | Before code | `spec-analyze` outside the author (`Analyze:`, or `Attack:` and `Judge:`); with `process.analyze: off` the lead agent | No CRITICAL and HIGH (no pass with `process.analyze: off`), dependencies archived; a kept finding with its reason in `Decisions Without Owner` counts as closed, an unarchived dependency never does | Fix the artifacts; the change is not taken |
 | G3 | After every task | The lead agent, by own commands | The diff, the task's checks, `git status` of own tree | Rework until the checks are green |
 | G4 | Before closing | The lead agent and an independent reviewer | The test failed on the previous code; the property test catches a mutation; the Live Scenario passed; the reviewer has no open `Important` | "Not done", Not Verified |
 | G5 | Closing | The lead agent | verification.md, `solo-sdd validate`, archive | Do not archive |
