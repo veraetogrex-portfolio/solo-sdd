@@ -641,6 +641,15 @@ def link_out(folder, rel):
     return None
 
 
+def folder_refusal(folder, rel):
+    """Why the folder rel of the project at folder cannot hold a new file, or None: it is there, itself or through a
+    link, as something else than a folder. A link link_out refuses keeps that reason."""
+    path = os.path.join(folder, rel)
+    if os.path.isdir(path) or not os.path.exists(path):
+        return None
+    return link_out(folder, rel) or "%s is not a folder: not written" % rel
+
+
 def write_file(folder, rel, text):
     """The one writer of a project file: replaces it whole through a new file next to it, or raises SettingsError
     (link_out refuses it) or OSError and leaves the old bytes. A link inside the project is written through."""

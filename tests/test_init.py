@@ -807,6 +807,136 @@ class ProjectFilesStayInTheProject(unittest.TestCase):
                 self.assertTrue(real.startswith(proj), "an outside path is refused by the check, not by the system")
 
 
+def whole(root):
+    """Every file, folder and link under root (no .git): {path: bytes, None or the link's text}."""
+    out = {}
+    for d, dirs, names in os.walk(root):
+        dirs[:] = [x for x in dirs if x != ".git"]
+        for p in (os.path.join(d, n) for n in dirs + names):
+            if os.path.islink(p) or os.path.isdir(p):
+                out[os.path.relpath(p, root)] = os.readlink(p) if os.path.islink(p) else None
+            else:
+                with open(p, "rb") as f:
+                    out[os.path.relpath(p, root)] = f.read()
+    return out
+
+
+class BlockedPaths(unittest.TestCase):
+    """Requirement: A path blocked by a file; Requirement: Rules through a link to a new file."""
+
+    def project(self, e, links=(), files=()):
+        for rel in files:
+            e.write(rel, "keep\n")
+        for rel, target in dict(links).items():
+            os.makedirs(os.path.dirname(os.path.join(e.proj, rel)), exist_ok=True)
+            os.symlink(target, os.path.join(e.proj, rel))
+
+    def test_a_path_blocked_by_a_file(self):
+        for rel in ("docs", "solo-sdd", "solo-sdd/specs", "solo-sdd/changes"):
+            up = "../" * rel.count("/")
+            for links, files in (({}, [rel]), ({rel: up + "f"}, ["f"]), ({rel: up + "c", "c": "f"}, ["f"])):
+                with self.subTest(rel=rel, links=links), Env() as e:
+                    self.project(e, links, files)
+                    before = whole(e.proj)
+                    self.assertEqual(e.init("--yes"), (1, "%s is not a folder: not written; nothing written\n" % rel))
+                    self.assertEqual(whole(e.proj), before)
+
+    def test_a_link_to_a_file_outside_keeps_its_message(self):
+        with Env() as e:
+            with open(os.path.join(e.tmp.name, "f"), "w") as f:
+                f.write("keep\n")
+            self.project(e, {"docs": "../f"})
+            code, out = e.init("--yes")
+            self.assertEqual((code, whole(e.proj)), (1, {"docs": "../f"}), out)
+            self.assertRegex(out, "^docs is a link to .*, outside the project")
+
+    def test_a_link_to_a_new_folder_in_place_of_changes(self):
+        for rel in ("solo-sdd/specs", "solo-sdd/changes"):
+            with self.subTest(rel), Env() as e:
+                self.project(e, {rel: "nowhere"})
+                code, out = e.init("--yes")
+                after = whole(e.proj)
+                self.assertEqual((code, after[rel]), (0, "nowhere"), out)
+                self.assertNotIn("solo-sdd/nowhere", after)
+
+    def test_rules_through_a_link_to_a_new_file(self):
+        for target, links in (("newfile", {}), ("CLAUDE.md", {}), ("c", {"c": "CLAUDE.md"}),
+                              ("newfile", {"CLAUDE.md": "newfile"})):
+            with self.subTest(target=target, links=links), Env() as e:
+                self.project(e, dict(links, **{"AGENTS.md": target}))
+                code, out = e.init("--yes")
+                self.assertEqual(code, 0, out)
+                after = whole(e.proj)
+                self.assertEqual(after["AGENTS.md"], target)
+                self.assertEqual(after[links.get(target, target)].decode(), rules_block.block(body()))
+                if target == "newfile" and not links:
+                    self.assertEqual(after["CLAUDE.md"], b"@AGENTS.md\n")
+                self.assertEqual((e.init("--yes")[0], whole(e.proj)), (0, after))
+
+    def test_agents_md_leads_to_a_path_init_lays_out(self):
+        rows = [("docs", {}, ()), ("solo-sdd", {}, ()), (".gitignore", {}, ()), ("docs/waiting.md", {}, ["docs/x"]),
+                ("solo-sdd/config", {}, ["solo-sdd/x"]), ("c", {"c": "docs"}, ()), ("area", {"docs": "area"}, ())]
+        for target, links, files in rows:
+            with self.subTest(target=target, links=links), Env() as e:
+                self.project(e, dict(links, **{"AGENTS.md": target}), files)
+                before = whole(e.proj)
+                code, out = e.init("--yes")
+                self.assertEqual((code, whole(e.proj)), (1, before), out)
+                self.assertIn("AGENTS.md is a link to %s, a path init lays out" % target, out)
+
+    def test_agents_md_leads_to_a_new_file_outside(self):
+        with Env() as e:
+            self.project(e, {"AGENTS.md": "../newfile"})
+            code, out = e.init("--yes")
+            self.assertEqual((code, whole(e.proj), os.path.lexists(os.path.join(e.tmp.name, "newfile"))),
+                             (1, {"AGENTS.md": "../newfile"}, False), out)
+            self.assertIn("AGENTS.md is a link to ", out)
+
+    # absent, there (a folder, for AGENTS.md and CLAUDE.md a file), a file, or a link to one of these paths
+    KIND = st.sampled_from(["absent", "there", "file", "f", "new", "new2", "docs", "CLAUDE.md", "../out", "../none"])
+
+    def check(self, kinds):
+        with Env() as e:
+            for d in (e.proj, os.path.join(e.tmp.name, "out")):
+                os.makedirs(d, exist_ok=True)
+            e.write("f", "keep\n")
+            for rel, kind in zip(init.FOLDERS + ("AGENTS.md", "CLAUDE.md"), kinds):
+                path = os.path.join(e.proj, rel)
+                up = "../" * rel.count("/")
+                parent = os.path.dirname(path)
+                if kind in ("absent", rel) or os.path.islink(parent) or not os.path.isdir(parent):
+                    continue
+                if kind == "file" or kind == "there" and rel.endswith(".md"):
+                    e.write(rel, "own\n")
+                elif kind == "there":
+                    os.mkdir(path)
+                elif rel != "AGENTS.md" or not os.path.isdir(os.path.join(e.proj, kind)):
+                    os.symlink(up + kind, path)  # an AGENTS.md that is a folder is named after the tree is laid out
+            before, out = whole(e.tmp.name), os.path.join(e.tmp.name, "out")
+            code, printed = e.init("--yes")
+            after = whole(e.tmp.name)
+            assert os.listdir(out) == [], (kinds, printed)
+            if code:
+                assert after == before, (kinds, printed)
+            else:
+                again, printed = e.init("--yes")
+                assert (again, whole(e.tmp.name)) == (0, after), (kinds, printed)
+
+    @marks.slow
+    @settings(max_examples=marks.examples(200, 60), deadline=None)
+    @given(st.tuples(*[KIND] * 6))
+    @example(("absent", "f", "absent", "absent", "absent", "absent"))
+    @example(("absent", "absent", "absent", "absent", "CLAUDE.md", "absent"))
+    def test_blocked_paths_property(self, kinds):
+        """A path blocked by a file; Rules through a link to a new file: a refused init changes nothing, and after a
+        finished one a second init changes nothing."""
+        self.check(kinds)
+
+    def test_init_without_the_folder_check_fails_the_property(self):
+        with mock.patch.object(project_settings, "folder_refusal", lambda *a: None), self.assertRaises(AssertionError):
+            self.check(("absent", "f", "absent", "absent", "absent", "absent"))
+
+
 class ProjectRules(unittest.TestCase):
     """Requirement: Project rules block; Requirement: Rules scope setting."""
 

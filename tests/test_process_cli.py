@@ -149,6 +149,39 @@ class NewStaysInTheProject(Base):
             self.assertIn("solo-sdd/changes is a link to %s" % os.path.realpath(out), text)
 
 
+class NewThroughALinkedFolder(Base):
+    """Requirement: New change through a linked folder."""
+
+    def test_a_link_to_a_new_folder(self):
+        for target in ("nowhere", "nowhere/", "there"):
+            with self.subTest(target):
+                self.setUp()
+                (self.tree / "there").mkdir()
+                (self.tree / "changes").symlink_to(target)
+                code, text = self.run_cli("new", "add-x")
+                self.assertEqual(code, 0, text)
+                self.assertEqual(sorted(os.listdir(self.tree / target / "add-x")), ["proposal.md", "tasks.md", "verification.md"])
+                self.assertTrue((self.tree / "changes").is_symlink())
+                self.assertEqual(self.run_cli("list")[1], "add-x 0/2\n")
+
+    def test_a_file_in_place_of_the_folder(self):
+        for target in (None, "f"):
+            with self.subTest(target=target):
+                self.setUp()
+                write(self.root, "solo-sdd/f" if target else "solo-sdd/changes", "keep\n")
+                if target:
+                    (self.tree / "changes").symlink_to(target)
+                before = snapshot(self.root)
+                self.assertEqual(self.run_cli("new", "add-x"), (1, "solo-sdd/changes is not a folder: not written\n"))
+                self.assertEqual(snapshot(self.root), before)
+
+    def test_a_missing_folder_outside(self):
+        (self.tree / "changes").symlink_to("../../out-%s" % self.root.name)
+        code, text = self.run_cli("new", "add-x")
+        self.assertEqual((code, (self.root.parent / ("out-%s" % self.root.name)).exists()), (1, False), text)
+        self.assertIn("solo-sdd/changes is a link to ", text)
+
+
 class ListChanges(Base):
     def test_two_open_changes(self):
         self.change("a", **{"tasks.md": "## 1. C\n\n- [x] 1\n- [X] 2\n- [ ] 3\n\n## 2. Acceptance\n\n- [ ] 4\n- [ ] 5\n"})

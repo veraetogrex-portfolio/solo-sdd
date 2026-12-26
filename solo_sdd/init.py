@@ -9,6 +9,7 @@ from solo_sdd import integrations, providers, resources, rules_block, settings, 
 # path in the project -> template under templates/, None for a folder
 TREE = (("solo-sdd/project.md", "solo-sdd/project.md"), ("solo-sdd/analyze.md", "solo-sdd/analyze.md"),
         ("solo-sdd/specs", None), ("solo-sdd/changes", None), ("docs/waiting.md", "docs/waiting.md"))
+FOLDERS = ("solo-sdd", "docs") + tuple(rel for rel, template in TREE if template is None)  # what TREE needs as folders
 QUESTIONS = ("mode", "agents", "delivery.mode")
 NO_CI = "delivery.mode: pr needs a CI workflow in .github/workflows: sdd-pr.py merge refuses a PR without checks"
 HEADER = "# solo-sdd settings; change with solo-sdd config set <key> <value> or solo-sdd init --reconfigure\n"
@@ -136,6 +137,31 @@ def rules_sections(folder, home, text):
     return integrations.rules_sections(integrations.find_integrations(folder, home, integrations.all_sources()), listed)
 
 
+def _rules_text(folder):
+    """The text of AGENTS.md; None without one and for a link to a new file link_out lets a write through."""
+    try:
+        return _read(os.path.join(folder, RULES))
+    except FileNotFoundError:
+        if settings.link_out(folder, RULES):
+            raise
+        return None
+
+
+def rules_target_refusal(folder):
+    """Why AGENTS.md is refused as a link to a missing path init lays out, or None. CLAUDE.md is no such path:
+    project_rules leaves the one it wrote the block into."""
+    path = os.path.join(folder, RULES)
+    if not os.path.islink(path) or os.path.exists(path):
+        return None
+
+    def real(rel):  # the case dropped: a missing path has no other spelling to compare by
+        return os.path.realpath(os.path.join(folder, rel)).casefold()
+    own = FOLDERS + tuple(rel for rel, _ in TREE) + (settings.SETTINGS_FILE, RECORD, ".gitignore")
+    if real(RULES) not in map(real, own):
+        return None
+    return "%s is a link to %s, a path init lays out: not written" % (RULES, settings.shown(os.readlink(path)))
+
+
 def rules_state(folder, scope, sections=(), create=True):
     """The decision project_rules writes by, writing and printing nothing: (outcome, detail, body, recorded).
     outcome: "ok"; "created" or "updated" with detail the new text of AGENTS.md; "drift" with detail the note;
@@ -147,7 +173,7 @@ def rules_state(folder, scope, sections=(), create=True):
         name = source
         body = rules_body(rules_block.norm(_read(source).replace("\r\n", "\n")), sections)  # CRLF clone: same rules
         name = path
-        text = _read(path) if os.path.lexists(path) else None
+        text = _rules_text(folder)
         name = record
         recorded = _read(record).strip() if os.path.lexists(record) else None
     except (OSError, UnicodeDecodeError) as e:
@@ -236,12 +262,14 @@ def project_rules(folder, scope, sections=(), create=True):
         print("drift   %s — %s, kept as is; the rules of this version: %s" % (
             RULES, note, os.path.join(resources.ROOT, "global", "AGENTS.md")))
     for rel in writes:  # a write that would fail is refused before the first one
-        target = os.path.join(folder, rel)
+        target = os.path.realpath(os.path.join(folder, rel))
         if not os.access(target if os.path.lexists(target) else os.path.dirname(target), os.W_OK):
             print("cannot write %s: not writable" % rel)
             return 1
     try:
         for rel in writes:
+            if rel == claude and os.path.lexists(os.path.join(folder, claude)):
+                continue  # AGENTS.md is a link to it: it holds the block now
             settings.write_file(folder, rel, {RULES: new, RECORD: _digest(body) + "\n", claude: "@%s\n" % RULES}[rel])
             if rel != RECORD:
                 print("%s the solo-sdd rules block in %s" % (outcome, RULES) if rel == RULES else "created %s" % rel)
@@ -263,6 +291,10 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
     if os.path.isdir(os.path.join(folder, "openspec")) and not os.path.lexists(os.path.join(folder, "solo-sdd")):
         print("openspec/ found, nothing created: convert it with solo-sdd import openspec, then run solo-sdd init again")
         return 0
+    why = next(filter(None, (settings.folder_refusal(folder, rel) for rel in FOLDERS)), None)
+    if why:
+        print("%s; nothing written" % why)
+        return 1
     config = os.path.join(folder, settings.SETTINGS_FILE)
     old = new = None
     if os.path.lexists(config) and not reconfigure:
@@ -309,6 +341,8 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
         planned += rules_writes(rules_state(folder, scope, sections), not os.path.lexists(
             os.path.join(folder, providers.PROVIDERS["claude"]["project_rules"])))
     why = link_refusal(folder, planned + [".gitignore"])  # .gitignore always: git reads no linked one
+    if not why and scope != "global":
+        why = rules_target_refusal(folder)
     if why:
         print("%s; nothing written" % why)
         return 1

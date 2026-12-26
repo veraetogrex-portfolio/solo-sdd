@@ -8,7 +8,7 @@ Three states of a project folder stop `init` halfway or break `new`. Reproduced 
 - `AGENTS.md -> newfile`, where `newfile` does not exist: `init` prints `cannot read AGENTS.md: No such file or directory`, writes the rest and exits 1, though the requirement "A link to a new file or folder is written through" lets it write.
 - `solo-sdd/changes -> nowhere` inside the project: `solo-sdd new add-x` ends in a traceback `FileExistsError`; the same requirement lets it write.
 
-The causes: `run` in `solo_sdd/init.py:303-312` checks the planned paths for links that lead out, not for a parent that is a file; `rules_state` (`solo_sdd/init.py:150`) reads `AGENTS.md` when `lexists` says it is there, also for a link without a target; `new` (`solo_sdd/process_cli.py:290`) calls `mkdir(parents=True)`, which fails on a link without a target.
+The causes: `run` in `solo_sdd/init.py:303-312` checks the planned paths for links that lead out, not for a parent that is a file; `rules_state` (`solo_sdd/init.py:150`) reads `AGENTS.md` when `lexists` says it is there, also for a link without a target; `new` (`solo_sdd/process_cli.py:288`) calls `mkdir(parents=True)`, which fails on a link without a target.
 
 ## What Changes
 
@@ -27,6 +27,7 @@ The causes: `run` in `solo_sdd/init.py:303-312` checks the planned paths for lin
 ## Impact
 
 - `solo_sdd/init.py`
+- `solo_sdd/settings.py`
 - `solo_sdd/process_cli.py`
 - `tests/test_init.py`
 - `tests/test_process_cli.py`
@@ -34,7 +35,7 @@ The causes: `run` in `solo_sdd/init.py:303-312` checks the planned paths for lin
 
 ## Out of Scope
 
-- The other leftovers of the same plan: `fix-config-broken-values` and `fix-push-retired-delete`.
+- The leftovers of the same plan that touch neighbouring code: `fix-config-broken-values` and `fix-push-retired-delete`.
 - The link rules of `settings.link_out` themselves: they stay as they are.
 - `archive`, which writes through no link.
 
