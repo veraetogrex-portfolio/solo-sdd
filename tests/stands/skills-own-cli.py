@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory() as t:
            for n, l in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
            if re.search("openspec", l, re.I) and HINT not in l]
     hint = sum(HINT in p.read_text(encoding="utf-8") for p in texts)
-    step("1 deployed texts", len(texts) > 20 and not bad,
+    step("1 deployed texts", code == 0 and sum(p.name == "SKILL.md" for p in texts) > 20 and not bad,
          "%d files, %d with the import hint, lines naming OpenSpec: %s; install code %d (%s)"
          % (len(texts), hint, ", ".join(bad) or "none", code, out.strip().splitlines()[-1][:60]))
     code, out = run([sys.executable, "tests/test_skill_commands.py"], ROOT)
