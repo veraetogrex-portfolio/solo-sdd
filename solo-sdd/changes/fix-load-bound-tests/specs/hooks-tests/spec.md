@@ -30,7 +30,7 @@ A bound on how long code works on one input in the test files of its scenario Lo
 ## ADDED Requirements
 
 ### Requirement: Parallel runs proven by overlap
-A test that `tests/run.py` runs files side by side SHALL read the start and end each file records of its own body: with `--jobs 2` the two intervals overlap, with `--jobs 1` they do not. It SHALL assert no upper bound on the wall time of the run.
+A test that `tests/run.py` runs files side by side SHALL read the start and end each file records of its own body by `time.time()`, a clock all processes share: with `--jobs 2` the two intervals overlap, with `--jobs 1` they do not. Each body SHALL wait for the start of the other, at most 60 s with `--jobs 2` and 2 s with `--jobs 1`: a late start does not hide the overlap. The test SHALL assert no upper bound on its wall time.
 
 #### Scenario: A loaded computer
 - **WHEN** the test runs while four times as many busy processes as the machine has cores share its CPUs
@@ -45,7 +45,7 @@ A test that `tests/run.py` runs files side by side SHALL read the start and end 
 - **THEN** the test fails on `--jobs 1`
 
 ### Requirement: A hang guard beside a CPU bound
-A subprocess timeout of a hook test whose work a CPU bound already limits SHALL be at least 10 times that bound in seconds of wall time and at least 120 s: it ends a hang, and the CPU bound judges the work.
+The timeout of a subprocess call of a hook test whose work a CPU bound measures SHALL be at least 10 times that bound in seconds of wall time and at least 120 s: it ends a hang, and the CPU bound judges the work.
 
 #### Scenario: Load without a hang
 - **WHEN** the tests of `tests/test_work_hooks.py` with such a timeout run while four times as many busy processes as cores share the CPUs
