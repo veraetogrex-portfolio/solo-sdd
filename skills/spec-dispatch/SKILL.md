@@ -45,9 +45,9 @@ Runs on the session's main model; the dispatcher's work is mechanical, so start 
    If there are `unknown dependency: …` reasons for changes not asked about yet, before the launch ask by step 9 in one window with the other questions of this plan (abandoned markers); a change answered "Keep" is not asked again.
 3. **What to launch.** Exactly the changes from the `launch:` line, in its order.
 
-   The `waiting:` line holds the waiting reasons (`CLAIM`, `CLAIM abandoned`, `WAITING`, `unknown dependency`, `depends on`, `conflict with`, `not merged: branch`, `not committed`, `not pushed`, `git failed: git <subcommand>`, `limit`): they launch on the next recalculation.
+   The `waiting:` line holds the waiting reasons (`CLAIM`, `CLAIM abandoned`, `WAITING`, `unknown dependency`, `depends on`, `conflict with`, `not merged: branch`, `not committed`, `not pushed`, `closed on origin/<main>`, `git failed: git <subcommand>`, `limit`): they launch on the next recalculation.
 
-   Those not launched by the end of the work go into the report with the reason (a `not merged: branch` of a change already reported as `waits for human merge` is reported only that way; for `unknown dependency`, with the name), "not merged" with the branch and worktree. For "not committed", "not pushed" and "git failed" the report holds the requests of `report.md`.
+   Those not launched by the end of the work go into the report with the reason (a `not merged: branch` of a change already reported as `waits for human merge` is reported only that way; for `unknown dependency`, with the name), "not merged" with the branch and worktree. For "not committed" to "git failed" add the requests of `report.md`.
 
    `launch: none` and no running or waiting-for-merge changes: go to the report.
 4. **Launch.** For every issued change, a branch and a worktree in a temporary folder, in two calls: `mktemp -d "${TMPDIR:-/tmp}/sdd-XXXXXX"` prints a folder `<D>` (an own folder per worktree, since a shared `${TMPDIR}/wt-<id>` is taken by leftovers of other projects), then `git worktree add -b change/<id> <D>/wt-<id>` (`change/` here and below: `solo-sdd config get delivery.branch-prefix`) with `MAIN` as the working folder and `<D>` written out literally: the `guard` hook lets through only this plain form (no `git -C`, substitution or `cd` before a relative path).
