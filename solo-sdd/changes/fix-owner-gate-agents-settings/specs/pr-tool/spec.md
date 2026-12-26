@@ -29,7 +29,7 @@ When the changed or carried files name `AGENTS.md`, `merge`, `land` and `land-lo
 
 #### Scenario: A link in place of AGENTS.md
 - **WHEN** the main `AGENTS.md` gives no setting, and the change makes `AGENTS.md` a link to `docs/rules.md`, which holds "Prepare: `sh x.sh`" under `## Working copy`
-- **THEN** code 8 names `AGENTS.md`, nothing is merged; a head whose file kind cannot be read gives code 1
+- **THEN** code 8 names `AGENTS.md` as not a regular file, whatever the target holds, nothing is merged; a head whose file kind cannot be read gives code 1
 
 #### Scenario: Other text
 - **WHEN** the PR adds a line to `## Lessons` and moves `## Commands` above `## Delivery` with the same items

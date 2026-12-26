@@ -36,3 +36,4 @@ none needed.
 - Review, round 1, Nit: a branch only behind a changed main item asks the owner when it edits `AGENTS.md` -> kept, the same decision as above.
 - Review, round 1, Nit: two rows of the docs -> fixed.
 - Review, Pre-existing, for the next batch: a main `AGENTS.md` that is a link and a change that edits its target; a merge of texts that gives a setting neither side gives (the item under a heading main renames to `## Working copy`), which a comparison of the settings before and after the merge would close; `agents.md` added where the main file is absent or gives no setting, and a path below it.
+- Review, round 2, Nit 3: the scenario says a link is a hit whatever its target holds, `skills/spec-dispatch/merge.md` names the new hit, the test of an unread file kind asserts its cause -> fixed.

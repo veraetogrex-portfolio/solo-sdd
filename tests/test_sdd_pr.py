@@ -988,11 +988,11 @@ class OwnerOnlyPaths(Base):
                     self.waits(e, r, hit)
                 else:
                     self.assertEqual((r.returncode, len(self.puts(e))), (0, 1), r.stdout + r.stderr)
-        for mode, code, out in (("120000", 8, "waits for the owner: AGENTS.md (not a regular file)"), ("", 1, "")):
+        for mode, code, out in (("120000", 8, "waits for the owner: AGENTS.md (not a regular file)"), ("", 1, "head AGENTS.md: mode: no answer")):
             with self.subTest("A link in place of AGENTS.md", mode=mode):
                 e, r = self.gate([frow("AGENTS.md", "@@ -1 +1 @@\n-a\n+b\n")], None, head_txt="docs/rules.md", mode_txt=mode)
                 self.assertEqual(r.returncode, code, r.stdout + r.stderr)
-                self.assertIn(out, r.stdout)
+                self.assertIn(out, r.stdout + r.stderr)
                 self.no_merge(e)
         for text, config, hits in ((only, "", ["agents.md"]), (only, "worktree.prepare: true\n", ["agents.md"]), ("# p\n", "", [])):
             with self.subTest("Another spelling of AGENTS.md", text=text, config=config), tempfile.TemporaryDirectory() as d:
