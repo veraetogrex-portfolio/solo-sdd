@@ -129,6 +129,10 @@ A check of a pointer (a table row that names the file holding a rule) reads the 
 
 Line in `AGENTS.md` until 2026-12-25 (fix-stop-list-and-hidden-check): A check of printed output or a document matches by prefix and by whole item with whitespace collapsed, never by position or physical line. ([full text](LESSONS.md#output-checks-by-prefix))
 
+A check that picks its files by name follows a text when it is split: the skill name and citation checks read `skills/*/SKILL.md` alone after the bodies of long steps had moved to 11 step files, so a wrong name there passed (`fix-step-file-references`, 2026-12-27).
+
+Line in `AGENTS.md` until 2026-12-27 (fix-step-file-references): A check of printed output or a document matches by prefix and by whole item with whitespace collapsed, never by position or physical line, and a check of a pointer to a text reads the text at its target, not only that the target exists. ([full text](LESSONS.md#output-checks-by-prefix))
+
 ### judgement-stands
 
 A stand that grades a judgement call expects one answer only for an input where every correct reading gives it; otherwise it grades what all correct answers share.
