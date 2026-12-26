@@ -84,7 +84,8 @@ def main():
              in out and "colour" in out and code2 == 1 and read() == before,
              "list exit %d: %s; enable exit %d: %s" % (code, out, code2, out2))
 
-        sdd("config", "set", "integrations", "no-such")
+        with open(cfg, "w") as f:  # `config set` refuses a name with no folder
+            f.write(COMMENT + "integrations: no-such\n")
         code, out = sdd("integrations", "list")
         code2, out2 = sdd("integrations", "disable", "no-such")
         value = sdd("config", "get", "integrations")[1].splitlines()[0]
