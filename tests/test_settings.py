@@ -1264,9 +1264,21 @@ PART = st.one_of(st.sampled_from(["**", "**", "*", "***", "solo-sdd", "changes",
                  st.lists(st.one_of(st.sampled_from(["*", "**", "*" * 40, "?", ".", "s", "a", "md"]),
                                     st.text("*?.adegmnopsx", min_size=1, max_size=3)), min_size=1, max_size=6).map("".join))
 # at most one run of 40 `**` parts: git itself takes seconds for two of them
-ITEM = st.builds(lambda head, run, tail, end: "/".join(head + run + tail) + end, st.lists(PART, max_size=2),
+LOOSE = st.builds(lambda head, run, tail, end: "/".join(head + run + tail) + end, st.lists(PART, max_size=2),
                  st.sampled_from([[], ["**"] * 40, ["*?" * 20]]), st.lists(PART, min_size=1, max_size=2) | st.just([]),
                  st.sampled_from(["", "/"])).filter(lambda i: i.strip("/") and not settings.bad_path(i))
+
+
+@st.composite
+def near(draw):
+    """A process path with some of its first parts as one run of `**` and others with asterisks in them: it hides much."""
+    parts = draw(st.sampled_from(TREE)).strip("/").split("/")
+    cut = draw(st.integers(0, len(parts) - 1))
+    tail = [draw(st.sampled_from([p, p, "*", "*" * 40 + p[-1], p[0] + "*" * 40])) for p in parts[cut:]]
+    return "/".join(["**"] * draw(st.sampled_from([1, 2, 40])) + tail) + draw(st.sampled_from(["", "/", "/**"]))
+
+
+ITEM = near() | LOOSE
 
 
 def collapsed(item):
@@ -1286,10 +1298,13 @@ def check_ignore_item(root, item):
         assert settings.ignore_hides(short) == settings.ignore_hides(item), (item, short)
     with open(os.path.join(root, ".gitignore"), "w") as f:
         f.write(item + "\n")
-    r = subprocess.run(["git", "-C", root, "check-ignore", "--no-index", "--stdin"], input="\n".join(TREE) + "\n",
+    # a folder without its last slash: `x/**` matches the text `x/`, not the folder x
+    r = subprocess.run(["git", "-C", root, "check-ignore", "--no-index", "--stdin"], input="".join(p.rstrip("/") + "\n" for p in TREE),
                        capture_output=True, text=True, timeout=60)
     assert r.returncode in (0, 1), r.stderr
-    for path in r.stdout.splitlines():
+    for path in TREE:
+        if path.rstrip("/") not in r.stdout.splitlines():
+            continue
         above = [path[:m.end()] for m in re.finditer("/", path)]  # git names a path under a hidden folder too
         assert settings.ignore_hides(item, above + [path]), (item, path)
 

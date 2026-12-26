@@ -13,11 +13,19 @@ none needed.
 
 ## Result
 
-<!-- Filled during apply: date, what was run, what was observed. -->
+2026-12-26, macOS, /usr/bin/python3 3.9.
+
+- Step 1: `/usr/bin/python3 tests/stands/config-broken-values.py`: 29 of 29 checks passed, exit 0. The same stand on the code of 866ff28: 5 of 29, with the traceback of `review-rules` and of the checklist gate, the timeouts of 30 s and the bare codec line.
+- Step 2: `config list` in this repository: the same 60 lines from this code and from the code of 866ff28.
+- `tests/stands/refused-text.py`: 17 of 17; `tests/stands/settings-tui.py`: all rows passed; `tests/stands/settings-edges.py`: 4 of 4.
+- `/usr/bin/python3 tests/run.py --jobs 3 --tier slow`: exit 0, on a computer shared with three more orchestrators.
+- Independent acceptance: two rounds, the first with 2 Important (both in tests, reworked), the second with none.
+
+Suite: 480.5 (review-changed-test-assertions) -> PENDING
 
 ## Not Verified
 
-<!-- Filled during apply: what stayed unproven and why. Write: nothing - if all proven. -->
+nothing
 
 ## Decisions Without Owner
 
