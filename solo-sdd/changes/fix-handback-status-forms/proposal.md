@@ -24,6 +24,7 @@ The cause: `global/work_hooks.py:3068-3069` and `:3109`: the pattern for a non-z
 ## Impact
 
 - `global/work_hooks.py`
+- `docs/hooks.md`
 - `tests/test_work_hooks.py`
 - `tests/stands/handback-forms.py`
 
