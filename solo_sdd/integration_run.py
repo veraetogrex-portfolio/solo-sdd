@@ -343,9 +343,60 @@ def execute(command, root, env, stdin, timeout):
     return p.returncode, bytes(out), why
 
 
+MAX_ENTRIES = 1000  # files, folders and links of an integration folder that are hashed for reuse
+MAX_FOLDER_BYTES = 20 << 20
+
+
+def folder_digest(folder):
+    """The digest of every entry in folder and its subfolders: the path, a file's bytes and executable bits, a link's
+    target text (never followed). None when it cannot stand for what runs: over MAX_ENTRIES or MAX_FOLDER_BYTES, an
+    unreadable entry, a link that leads out of folder, or an entry that is not a file, a folder or a link."""
+    top = os.path.realpath(folder)
+    found, left, waiting = [], MAX_FOLDER_BYTES, [top]
+    try:
+        while waiting:
+            with os.scandir(waiting.pop()) as entries:
+                for e in entries:
+                    if len(found) == MAX_ENTRIES:
+                        return None
+                    mode, item = e.stat(follow_symlinks=False).st_mode, [os.fsencode(os.path.relpath(e.path, top)).hex()]
+                    if stat.S_ISLNK(mode):
+                        if not os.path.realpath(e.path).startswith(os.path.join(top, "")):
+                            return None
+                        item += ["link", os.fsencode(os.readlink(e.path)).hex()]
+                    elif stat.S_ISDIR(mode):
+                        waiting.append(e.path)
+                        item += ["folder"]
+                    elif stat.S_ISREG(mode):
+                        # a file swapped for a FIFO or a link since the stat is neither waited on nor followed
+                        with open(os.open(e.path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as f:
+                            mode = os.fstat(f.fileno()).st_mode
+                            data = f.read(left + 1) if stat.S_ISREG(mode) else None
+                        if data is None or len(data) > left:
+                            return None
+                        left -= len(data)
+                        item += ["file", mode & 0o111, hashlib.sha256(data).hexdigest()]
+                    else:
+                        return None
+                    found.append(item)
+    except OSError:
+        return None
+    return hashlib.sha256(json.dumps(sorted(found)).encode()).hexdigest()
+
+
+def missing_tool(fields):
+    return bool(fields["requires"]) and shutil.which(fields["requires"]) is None
+
+
 def digest(entry):
-    """The digest of an enabled description: its source and read fields, or its error."""
+    """The digest of an enabled integration: its source and read fields, the files of its folder and whether its
+    `requires` program is found, or its error; None when the folder gives no reuse."""
     data = {"source": entry["source"], "fields": entry["fields"], "error": entry["error"]} if entry else "not found"
+    if entry and entry["fields"]:
+        data["files"] = folder_digest(entry["dir"])
+        if data["files"] is None:
+            return None
+        data["tool"] = missing_tool(entry["fields"])
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
@@ -356,7 +407,7 @@ def run_one(name, entry, point, root, files):
     if entry["error"]:
         return "FAIL", ["FAIL %s: %s" % (name, entry["error"])], None, False
     f = entry["fields"]
-    if f["requires"] and shutil.which(f["requires"]) is None:
+    if missing_tool(f):
         status = "SKIP" if f["missing"] == "warn" else "FAIL"
         return status, ["%s %s: %s not found" % (status, name, f["requires"])], None, False
     env = dict(os.environ, SOLO_SDD_INTEGRATION_DIR=os.path.abspath(entry["dir"]), SOLO_SDD_POINT=point)
@@ -466,11 +517,11 @@ def check(point, changed, root, home, result=None):
     path = os.path.join(folder, tree + ".json")
     record = read_json(path)
     old = record.get("points", {}).get(point) if isinstance(record.get("points"), dict) else None
-    if (isinstance(old, dict) and old.get("key") == key and isinstance(old.get("lines"), list)
+    if (None not in key["descriptions"].values() and isinstance(old, dict) and old.get("key") == key and isinstance(old.get("lines"), list)
             and all(plain(ln) for ln in old["lines"]) and type(old.get("code")) is int
             and isinstance(old.get("results"), list)
             and all(isinstance(r, dict) and r.get("status") in ("PASS", "FAIL") and r.get("name") in chosen
-                    and not r.get("stopped") for r in old["results"])):
+                    and type(r.get("exit")) is int and not r.get("stopped") for r in old["results"])):
         for ln in old["lines"]:
             print(ln)
         print("reused %s" % tree)

@@ -14,6 +14,8 @@ The cause: `solo_sdd/integration_run.py:348` (the digest of the fields), `:464` 
 ## What Changes
 
 - The digest of an integration covers the content and the mode of the files of its folder.
+- A folder over the limits, or holding what cannot be hashed or a link that leads out of it, gives no reuse.
+- Whether the `requires` program is found is part of the key, so its removal is noticed as its installation is.
 - A result given without running the command (a missing tool, a broken or a missing description) is not reused.
 
 ## Capabilities
@@ -21,16 +23,20 @@ The cause: `solo_sdd/integration_run.py:348` (the digest of the fields), `:464` 
 ### New Capabilities
 
 ### Modified Capabilities
-- `integration-run`: ADDED Record keyed by the files that run; MODIFIED Result recorded by tree, Record reuse.
+- `integration-run`: ADDED Record keyed by the files that run, Folder that gives no reuse; MODIFIED Result recorded by tree, Record reuse.
+- `integration-points`: MODIFIED Ship point (it names the Record reuse rule).
 
 ## Impact
 
 - `solo_sdd/integration_run.py`
 - `tests/test_integration_run.py`
+- `tests/stands/integration-reuse.py`
+- `docs/integrations.md`
+- `skills/ship/SKILL.md`
 
 ## Out of Scope
 
-- Files outside the integration's folder that its command reads.
+- Files outside the integration's folder that its command reads by a path of its own (a link in the folder that leads out gives no reuse).
 - The rules of enabling an integration (`fix-integration-list-checks`).
 
 ## Depends On

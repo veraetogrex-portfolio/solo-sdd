@@ -392,6 +392,204 @@ class RecordReuse(Project):
         self.assertEqual(self.starts(), 2)
 
 
+class RecordKeyedByTheFilesThatRun(Project):
+    """Requirements: Record keyed by the files that run, Folder that gives no reuse; the rows of Record reuse on a
+    failure without a run."""
+
+    def setUp(self):
+        super().setUp()
+        self.integration("mode: gate\n", owner=True)
+        self.config("integrations: marker-check\n")
+        self.folder = os.path.join(self.home, ".local", "share", "solo-sdd", "integrations", "marker-check")
+        self.script = os.path.join(self.folder, "check.sh")
+
+    def body(self, text, path=None):
+        write(path or self.script, "echo x >> %s\n%s" % (self.counter, text))
+
+    def reruns(self, status="PASS"):
+        """The next call starts the command and prints its result, not a recorded one."""
+        before = self.starts()
+        code, out = self.check()
+        self.assertEqual((code, self.starts()), (0 if status == "PASS" else 1, before + 1), out)
+        self.assertTrue(out.startswith(status + " marker-check: "), out)
+        self.assertNotIn("reused", out)
+
+    def reuses(self):
+        before = self.starts()
+        self.assertIn("\nreused %s\n" % R.tree_hash(self.root), self.check()[1])
+        self.assertEqual(self.starts(), before)
+
+    def test_record_keyed_an_edited_owner_script(self):
+        self.reruns()
+        self.reuses()  # Scenario: Nothing changed
+        self.body("exit 1\n")
+        self.reruns("FAIL")
+
+    def test_record_keyed_a_linked_owner_folder(self):
+        real = os.path.join(self.tmp, "elsewhere")
+        os.rename(self.folder, real)
+        os.symlink(real, self.folder)
+        self.reruns()
+        self.reuses()
+        self.body("exit 1\n", os.path.join(real, "check.sh"))
+        self.reruns("FAIL")
+
+    def test_record_keyed_the_tool_is_installed_and_removed(self):
+        self.integration("mode: gate\nrequires: no-such-tool\nmissing: fail\n", owner=True)
+        self.assertEqual(self.check(), (1, "FAIL marker-check: no-such-tool not found\n"))
+        bindir = os.path.join(self.tmp, "bin")
+        write(os.path.join(bindir, "no-such-tool"), "#!/bin/sh\n")
+        os.chmod(os.path.join(bindir, "no-such-tool"), 0o755)
+        with mock.patch.dict(os.environ, {"PATH": bindir + os.pathsep + os.environ["PATH"]}):
+            self.reruns()
+            self.reuses()
+        self.assertEqual(self.check(), (1, "FAIL marker-check: no-such-tool not found\n"))  # Scenario: The tool is removed
+
+    @marks.slow
+    def test_record_keyed_a_file_in_a_subfolder(self):
+        helper = os.path.join(self.folder, "lib", "helper.sh")
+        write(helper, "echo one\n")
+        os.chmod(helper, 0o755)
+        self.reruns()
+        self.reuses()
+        for change in (lambda: write(helper, "echo two\n"), lambda: os.chmod(helper, 0o644),
+                       lambda: os.rename(helper, helper + ".old")):
+            change()
+            self.reruns()
+        self.reuses()
+
+    @marks.slow
+    def test_record_keyed_a_link_inside_the_folder(self):
+        for name, text in (("v1.sh", "echo one\n"), ("v2.sh", "exit 1\n")):
+            self.body(text, os.path.join(self.folder, name))
+        os.unlink(self.script)
+        os.symlink("v1.sh", self.script)
+        os.symlink("loop", os.path.join(self.folder, "loop"))
+        self.reruns()
+        self.reuses()
+        os.unlink(self.script)
+        os.symlink("v2.sh", self.script)
+        self.reruns("FAIL")
+        self.reuses()
+
+    @marks.slow  # twelve check runs
+    def test_folder_that_gives_no_reuse(self):
+        shared = os.path.join(self.tmp, "shared.sh")
+
+        def closed_file():
+            write(os.path.join(self.folder, "closed"), "")
+            os.chmod(os.path.join(self.folder, "closed"), 0)
+
+        def closed_folder():
+            os.mkdir(os.path.join(self.folder, "closed"), 0)
+
+        def linked_out():
+            self.body("echo out\n", shared)
+            os.unlink(self.script)
+            os.symlink(shared, self.script)
+
+        cases = [lambda: os.mkfifo(os.path.join(self.folder, "pipe")), linked_out]
+        if os.geteuid():  # root reads everything
+            cases += [closed_file, closed_folder]
+        for case in cases:
+            self.integration("mode: gate\n", owner=True)
+            with self.subTest(case=case.__name__):
+                case()
+                self.reruns()
+                self.reruns()
+                [path] = self.tree_records()
+                key = json.loads(read(path))["points"]["checks"]["key"]
+                self.assertEqual(key["descriptions"], {"marker-check": None})
+                if case is linked_out:
+                    self.body("exit 1\n", shared)
+                    self.reruns("FAIL")
+            extra = os.path.join(self.folder, "closed")
+            if os.path.isdir(extra):
+                os.chmod(extra, 0o700)
+            shutil.rmtree(self.folder)
+
+    @marks.slow
+    def test_folder_that_gives_no_reuse_limits(self):
+        for i in range(R.MAX_ENTRIES - 2):  # the description and check.sh are the other two
+            write(os.path.join(self.folder, "many", str(i)) if i else os.path.join(self.folder, "0"), "")
+        os.unlink(os.path.join(self.folder, "0"))  # the folder `many` takes its place
+        self.reruns()
+        self.reuses()
+        write(os.path.join(self.folder, "one-more"), "")
+        self.reruns()
+        self.reruns()
+        shutil.rmtree(os.path.join(self.folder, "many"))
+        big = os.path.join(self.folder, "one-more")
+        size = R.MAX_FOLDER_BYTES - sum(os.path.getsize(os.path.join(self.folder, n)) for n in ("integration", "check.sh"))
+        write(big, "")
+        os.truncate(big, size)
+        self.reruns()
+        self.reuses()
+        os.truncate(big, size + 1)
+        self.reruns()
+        self.reruns()
+
+    def test_record_reuse_a_failure_without_a_run(self):
+        self.config("integrations: marker-check, no-such\n")
+        want = (1, "PASS marker-check: no marker\nFAIL no-such: not found\n")
+        self.assertEqual((self.check(), self.check()), (want, want))
+        self.config("integrations: marker-check\n")
+        write(os.path.join(self.folder, "integration"), "name: other\n")
+        first = self.check()
+        self.assertTrue(first[1].startswith("FAIL marker-check: "), first)
+        self.assertEqual(self.check(), first)
+
+
+NAMES = st.sampled_from([b"a", b"b c", b"d/e", b"d/f/g", b"n\nl", "\u0436".encode(), b"\xff"])
+
+
+class RecordKeyedProperty(unittest.TestCase):
+    """Requirement: Record keyed by the files that run (property). Caught mutations: the path, the mode or the link
+    target left out of the item, subfolders not walked."""
+
+    @hsettings(max_examples=100, deadline=None)
+    @given(files=st.dictionaries(NAMES, st.tuples(st.binary(max_size=3), st.booleans()), min_size=1), pick=st.integers(0, 9),
+           change=st.sampled_from(["bytes", "mode", "rename", "remove", "add", "link", "swap"]))
+    def test_record_keyed_by_the_files_that_run_property(self, files, pick, change):
+        with tempfile.TemporaryDirectory(prefix="integration-run-prop-") as tmp:
+            top, made = os.fsencode(tmp), []
+            for name, (data, runs) in files.items():
+                path = os.path.join(top, name)
+                try:
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path, "wb") as f:
+                        f.write(data)
+                except OSError:  # a file system that takes only UTF-8 names
+                    continue
+                os.chmod(path, 0o755 if runs else 0o644)
+                made.append(path)
+            link = os.path.join(top, b"link")
+            os.symlink(b"a", link)
+            os.symlink(b"loop", os.path.join(top, b"loop"))
+            first = R.folder_digest(tmp)
+            self.assertIsNotNone(first)
+            self.assertEqual(R.folder_digest(tmp), first)
+            target = made[pick % len(made)] if made else None
+            if change == "link" or target is None:
+                os.unlink(link)
+                os.symlink(b"b c", link)
+            elif change == "bytes":
+                with open(target, "ab") as f:
+                    f.write(b"?")
+            elif change == "mode":
+                os.chmod(target, os.stat(target).st_mode ^ 0o111)
+            elif change == "rename":
+                os.rename(target, target + b"2")
+            elif change == "remove":
+                os.unlink(target)
+            elif change == "add":
+                open(target + b"2", "wb").close()
+            else:  # a file becomes a link holding the same text
+                os.unlink(target)
+                os.symlink(b"a", target)
+            self.assertNotEqual(R.folder_digest(tmp), first)
+
+
 class ProjectCommandShownFirst(Project):
     """Requirement: Project command shown first."""
 

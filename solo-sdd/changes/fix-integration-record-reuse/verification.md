@@ -20,4 +20,12 @@ none needed.
 
 ## Decisions Without Owner
 
-<!-- Filled during apply: choices made without asking, and new changes created for out-of-scope work. -->
+- analyze: subfolders and file names in the key were not stated → both count, with the executable bits — an edited helper or a rename changes what runs.
+- analyze: a FIFO, a link loop, broken names had no rule or test → an entry that is not a file, a folder or a link gives no reuse and is never waited on, a loop inside the folder and a name that is not UTF-8 are hashed and reused; hostile rows in task 1.1 — five tasks is the limit of a bug fix, so no separate task.
+- analyze: invariants had no property test → a Hypothesis test in task 1.1 with its mutations.
+- analyze: a script linked from outside the folder stayed stale → a link that leads out gives no reuse; rejected: hashing the target, which would follow links out of the folder.
+- analyze: the digest of a folder that cannot be hashed → `null`, matching nothing; the digest is taken before the run, so a cache the command writes into its folder gives one repeated run, and a file it changes on every run (a log) means no reuse.
+- analyze: a PASS was reused after the `requires` program was removed → whether it is on `PATH` is in the key; rejected: Out of Scope, since it is the same cause, a result about the machine stored as one about the tree.
+- analyze: `integration-points` Ship point said a recorded tree is reused without a condition → MODIFIED to name the Record reuse rule.
+- analyze: "enabled" and "chosen" integrations named one thing → "chosen", as the key is built.
+- The limit of 1,000 counts folders and links too, so the walk is bounded; 20 MB is 20 MiB, as the 1 MB of the output limit.
