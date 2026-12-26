@@ -105,6 +105,10 @@ A list a service caps is compared with the count the service gives beside it bef
 
 A check and the writer it guards read one document through one reader: `validate` read a delta with its HTML comments and `archive` without, so a change whose only requirement was commented out passed and archived nothing, and `archive` read the main spec with its comments, so a delta could write into a comment and drop its closing sign (2026-12-25, fix-commented-delta). A writer that cuts such a document in parts also refuses a comment that crosses a cut, and rereads what it is about to write.
 
+A path is walked by the system part by part, links first: `os.path.realpath` drops a missing part before `..` as text, so a write through `c -> a/../b` with a dangling `a` made `b`, reported success, and `c` stayed unreadable (2026-12-26, fix-link-through-dangling-link). A check of where a link leads tests each folder part with the system too.
+
+Line in `AGENTS.md` until 2026-12-26 (fix-link-through-dangling-link): A reader of a format, arguments or another program's output reads by that program's own rules, a capped list by its count, a check and its writer through one reader; broken input is refused before a side effect, and no entry is dropped silently, in failure text too, or a failed call read as empty. ([full text](LESSONS.md#formats-read-like-their-program))
+
 Line in `AGENTS.md` until 2026-12-25 (fix-owner-gate-blind-spots): A reader of a format, arguments or another program's output reads it by that program's own rules, a check and the writer it guards read a document through one reader, broken input is refused before a side effect, and no entry is dropped silently, in failure text too, or a failed call read as empty. ([full text](LESSONS.md#formats-read-like-their-program))
 
 Line in `AGENTS.md` until 2026-12-25: A reader of a format, arguments or another program's output reads it by that program's own rules (each record by its kind, imports by `ast`, a plan 403 as absence), refuses broken input before any side effect, and never drops an entry silently, in failure text too, or reads a failed call as empty.
