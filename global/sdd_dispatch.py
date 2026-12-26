@@ -164,21 +164,26 @@ def read_doc(path):
     return blank_comments(read_lines(path))
 
 
-def fence_mask(lines):
-    """True for lines inside code blocks and for the fences themselves."""
-    mask, ch, n = [], None, 0
-    for line in lines:
+def read_fences(lines):
+    """(True for lines inside code blocks and for the fences themselves, the number of the line that opens a block
+    never closed or None)."""
+    mask, ch, n, start = [], None, 0, None
+    for i, line in enumerate(lines, 1):
         if ch is None:
             m = FENCE_OPEN.match(line)
             if m:
-                ch, n = m.group(1)[0], len(m.group(1))
+                ch, n, start = m.group(1)[0], len(m.group(1)), i
             mask.append(bool(m))
         else:
             mask.append(True)
             m = FENCE_CLOSE.match(line)
             if m and m.group(1)[0] == ch and len(m.group(1)) >= n:
-                ch = None
-    return mask
+                ch = start = None
+    return mask, start
+
+
+def fence_mask(lines):
+    return read_fences(lines)[0]
 
 
 def sections(lines, mask):

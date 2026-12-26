@@ -95,6 +95,37 @@ class ImportPlanAndWrite(Tmp):
         self.assertFalse([p for p in self.root.iterdir() if p.name.startswith(".solo-sdd.import")])
         self.assertEqual((self.root / "solo-sdd").stat().st_mode & 0o777, 0o777 & ~self.umask)
 
+    def test_a_folder_without_markdown_is_left_out(self):
+        """The scenarios Only the marker file and An archived folder without text."""
+        for marks_ in ((".openspec.yaml",), (".openspec.yaml", "CLAIM"), (".openspec.yaml", "WAITING")):
+            with self.subTest(marks_), tempfile.TemporaryDirectory() as t:
+                root = toy(t, 0, 0, 0)
+                for folder in ("foo", "archive/2026-01-01-foo\x1b\n"):
+                    for name in marks_:
+                        p = root / "openspec/changes" / folder / name
+                        p.parent.mkdir(parents=True, exist_ok=True)
+                        p.write_text("x\n")
+                before = snapshot(root / "openspec")
+                for args in ((), ("--write",)):
+                    code, out = run(root, *args)
+                    self.assertEqual(code, 0, out)
+                    self.assertIn("0 open changes, 0 archived changes, 1 files", out)
+                    self.assertIn("left out openspec/changes/foo: ", out)
+                    self.assertIn("left out openspec/changes/archive/2026-01-01-foo\\x1b\\x0a: ", out)
+                    self.assertNotIn("solo-sdd/changes", out)
+                self.assertEqual(list(snapshot(root / "solo-sdd")), ["project.md"])
+                self.assertEqual(snapshot(root / "openspec"), before)
+
+    def test_a_folder_with_a_nested_markdown_file_is_counted(self):
+        toy(self.root, 0, 0, 0)
+        for name in ("foo/specs/a/spec.md", "foo/CLAIM", "foobar/x.txt"):
+            (self.root / "openspec/changes" / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / "openspec/changes" / name).write_text("x\n")
+        code, out = run(self.root)
+        self.assertIn("1 open changes", out)
+        self.assertIn("create solo-sdd/changes/foo/CLAIM", out)
+        self.assertNotIn("create solo-sdd/changes/foobar", out)
+
     def test_unrelated_hidden_folder_kept(self):
         toy(self.root)
         (self.root / ".solo-sdd.import").mkdir()
