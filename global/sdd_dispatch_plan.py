@@ -190,25 +190,28 @@ KEPT = ("AGENTS.md", "CLAUDE.md", "solo-sdd/", "solo-sdd/project.md", "solo-sdd/
 NOT_NAMED = {"<change>": "archive", "<top>": "changes"}
 
 
-def ignore_part_re(part):
-    """A regular expression of one gitignore pattern part: * and ? within a name; a [...] class counts as any one
-    character. Matched without case, as git does on a case-insensitive file system: a superset of git's match, so
-    the check below never misses what git hides."""
-    out, i = "", 0
-    while i < len(part):
-        c = part[i]
-        if c == "[":
-            j = i + (2 if part[i + 1:i + 2] in ("!", "^") else 1) + 1
-            j = part.find("]", j)
-            out, i = out + "[^/]", (j + 1 if j > 0 else i + 1)
+def ignore_part_matches(part, name):
+    """Whether one gitignore pattern part matches a name: * and ? within it; a [...] class counts as any one character.
+    Without case, as git matches on a case-insensitive file system: a superset of git's match, so the check below never
+    misses what git hides. Walks the set of reached positions, so no run of * backtracks."""
+    at, i = {0}, 0
+    while i < len(part) and at:
+        c, i = part[i], i + 1
+        if c == "*":
+            at = set(range(min(at), len(name) + 1))
             continue
-        out, i = out + ("[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c)), i + 1
-    return out
+        if c == "[":
+            j = part.find("]", i + (2 if part[i:i + 1] in ("!", "^") else 1))
+            i = j + 1 if j > 0 else i
+        at = {k + 1 for k in at if k < len(name) and (c in "?[" or c.lower() == name[k].lower())}
+    return len(name) in at
 
 
 def ignore_hits(parts, names, named):
     """Whether the parts of an anchored pattern match the path names as git's wildmatch does; named: a placeholder
     (<...>) matches a part, except the literal name NOT_NAMED gives it, and <...> any rest of the parts."""
+    while parts[:2] == ["**", "**"]:
+        parts = parts[1:]
     if not parts:
         return not names
     if parts[0] == "**":
@@ -221,7 +224,7 @@ def ignore_hits(parts, names, named):
     if name.startswith("<"):
         ok = named and parts[0].lower() != NOT_NAMED.get(name, "/")
     else:
-        ok = re.fullmatch(ignore_part_re(parts[0]), name, re.I) is not None
+        ok = ignore_part_matches(parts[0], name)
     return ok and ignore_hits(parts[1:], names[1:], named)
 
 
@@ -240,7 +243,7 @@ def ignore_hides(item, paths=KEPT):
         if folder and not path.endswith("/"):
             continue
         if anchored and ignore_hits(parts, names, named) or not anchored and not names[-1].startswith("<") and \
-                re.fullmatch(ignore_part_re(body), names[-1], re.I):
+                ignore_part_matches(body, names[-1]):
             return path
     return None
 
@@ -251,13 +254,26 @@ def ignore_refusal(key, item, hides):
 
 
 def bad_name(name):
-    """A value of a key without a fixed list git would refuse or read as an option (`*` stays: release/*)."""
-    return name.startswith(("-", "+")) or ".." in name or any(c in name for c in " \t~^:?[\\")
+    """A value of a key without a fixed list git would refuse or read as an option (`*` stays: release/*), or with
+    an unprintable character."""
+    return name.startswith(("-", "+")) or ".." in name or not name.isprintable() or any(c in name for c in " ~^:?[\\")
 
 
 def bad_path(path):
-    """A path value outside the repository or one the lists would split: absolute, `..`, spaces, backslashes."""
-    return path.startswith(("/", "-")) or ".." in path.split("/") or any(c in path for c in " \t\\")
+    """A path value outside the repository or one the lists would split: absolute, `..`, spaces,
+    unprintable characters, backslashes."""
+    return path.startswith(("/", "-")) or ".." in path.split("/") or not path.isprintable() or any(c in path for c in " \\")
+
+
+def unheld(value):
+    """Why one line of the settings file cannot hold value, or None."""
+    if len((value + ".").splitlines()) > 1:
+        return "the value holds a line separator, %s takes one line per setting" % SETTINGS_FILE
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return "the value is not UTF-8 text"
+    return None
 
 
 def good_name(name):
@@ -320,13 +336,14 @@ def check_value(key, value, registry=REGISTRY):
         raise SettingsError("%s takes each name once, not '%s'" % (name, refused(v)))
     if bad or not items:
         what = ", ".join(allowed) if allowed else (
-            "relative paths (no spaces, \\ or .., not starting with / or -)" if paths else
+            "relative paths (no spaces, unprintable characters, \\ or .., not starting with / or -)" if paths else
             "names (lowercase letters, digits and -, not starting with -)" if kind == "names" else
             "file extensions (. and ASCII letters or digits)" if kind == "exts" else
             "whole numbers from 1 of at most %d digits" % INT_DIGITS if kind == "ints" else
-            "branch names (no spaces, ~^:?[\\ or .., not starting with - or +)") + (
+            "branch names (no spaces, unprintable characters, ~^:?[\\ or .., not starting with - or +)") + (
             ", separated by commas" if kind in LIST_KINDS else "")
-        raise SettingsError("%s takes %s, not '%s'" % (name, what, refused(v)))
+        why = unheld(v)
+        raise SettingsError("%s%s takes %s, not '%s'" % ("%s: %s; " % (name, why) if why else "", name, what, refused(v)))
     return ", ".join(str(whole(i)) if kind == "ints" else i for i in items)
 
 
@@ -372,12 +389,14 @@ def effective(found, registry=REGISTRY, agents=None):
 
 
 def read_settings_text(root):
-    """The file text of the project at root, "" when there is no file."""
+    """The file text of the project at root, "" when there is no file; SettingsError for one that is not UTF-8."""
     try:
         with open(os.path.join(root, SETTINGS_FILE), encoding="utf-8", newline="") as f:
             return f.read()
     except FileNotFoundError:
         return ""
+    except UnicodeDecodeError:
+        raise SettingsError("%s: not UTF-8" % SETTINGS_FILE)
 
 
 def project_lines(root, registry=REGISTRY):

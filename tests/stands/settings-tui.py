@@ -402,10 +402,12 @@ def run_size(base, rows, cols, env, tag):
             s.close()
 
     def escaped():
-        d = project(base, "delivery.base: main\x1bx\n")
+        d = project(base)
+        with open(os.path.join(d, "AGENTS.md"), "a", encoding="utf-8") as f:
+            f.write("\n## Delivery\n\n- PR title: main\x1bx\n")
         s = Session(d, rows, cols, env)
         try:
-            to(s, "delivery.base")
+            to(s, "delivery.pr-title")
             t = s.term.text()
             need(("main\\x1bx" if big else "main\\x") in t and "\x1b" not in t, "the ESC shown as \\x1b", t)
         finally:

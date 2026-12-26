@@ -94,18 +94,18 @@ def main(tmp):
     check(code != 0 and "unknown agent \\x1b" + "n" * 199 + "...;" in out and "\x1b" not in out,
           "init: a refused agent name is cut and escaped", out)
 
-    d = project("delivery.base: m\x1b%s\n" % ("n" * 40000))
+    d = project("delivery.base: m%s\n" % ("n" * 40000))
     git = ["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     for args in (["add", "-A"], ["commit", "-qm", "c"], ["update-ref", "refs/remotes/origin/main", "HEAD"],
                  ["worktree", "add", "-q", "-b", "change/x", d + "-wt"]):
         subprocess.run(git + args, check=True, stdin=subprocess.DEVNULL, capture_output=True)
-    short = "m\\x1b" + "n" * 198 + "..."
+    short = "m" + "n" * 199 + "..."
     code, out = run(env, d, sys.executable, os.path.join(home, ".local", "bin", "sdd-worktree.py"), "setup", d, d + "-wt")
     check(code == 1 and "delivery.base " + short + ": neither" in out and "\x1b" not in out,
-          "sdd-worktree.py setup: a base branch that does not exist is cut and escaped", out)
+          "sdd-worktree.py setup: a base branch that does not exist is cut", out)
     code, out = sdd(d, "review-rules")
     check(code == 1 and "origin has no " + short in out and "\x1b" not in out,
-          "review-rules: a base branch that does not exist is cut and escaped", out)
+          "review-rules: a base branch that does not exist is cut", out)
 
     d = project("integrations: A%s\n" % ("b" * 40000))
     code, out = sdd(d, "config", "list")

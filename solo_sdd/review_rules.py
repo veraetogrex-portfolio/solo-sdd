@@ -37,8 +37,8 @@ def own_base(top):
         return settings.read_settings(top)["delivery.base"][0]
     except settings.SettingsError as e:
         raise Refused(str(e))
-    except (OSError, UnicodeDecodeError) as e:
-        raise Refused("%s: %s" % (settings.SETTINGS_FILE, getattr(e, "strerror", None) or "not UTF-8"))
+    except OSError as e:
+        raise Refused("%s: %s" % (settings.SETTINGS_FILE, e.strerror or e))
 
 
 def main_checkout(top):
