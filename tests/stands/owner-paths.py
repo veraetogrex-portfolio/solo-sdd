@@ -289,22 +289,23 @@ def run(tmp):
 
     ml = repo("widen", "local", True)
     owned(ml, "delivery.owner-only: notes/**\n")
-    wl = change(ml, "widen", "AGENTS.md", widened, setup=True)
+    wl = change(ml, "widen", "AGENTS.md", widened.replace("Mode: pr", "Mode: local"), setup=True)
     write(wl, "notes/new.md", "agent\n")
     head = g(ml, "rev-parse", "HEAD")
     p = tool(DISP, "land-local", ml, wl, "widen")
-    check("land-local: a branch that widens Paths: waits for the owner (code 8, merge undone, nothing carried)",
-          p.returncode == 8 and "waits for the owner: notes/new.md" in p.stdout and g(ml, "rev-parse", "HEAD") == head
+    check("land-local: a branch that widens Paths: waits for the owner (code 8 before the merge, nothing carried)",
+          p.returncode == 8 and "waits for the owner: AGENTS.md (worktree.paths)" in p.stdout and g(ml, "rev-parse", "HEAD") == head
           and not (ml / "notes/new.md").exists() and wl.is_dir(), f"code {p.returncode} {p.stdout!r} {p.stderr!r}")
 
     owned(m, "delivery.owner-only: notes/**\n")
     ww, uw = shipped("widen", "AGENTS.md", widened)
     write(ww, "notes/new.md", "agent\n")
     p = tool(PR, "land", m, ww, uw, "squash")
-    check("land: a PR that widens Paths: stops before the transfer (code 7, path named, nothing carried)",
-          p.returncode == 7 and "transport waits for the owner: notes/new.md" in p.stderr
+    check("land: a PR that widens Paths: waits for the owner (code 8 before the merge, nothing carried)",
+          p.returncode == 8 and "waits for the owner: AGENTS.md (worktree.paths)" in p.stdout and state("change/widen")["puts"] == 0
           and not (m / "notes/new.md").exists() and ww.is_dir(), f"code {p.returncode} {p.stdout!r} {p.stderr!r}")
 
+    write(m, "solo-sdd/config", "worktree.paths: notes\ndelivery.owner-only: notes/**\n")
     write(m, "notes/plan.md", "old\n")
     wm, um = shipped("merged", "docs/a.md", "a5\n")
     write(wm, "notes/plan.md", "new\n")

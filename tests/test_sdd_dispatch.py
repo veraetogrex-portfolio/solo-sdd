@@ -459,6 +459,16 @@ class LandTest(LandBase):
         head = g(self.main, "rev-parse", "HEAD")
         self.assert_waits(self.land(), "AGENTS.md", head)
 
+    def test_change_that_widens_the_transfer_waits(self):
+        # Requirement: Owner check right before the transfer, scenario The change widens the transfer (land-local)
+        self.put(self.main, ".git/info/exclude", "notes/\nsolo-sdd/\n")
+        self.put(self.main, "solo-sdd/config", "delivery.owner-only: notes/**\n")
+        self.make_change(rel="AGENTS.md", text="## Working copy\n\n- Paths: `notes`\n")
+        self.put(self.wt, "notes/new.md", "agent\n")
+        head = g(self.main, "rev-parse", "HEAD")
+        self.assert_waits(self.land(), "waits for the owner: AGENTS.md (worktree.paths)", head)
+        self.assertFalse(os.path.exists(os.path.join(self.main, "notes")))
+
     def test_owner_path_of_the_main_config_waits(self):
         # Requirement: Owner-only paths gate (land-local): the main folder's delivery.owner-only, not the worktree's
         self.make_change(rel="deploy/prod.yml")
