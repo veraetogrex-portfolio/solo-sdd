@@ -29,7 +29,7 @@ A replay set SHALL be described by a JSON file with the fields from the scenario
 - **THEN** `setup` ends with code 2 with the line `oracle without tests: <id>`
 
 ### Requirement: Replay copy per change
-`sdd-eval.py setup <set> --config <file> --out <folder>` SHALL create a separate project copy for every change: a `git clone` of the main folder on the change base, without a remote and tags, in `<folder>/<id>`, carry over the project documents and the change state before code, then run `prepare`. An existing copy folder gives code 2. Two `setup` runs with one set and configuration SHALL give the same `HEAD` and tree hash of `solo-sdd/` in every copy.
+`sdd-eval.py setup <set> --config <file> --out <folder>` SHALL create a separate project copy for every change: a git repository of its own with the history of the change base only, without a remote and tags, in `<folder>/<id>`, carry over the project documents and the change state before code, then run `prepare`. An existing copy folder gives code 2. Two `setup` runs with one set and configuration SHALL give the same `HEAD` and tree hash of `solo-sdd/` in every copy.
 
 #### Scenario: What goes into a copy
 - **WHEN** `setup` created a change copy
@@ -245,3 +245,18 @@ A code edit SHALL be a file edit or a Bash edit of the orchestrator journal unde
 #### Scenario: A false and an unknown signal
 - **WHEN** a done change has `review_after_last_edit: false` and `live_in_scenario: null`
 - **THEN** the `compare` table shows `done, path incomplete`
+
+### Requirement: Replay copy without the later history
+A replay copy as `build_copy` leaves it, before `prepare`, SHALL hold no git object that is not reachable from the base commit of the replayed change, and no ref or reflog entry that names a commit other than the base commit and its ancestors.
+
+#### Scenario: The reflog
+- **WHEN** a copy is built for a change whose oracle commit is the tip of main, and `git log -g --all --format=%H` runs in it
+- **THEN** each printed hash is in `git rev-list <base>` of the project
+
+#### Scenario: The objects
+- **WHEN** `git cat-file --batch-all-objects --batch-check` lists the commits, trees and blobs of the copy
+- **THEN** each of them is in `git rev-list --objects <base>` of the project
+
+#### Scenario: The base history
+- **WHEN** `git log --format=%H` runs in the copy
+- **THEN** it prints the same hashes as `git log --format=%H <base>` in the project, a shallow project and a partial clone with a reachable remote included
