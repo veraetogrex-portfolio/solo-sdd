@@ -36,7 +36,7 @@ Every registered key SHALL have a type, its allowed values and a default; a key 
 - **THEN** `config list` prints `delivery.mode pr AGENTS.md` and `delivery.merge squash default`
 
 ### Requirement: Config command
-`solo-sdd config list` SHALL print every key, its value in effect and its source (`file`, `AGENTS.md`, `project.md`, `mode`, `default`). `get <key>` SHALL print the value on stdout and `source: <source>` on stderr. `set <key> <value>` and `unset <key>` SHALL change only that line and keep comments and order. A wrong key or value SHALL be refused with exit 1 and the allowed keys or values.
+`solo-sdd config list` SHALL print every key, its value in effect and its source (`file`, `AGENTS.md`, `project.md`, `mode`, `default`). `get <key>` SHALL print the value on stdout and `source: <source>` on stderr. `set <key> <value>` and `unset <key>` SHALL change only that line of `solo-sdd/config` and keep comments and order. A wrong key or value SHALL be refused with exit 1 and the allowed keys or values.
 
 #### Scenario: Set keeps the rest
 - **WHEN** the file has a comment line and two keys, and `config set dispatch.limit 3` runs

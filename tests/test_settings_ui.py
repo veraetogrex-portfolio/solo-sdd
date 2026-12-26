@@ -465,6 +465,16 @@ class Lists(unittest.TestCase):
         press(s, "space", "esc", "s", "y")
         self.assertNotIn("integrations", settings.parse_settings(config(s.root)), s.message)
 
+    def test_a_name_without_a_folder_switched_off_after_another_on(self):
+        integration(self.owner, "extra")
+        s = self.open("integrations: ghost\n")
+        press(s, "i")
+        self.row(s, "extra")
+        press(s, "space")
+        self.row(s, "ghost")
+        press(s, "space", "esc", "s", "y")
+        self.assertEqual(settings.parse_settings(config(s.root)).get("integrations"), "extra", s.message)
+
     def test_marks_at_the_smallest_size(self):
         integration(self.owner, "bad", broken=True)
         s = self.open("checklist.docs.paths: docs/**\n")
