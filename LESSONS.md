@@ -155,6 +155,8 @@ A value that falls back to a built-in default is reported with its source, so a 
 
 Line in `AGENTS.md` until 2026-11-21: A value that falls back to a default is reported with its source, every reader takes a setting from one shared definition and falls back to its default when the command or the tree is missing, never on its error text or an empty answer, an inferred choice is stored once made, a line reporting a mode's setting names the key that mode's consumer reads, and every gate picks the copy whose settings it reads through one shared helper: the copy it checks, another copy's file only when git ignores it there.
 
+Refined on 2026-12-26 (fix-owner-gate-agents-settings): the owner gate compared one item of `AGENTS.md` ("Owner only:") while the settings reader takes ten from it, so a "Prepare:" command, which runs on the owner's computer, was merged without a question. The gate read the main file strictly and skipped what is not UTF-8, while the reader replaces the bytes, and it read a link as its text, while the reader follows it. A gate on a file calls the reader's own function on both texts and refuses a file kind that function would follow elsewhere. The line until then: "Every reader and gate takes a setting and the copy it reads from one shared definition, reports a default with its source, and falls back to it only when the command or the tree is missing, never on an error or an empty answer. ([full text](LESSONS.md#setting-sources))"
+
 ### bulk-wording
 
 A bulk wording replacement in instructions keeps quoted program output verbatim and is reread line by line for a shift of meaning.
