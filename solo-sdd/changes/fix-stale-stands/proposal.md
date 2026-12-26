@@ -2,7 +2,7 @@
 
 ## Why
 
-Seven stands fail on the main branch although what they check works, so a real failure in them would go unseen.
+Eight stands fail on the main branch although what they check works, so a real failure in them would go unseen.
 
 Reproduced on main 9240856 (2026-12-26), each run as `/usr/bin/python3 tests/stands/<name>.py`:
 
@@ -10,14 +10,18 @@ Reproduced on main 9240856 (2026-12-26), each run as `/usr/bin/python3 tests/sta
 - `plan-map-stand.py` 9 of 11 passed: "exactly 20 code commits".
 - `rules-opt-in.py` 5 of 8 passed: it takes "the released version" from the current tree.
 - `change-format.py`: a traceback, `git archive ... '^' openspec`: it takes its tree from a history this repository no longer has.
+- `integration-points.py` 6 of 7 (found after the plan, reproduced on c39d1049): step 7 looks in the laid-out `spec-next/SKILL.md` for texts of step 7a, which moved into `acceptance.md`.
 - `ship-land.py` 2 of 5: its fake `gh` answers `{}` to the count of files, which the tool refuses.
 
-The cause (`plan-map-stand.py:102`, `change-format.py:34-35`, `ship-land.py:84`, `rules-opt-in.py:81`, `plan-commit-branch.py:68-69`, `test-run-budget.py:18`, `test-growth-brake.py:16`): the stands read the repository by places and histories that changed, and nothing runs them after they are written.
+The cause (`plan-map-stand.py:102`, `change-format.py:34-35`, `ship-land.py:84`, `rules-opt-in.py:81`, `plan-commit-branch.py:68-69`, `test-run-budget.py:18`, `test-growth-brake.py:16`, `integration-points.py:134`): the stands read the repository by places and histories that changed, and nothing runs them after they are written.
 
 ## What Changes
 
-- Each of the seven passes on the current tree by reading the skill through `tests/skill_text.py`, a base pinned by hash or a fixture of its own, and the answers the tools ask for.
-- A stand whose behaviour the tests already hold and whose base is gone is deleted, and `verification.md` names the test that holds each of its checks.
+- `test-run-budget.py`, `test-growth-brake.py`, `plan-commit-branch.py` and `integration-points.py` read each skill through `tests/skill_text.py`; the first two take the previous texts from `tests/stands/previous-texts/`, excerpts of commits 5221334 and 157cf51.
+- `plan-map-stand.py` makes its uncounted commits in `docs/` and `solo-sdd/`, the two folders the skill leaves out.
+- `rules-opt-in.py` takes the released version from the pinned commit 3df63180, laid out with `--global-rules`.
+- The fake `gh` of `ship-land.py` answers the count of files and the list of files of a PR.
+- `change-format.py` is deleted: its base (`openspec/` in the history) is gone and the tests hold its behaviour; `verification.md` names the test that holds each of its checks.
 - A real defect a stand shows is not hidden by editing the stand: it goes into the report as a new change.
 
 ## Capabilities
@@ -36,11 +40,14 @@ The cause (`plan-map-stand.py:102`, `change-format.py:34-35`, `ship-land.py:84`,
 - `tests/stands/rules-opt-in.py`
 - `tests/stands/change-format.py`
 - `tests/stands/ship-land.py`
+- `tests/stands/integration-points.py`
+- `tests/stands/previous-texts/`
 
 ## Out of Scope
 
-- The other stands: `owner-paths.py`, `path-checklists.py`, `merge-by-human.py`, `ship-merge-gates.py` and `delivery-branches.py` pass; the rest were not run in planning.
+- The other stands: `owner-paths.py`, `path-checklists.py`, `merge-by-human.py`, `ship-merge-gates.py` and `delivery-branches.py` pass; the rest were not run in planning. Those found stale during the work are named in `verification.md` for a change of their own.
 - Running stands in CI.
+- `fix-rule-texts-against-specs`, which moves texts of `skills/spec-next/` and `skills/ship/`: whichever merges second runs `integration-points.py`, `test-run-budget.py` and `test-growth-brake.py` again.
 
 ## Depends On
 

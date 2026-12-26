@@ -4,20 +4,21 @@
 1. `sync.py push --global-rules` into a temporary HOME; every rule of the three requirements is read from the deployed
    spec-next, spec-dispatch, project-init, global rules and algorithm (and this repository's AGENTS.md): one `ok` line per rule.
 2. The deployed sdd-eval.py takes the `Tests` row of an AGENTS.md whose `Tests (one)` row stands above it (a pin).
-3. The same rules on the texts of the commit before this change (git show): every rule fails there.
+3. The same rules on the texts of the commit before this change (excerpts in previous-texts/): every rule fails there.
 Run from the repository root: python3 tests/stands/test-run-budget.py. The temporary folder is removed; the last line
 is "SUMMARY: all steps passed" (code 0) or "SUMMARY: N of M steps failed" (code 1)."""
 import os, pathlib, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BASE = "5221334"  # main before this change: pinned, so the stand runs the same after the merge
+sys.path.insert(0, str(ROOT / "tests"))
+import skill_text  # noqa: E402
+
+BASE = "5221334"  # main before this change; not in the published history, so its texts are a fixture
+PREVIOUS = ROOT / "tests/stands/previous-texts/test-run-budget"  # of each text, the parts rules() reads
 ENV = {k: v for k, v in os.environ.items() if k != "HOME"}
 DEPLOYED = {"spec-next": ".claude/skills/spec-next/SKILL.md", "spec-dispatch": ".claude/skills/spec-dispatch/SKILL.md",
             "project-init": ".claude/skills/project-init/SKILL.md",
             "rules": ".claude/CLAUDE.md", "algorithm": ".local/share/solo-sdd/ALGORITHM.md"}
-SOURCE = {"spec-next": "skills/spec-next/SKILL.md", "spec-dispatch": "skills/spec-dispatch/SKILL.md",
-          "project-init": "skills/project-init/SKILL.md",
-          "rules": "global/AGENTS.md", "algorithm": "ALGORITHM.md", "agents": "AGENTS.md"}
 BUDGET = ("`Tests (one)`", "once after the last code edit", "only when code changed after that run",
           "the failed tests first", "`--reporter=dot`", "only the failure lines")
 results = []
@@ -77,7 +78,7 @@ def rules(t):
 with tempfile.TemporaryDirectory() as t:
     home = pathlib.Path(t) / "home"
     p = run(sys.executable, "sync.py", "push", "--global-rules", env={**ENV, "HOME": str(home)})
-    read = lambda f: f.read_text(encoding="utf-8") if f.is_file() else ""
+    read = lambda f: skill_text.read(f) if f.is_file() else ""
     deployed = {k: read(home / rel) for k, rel in DEPLOYED.items()}
     deployed["agents"] = read(ROOT / "AGENTS.md")
     step("1 push", p.returncode == 0 and all(deployed.values()),
@@ -96,9 +97,9 @@ with tempfile.TemporaryDirectory() as t:
     step("2 sdd-eval reads the Tests row", got == "pytest -q", "got %r%s" % (got, "" if p.returncode == 0 else
                                                                           "; " + p.stderr.strip()[-200:]))
 
-prev = {k: run("git", "show", "%s:%s" % (BASE, rel)).stdout for k, rel in SOURCE.items()}
+prev = {k: read(PREVIOUS / (k + ".md")) for k in (*DEPLOYED, "agents")}
 if not all(prev.values()):
-    step("3 previous text", False, "the commit %s is not in this clone" % BASE)
+    step("3 previous text", False, "texts missing in %s: %s" % (PREVIOUS, ", ".join(k for k, v in prev.items() if not v)))
 else:
     passed = [name for name, lack in rules(prev) if not lack]
     step("3 previous text", not passed, "rules of %s that pass on it: %s" % (BASE, ", ".join(passed) or "none"))

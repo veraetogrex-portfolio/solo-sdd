@@ -3,18 +3,20 @@
 
 1. `sync.py push --global-rules` into a temporary HOME; every rule of the five requirements is read from the deployed
    spec-plan, spec-analyze, spec-next and global rules: one `ok` line per rule.
-2. The same rules on the texts of the commit before this change (git show): every rule fails there.
+2. The same rules on the texts of the commit before this change (excerpts in previous-texts/): every rule fails there.
 Run from the repository root: python3 tests/stands/test-growth-brake.py. The temporary folder is removed; the last line
 is "SUMMARY: all steps passed" (code 0) or "SUMMARY: N of M steps failed" (code 1)."""
 import os, pathlib, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BASE = "157cf51"  # main before this change: pinned, so the stand runs the same after the merge
+sys.path.insert(0, str(ROOT / "tests"))
+import skill_text  # noqa: E402
+
+BASE = "157cf51"  # main before this change; not in the published history, so its texts are a fixture
+PREVIOUS = ROOT / "tests/stands/previous-texts/test-growth-brake"  # of each text, the parts rules() reads
 ENV = {k: v for k, v in os.environ.items() if k != "HOME"}
 DEPLOYED = {"spec-plan": ".claude/skills/spec-plan/SKILL.md", "spec-analyze": ".claude/skills/spec-analyze/SKILL.md",
             "spec-next": ".claude/skills/spec-next/SKILL.md", "rules": ".claude/CLAUDE.md"}
-SOURCE = {"spec-plan": "skills/spec-plan/SKILL.md", "spec-analyze": "skills/spec-analyze/SKILL.md",
-          "spec-next": "skills/spec-next/SKILL.md", "rules": "global/AGENTS.md"}
 results = []
 
 
@@ -86,16 +88,16 @@ def rules(t):
 with tempfile.TemporaryDirectory() as t:
     home = pathlib.Path(t) / "home"
     p = run(sys.executable, "sync.py", "push", "--global-rules", env={**ENV, "HOME": str(home)})
-    read = lambda f: f.read_text(encoding="utf-8") if f.is_file() else ""
+    read = lambda f: skill_text.read(f) if f.is_file() else ""
     deployed = {k: read(home / rel) for k, rel in DEPLOYED.items()}
     step("1 push", p.returncode == 0 and all(deployed.values()),
          "code %d, texts not deployed: %s" % (p.returncode, ", ".join(k for k, v in deployed.items() if not v) or "none"))
     for name, lack in rules(deployed):
         step(name, not lack, "lacks: %s" % ("; ".join(lack) or "nothing"))
 
-prev = {k: run("git", "show", "%s:%s" % (BASE, rel)).stdout for k, rel in SOURCE.items()}
+prev = {k: read(PREVIOUS / (k + ".md")) for k in DEPLOYED}
 if not all(prev.values()):
-    step("2 previous text", False, "the commit %s is not in this clone" % BASE)
+    step("2 previous text", False, "texts missing in %s: %s" % (PREVIOUS, ", ".join(k for k, v in prev.items() if not v)))
 else:
     passed = [name for name, lack in rules(prev) if not lack]
     step("2 previous text", not passed, "rules of %s that pass on it: %s" % (BASE, ", ".join(passed) or "none"))
