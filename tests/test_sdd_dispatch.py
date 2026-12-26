@@ -481,6 +481,90 @@ class LandTest(LandBase):
         g(self.wt, "commit", "-q", "-m", "link")
         self.assert_waits(self.land(), "AGENTS.md (not a regular file)", g(self.main, "rev-parse", "HEAD"))
 
+    PREP = "- Prepare: `true`\n"  # setup of a worktree runs it
+    WORK = "## Working copy\n\n- one\n"
+
+    def commit(self, repo, files):
+        """Commits files (None: removed, a text starting with -> : a link) in repo."""
+        for rel, text in files.items():
+            p = pathlib.Path(repo, rel)
+            if text is None or p.is_symlink():
+                p.unlink()
+            if text is not None and text.startswith("-> "):
+                if p.is_dir():
+                    p.rmdir()  # emptied above
+                elif p.is_file():
+                    p.unlink()
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.symlink_to(text[3:])
+            elif text is not None:
+                self.put(repo, rel, text)
+        g(repo, "add", "-A")
+        g(repo, "commit", "-q", "-m", "edit")
+
+    def test_settings_under_another_name(self):
+        # Requirement: Settings under another name of AGENTS.md (land-local with real git); the rows of merge are in
+        # test_sdd_pr.py
+        rules, link = "docs/rules.md", {"AGENTS.md": "-> docs/rules.md", "docs/rules.md": self.WORK}
+        new = " (worktree.prepare)"
+        for name, main, change, hit in (
+                ("The target of a linked AGENTS.md", link, {rules: self.WORK + self.PREP}, rules + new),
+                ("A chain of links", dict(link, **{"AGENTS.md": "-> a.md", "a.md": "-> docs/rules.md"}), {"a.md": "-> README.md"},
+                 "a.md (not a regular file)"),
+                ("The target removed", dict(link, **{rules: self.WORK + self.PREP}), {rules: None}, rules + new),
+                ("The folder replaced by a link", dict(link, **{rules: self.WORK + self.PREP, "set/x.md": "x\n"}),
+                 {rules: None, "docs": "-> set"}, "docs"),
+                ("Other text in the target", link, {rules: self.WORK + "\n## Lessons\n\n- one\n"}, None)):
+            with self.subTest(name):
+                self.setUp()
+                self.commit(self.main, main)
+                self.make_change()
+                self.commit(self.wt, change)
+                head = g(self.main, "rev-parse", "HEAD")
+                r = self.land()
+                if hit:
+                    self.assert_waits(r, hit, head)
+                else:
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_carried_target_of_a_linked_agents_waits(self):
+        # Requirement: Settings under another name of AGENTS.md, scenario A carried target (land-local)
+        self.put(self.main, ".git/info/exclude", "CLAUDE.md\n")
+        self.put(self.main, "CLAUDE.md", self.WORK)
+        self.commit(self.main, {"AGENTS.md": "-> CLAUDE.md"})
+        self.make_change()
+        self.put(self.wt, "CLAUDE.md", self.WORK + self.PREP)
+        self.assert_waits(self.land(), "waits for the owner: CLAUDE.md (worktree.prepare)", g(self.main, "rev-parse", "HEAD"))
+        self.assertEqual(pathlib.Path(self.main, "CLAUDE.md").read_text(), self.WORK)
+
+    def test_settings_of_a_merged_agents(self):
+        # Requirement: Settings of a merged AGENTS.md: main puts an item below ## Notes, the branch drops that heading
+        text = self.WORK + "\n## Notes\n\n" + "".join("line %d\n" % n for n in range(9))
+        last = text + self.PREP
+        for name, how, path, item in (("A setting neither side has", "merge", "AGENTS.md", True),
+                                      ("The same by squash", "squash", "AGENTS.md", True),
+                                      ("The same under rebase", "rebase", "AGENTS.md", True),
+                                      ("A merged target of a link", "merge", "docs/rules.md", True),
+                                      ("A merge that keeps the settings", "merge", "AGENTS.md", False)):
+            with self.subTest(name):
+                self.setUp()
+                self.put(self.main, ".git/info/exclude", "solo-sdd/\nnotes/\n")
+                self.put(self.main, "solo-sdd/config", "delivery.local-merge: %s\nworktree.paths: notes\n" % how)
+                self.commit(self.main, dict({path: text}, **({"AGENTS.md": "-> " + path} if path != "AGENTS.md" else {})))
+                self.make_change(rel=path, text=text.replace("## Notes\n", ""))
+                self.put(self.wt, "notes/new.md", "agent\n")
+                self.commit(self.main, {path: last if item else text + "- more\n"})
+                head, tip = g(self.main, "rev-parse", "HEAD"), g(self.wt, "rev-parse", "HEAD")
+                r = self.land()
+                if not item:
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    continue
+                self.assert_waits(r, "waits for the owner: AGENTS.md (worktree.prepare)", head)
+                self.assertFalse(os.path.exists(os.path.join(self.main, "notes")))
+                now = g(self.wt, "rev-parse", "HEAD")
+                self.assertEqual(now, g(self.main, "rev-parse", "change/c"))
+                self.assertEqual(g(self.wt, "rev-parse", "HEAD~1") if how == "rebase" else now, head if how == "rebase" else tip)
+
     def test_carried_copy_of_a_tracked_config_undoes_the_merge(self):
         # Requirement: Owner check right before the transfer, scenario A settings file main tracks (land-local): only
         # the check after the merge sees it

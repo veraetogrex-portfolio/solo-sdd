@@ -116,6 +116,24 @@ elif a[:1] == ["api"]:
         f = f if os.path.exists(f) else d + "/main/AGENTS.md"
         sys.stdout.buffer.write(open(f, "rb").read() if os.path.exists(f) else b"")
         sys.exit(0)
+    if "/contents/" in a[1] or "/git/trees/" in a[1] and "AGENTS.md" not in a[-1]:
+        # heads.json: path -> [mode, text] of the other head files; a tree's answer is its entry as "<mode> <sha>"
+        import re, urllib.parse
+        heads = sc("heads.json", {{}})
+        if "/contents/" in a[1]:
+            mode, text = heads.get(urllib.parse.unquote(a[1].split("/contents/")[1].split("?ref=")[0]), ["", None])
+            if text is None:
+                sys.stderr.write("gh: Not Found (HTTP 404)\\n")
+                sys.exit(1)
+            sys.stdout.write(text)
+            sys.exit(0)
+        folder = a[1].split("/git/trees/")[1]
+        path = (folder[2:] + "/" if folder.startswith("T:") else "") + json.loads(re.search(r'== (".*"[)])', a[-1]).group(1)[:-1])
+        if path in heads:
+            print(heads[path][0] + " blob")
+        elif any(x.startswith(path + "/") for x in heads):
+            print("040000 T:" + path)
+        sys.exit(0)
     if "/git/trees/" in a[1]:  # the mode of the head AGENTS.md
         print(open(d + "/mode.txt").read() if os.path.exists(d + "/mode.txt") else "100644")
         sys.exit(0)
@@ -999,7 +1017,85 @@ class OwnerOnlyPaths(Base):
                 pathlib.Path(d, "AGENTS.md").write_text(text)
                 pathlib.Path(d, "solo-sdd").mkdir()
                 pathlib.Path(d, "solo-sdd/config").write_text(config)
-                self.assertEqual(sp.owner_paths(d, ["agents.md"], None, None, None), hits)
+                self.assertEqual(sp.owner_paths(d, ["agents.md"], None, lambda f: text, None), hits)
+
+    def linked(self, links, files, main_files, heads, **kw):
+        """merge of a PR changing files, in a main folder with these links and files; heads: path -> text or (mode, text)."""
+        heads = {k: v if isinstance(v, tuple) else ("100644", v) for k, v in heads.items()}
+        e = self.env(files_json=[frow(f) for f in files], checks_json=GREEN, heads_json=heads, **kw)
+        (e.d / "main").mkdir()
+        for name, text in main_files.items():
+            (e.d / "main" / name).parent.mkdir(parents=True, exist_ok=True)
+            (e.d / "main" / name).write_text(text)
+        for name, to in links.items():
+            (e.d / "main" / name).parent.mkdir(parents=True, exist_ok=True)
+            (e.d / "main" / name).symlink_to(to.replace("MAIN", str(e.d / "main")))
+        return e, e.run("merge", URL, "squash", "abc123")
+
+    def test_settings_under_another_name(self):
+        """Requirement: Settings under another name of AGENTS.md: a row per scenario of merge, hostile chains last."""
+        plain, prep = "# p\n\n## Working copy\n\n- one\n", "# p\n\n## Working copy\n\n- Prepare: `sh x.sh`\n"
+        rules, one, new = "docs/rules.md", {"AGENTS.md": "docs/rules.md"}, " (worktree.prepare)"
+        chain, folder = {"AGENTS.md": "a.md", "a.md": rules}, {"AGENTS.md": rules, "docs": "set"}
+        no_file = " (not a regular file)"
+        for name, links, files, main, heads, hits in (
+                ("The target", one, [rules], {rules: plain}, {rules: prep}, [rules + new]),
+                ("The target, not there yet", one, [rules], {}, {rules: prep}, [rules + new]),
+                ("The owner item of the target", one, [rules], {rules: agents("Owner only: `x`")}, {rules: agents()},
+                 [rules + " («Owner only:»)"]),
+                ("An absolute target inside", {"AGENTS.md": "MAIN/docs/rules.md"}, [rules], {rules: plain}, {rules: prep}, [rules + new]),
+                ("A chain, the end", chain, [rules], {rules: plain}, {rules: prep}, [rules + new]),
+                ("A chain, a link points elsewhere", chain, ["a.md"], {rules: plain}, {"a.md": ("120000", "b.md")}, ["a.md" + no_file]),
+                ("A chain, another spelling", chain, ["Docs/Rules.md"], {rules: plain}, {"Docs/Rules.md": prep}, ["Docs/Rules.md" + new]),
+                ("A linked folder, the file", folder, ["set/rules.md"], {"set/rules.md": plain}, {"set/rules.md": prep},
+                 ["set/rules.md" + new]),
+                ("A linked folder, the link", folder, ["docs"], {"set/rules.md": plain}, {"docs": ("120000", "other")}, ["docs" + no_file]),
+                ("The way leaves the folder and comes back", {"AGENTS.md": "../main/a.md", "a.md": rules}, ["a.md"], {rules: plain},
+                 {"a.md": ("120000", "evil.md")}, ["a.md" + no_file]),
+                ("The folder by another name", {"../other": "main", "AGENTS.md": "MAIN/../other/a.md", "a.md": rules}, ["a.md"],
+                 {rules: plain}, {"a.md": ("120000", "evil.md")}, ["a.md" + no_file]),
+                ("../ after a linked folder", {"AGENTS.md": "MAIN/docs/../rules.md", "docs": "deep/set"}, ["docs", "deep/rules.md"],
+                 {"deep/set/x": "", "deep/rules.md": plain}, {"docs": ("120000", "other"), "deep/rules.md": prep},
+                 ["docs" + no_file, "deep/rules.md" + new]),
+                ("../ after a folder", {"AGENTS.md": "a/docs/../rules.md"}, ["a/docs/x", "a/docs", "a/docs2"],
+                 {"a/docs/x": "", "a/rules.md": plain}, {"a/docs": ("120000", "../deep/set")}, ["a/docs", "a/docs/x"]),
+                ("../ after a folder, a file in it", {"AGENTS.md": "docs/../rules.md"}, ["docs/x"], {"docs/x": "", "rules.md": plain},
+                 {"docs/x": prep}, []),
+                ("../ after a folder, its last file removed", {"AGENTS.md": "docs/../rules.md"}, ["docs/x"],
+                 {"docs/x": "", "rules.md": prep}, {}, ["docs/x"]),
+                ("../ after a folder, one file of two removed", {"AGENTS.md": "docs/../rules.md"}, ["docs/x"],
+                 {"docs/x": "", "docs/y": "", "rules.md": prep}, {}, []),
+                ("../ after a folder, its file renamed in it", {"AGENTS.md": "docs/../rules.md"}, ["docs/x", "docs/y"],
+                 {"docs/x": "", "rules.md": prep}, {"docs/y": ""}, []),
+                ("../ after no folder, its first file", {"AGENTS.md": "docs/../rules.md"}, ["docs/x"], {"rules.md": prep},
+                 {"docs/x": ""}, ["docs/x"]),
+                ("Other text", one, [rules], {rules: prep}, {rules: prep + "\n## Lessons\n\n- one\n"}, []),
+                ("Removed", one, [rules], {rules: prep}, {}, [rules + new]),
+                ("Made a link", one, [rules], {rules: prep}, {rules: ("120000", "x.md")}, [rules + no_file]),
+                ("The folder replaced by a link", one, [rules, "docs"], {rules: prep}, {"docs": ("120000", "set")}, [rules + new, "docs"]),
+                ("Another spelling", {}, ["agents.md"], {"AGENTS.md": plain}, {"agents.md": prep}, ["agents.md" + new]),
+                ("Another spelling, no main file", {}, ["agents.md"], {}, {"agents.md": prep}, ["agents.md" + new]),
+                ("Another spelling, no setting", {}, ["agents.md"], {"AGENTS.md": plain}, {"agents.md": plain}, []),
+                ("Another spelling removed", {}, ["agents.md"], {"AGENTS.md": plain}, {}, []),
+                ("Another spelling as a link", {}, ["agents.md"], {}, {"agents.md": ("120000", "x.md")}, ["agents.md" + no_file]),
+                ("A neighbour of the target", one, ["docs/x.md"], {rules: plain}, {"docs/x.md": prep}, []),
+                ("Hostile: a loop", {"AGENTS.md": "a.md", "a.md": "AGENTS.md"}, ["a.md"], {}, {"a.md": prep}, ["a.md" + new]),
+                ("Hostile: a growing loop", {"AGENTS.md": "a.md", "a.md": "a.md/x"}, ["a.md"], {}, {"a.md": prep}, ["a.md" + new]),
+                ("Hostile: ../ outside", {"AGENTS.md": "../out.md"}, ["out.md"], {"../out.md": plain}, {"out.md": prep}, []),
+                ("Hostile: absolute outside", {"AGENTS.md": "/nonexistent/out.md"}, ["nonexistent/out.md"], {},
+                 {"nonexistent/out.md": prep}, [])):
+            with self.subTest(name):
+                e, r = self.linked(links, files, main, heads)
+                if hits:
+                    self.waits(e, r, *hits)
+                else:
+                    self.assertEqual((r.returncode, len(self.puts(e))), (0, 1), r.stdout + r.stderr)
+        for path, links in ((rules, one), ("agents.md", {})):
+            with self.subTest("A head copy that cannot be read", path=path):
+                e, r = self.linked(links, [path], {rules: plain}, {path: prep}, fail_json={"token": "/contents/", "code": 1})
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertIn(f"not merged: head {path}: boom", r.stderr)
+                self.no_merge(e)
 
     def test_carried_other_spelling_of_agents(self):
         """Requirement: Owner check of other path spellings: a carried file asks before the merge and before the transfer."""
@@ -1589,6 +1685,29 @@ class LandOwnerPaths(ShipLand):
             self.assertEqual(r.returncode, 7, r.stdout + r.stderr)
             self.assertIn("transport waits for the owner: AGENTS.md (worktree.prepare)", r.stderr)
             self.assertEqual((self.main / "AGENTS.md").read_text(), "# p\n")
+
+    def test_land_settings_under_another_name(self):
+        """Requirement: Settings under another name of AGENTS.md, scenarios The target of a linked AGENTS.md (land) and A
+        carried target."""
+        prep = "## Working copy\n\n- Prepare: `sh x.sh`\n"
+        self.put(self.main, ".git/info/exclude", "AGENTS.md\nCLAUDE.md\n")
+        for d in (self.main, self.wt):
+            (d / "AGENTS.md").symlink_to("CLAUDE.md")
+            self.put(d, "CLAUDE.md", "# p\n")
+        e = self.mk(files_json=[frow("CLAUDE.md")], heads_json={"CLAUDE.md": ["100644", prep]})
+        r = self.land(e)
+        self.assertEqual(r.returncode, 8, r.stdout + r.stderr)
+        self.assertIn("waits for the owner: CLAUDE.md (worktree.prepare)", r.stdout)
+        self.put(self.wt, "CLAUDE.md", prep)
+        for state, code in (("OPEN", 8), ("MERGED", 7)):
+            with self.subTest("A carried target", state=state):
+                e = self.mk(files_json=[frow("feature.txt")], view_json=[dict(OPEN, headRefOid=self.head(), state=state)])
+                r = self.land(e)
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                self.assertIn("waits for the owner: ", r.stdout + r.stderr)
+                self.assertIn("CLAUDE.md (worktree.prepare)", r.stdout + r.stderr)
+                self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
+                self.assertEqual((self.main / "CLAUDE.md").read_text(), "# p\n")
 
     def test_land_owner_path(self):
         e = self.mk(files_json=[frow(".github/workflows/ci.yml")])
