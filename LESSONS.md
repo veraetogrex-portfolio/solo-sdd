@@ -173,6 +173,10 @@ Refined on 2026-12-25 (fix-init-refusals-and-old-keywords): a falsy value is an 
 
 Refined on 2026-12-26 (fix-owner-gate-path-forms): a name's other spelling is an edge form. The owner check of a merge compared paths as written, so `notes/Private/new.md`, a decomposed letter and a link in place of a folder above a protected path got past `notes/private/**`, while a case-insensitive disk writes them into the same place. One function gives the form both sides are compared by, on every system, since the change is checked on one machine and pulled on another; the form decomposes letters last, because a composed one takes away a match that a pattern such as `cafe*` had.
 
+Refined on 2026-12-26 (fix-refused-text-shown): a message that names a refused input is one more reader of it. Each message of a settings refusal built its own text from the value, so an ESC reached the terminal from the scripts, 40,000 characters pushed the project rules out of the session context, and a byte that is not UTF-8 ended `init` with a traceback. One function now cuts and escapes the text. The review found the places outside the settings check one by one over three rounds (`init`, a checklist without its file, a base branch that does not exist): the callers of the reader are followed to every message they can print before the first review, not after it.
+
+Line in `AGENTS.md` until 2026-12-26 (the second that day): Every edge form of an input (digits, closed stdin, line endings, links, escaping, over-long text, a long run a pattern backtracks on, a name's other spelling, a wrapper option's value, falsy value) is checked at one point all readers and writers pass, never on one path or behind one caller's switch. ([full text](LESSONS.md#input-edge-forms))
+
 Line in `AGENTS.md` until 2026-12-26: Every edge form of an input (digits, a closed stdin, line endings, links, escaping, an over-long text, a long run or token a pattern backtracks on, a wrapper option's value, a falsy value) is checked at one point all readers and writers pass, never on one path or behind one caller's switch. ([full text](LESSONS.md#input-edge-forms))
 
 Line in `AGENTS.md` until 2026-12-25 (the second that day): Every edge form of an input (digits, a closed stdin, line endings, links, escaping, an over-long text, a long run or token a pattern backtracks on, a wrapper option's value, a falsy wrong type) is checked at one point all readers and writers pass, never on one path or behind one caller's switch. ([full text](LESSONS.md#input-edge-forms))
@@ -222,6 +226,10 @@ Refined 2026-12-24 by fix-eval-grading-inputs: `sdd-eval.py compare` read the or
 Added 2026-12-25 by fix-review-base-unconfirmed: a check whether a change had left the base branch it was cut from looked for the step that left it (a commit that moved the value); an uncommitted edit, two commits in a row and a deleted file each went round it, while a sync with a `main` that changed its base was refused. The question that every route answers is what the history holds: a value no trusted branch gave. A gate that finds no second source says so in its output instead of passing in silence.
 
 Line in `AGENTS.md` until 2026-12-25: A gate decides on the outcome read at its source: a run's result, never its launch; the state every route brings into main, never a diff's text; a person's marks from a record the agent cannot produce; the work's evidence and what grades it by a source written before it, at a pointer it cannot edit.
+
+Line in `AGENTS.md` until 2026-12-26 (fix-integration-record-reuse): A gate decides on the outcome read at its source: a run's result, never its launch; the state every route brings into main or leaves in history, not a diff's text; a person's marks from a record the agent cannot produce; what grades work by a source written before it, at a pointer it cannot edit.
+
+Refined 2026-12-26 by fix-integration-record-reuse: `solo-sdd check` reused a recorded PASS after the owner's script outside the project was edited, and a `FAIL <tool> not found` after the tool was installed: the record was keyed by the project tree and the description, not by the files that run, and a result about the machine was stored as one about the tree. The key holds what the run depended on, what cannot be read gives no reuse, and a result given without a run is not reused.
 
 ### shell-guards
 
