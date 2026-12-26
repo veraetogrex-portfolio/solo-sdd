@@ -994,13 +994,22 @@ def gate_patterns(pats):
     return [CI_PATTERN] + [x + "**" if x.endswith("/") else x for x in pats if x]
 
 
-def settings_hits(main, files):
+def settings_hits(main, files, read):
     """Files matching CI_PATTERN or delivery.owner-only of the main folder's settings (its old source the «Owner only:»
-    items of the main AGENTS.md), never of the PR or the worktree, plus the settings file itself. Broken settings raise
+    items of the main AGENTS.md), never of the PR or the worktree, plus the settings file itself and every path it is read
+    through (read_chain), whatever their text; read(file) is the text the change gives it. Broken settings raise
     SettingsError (OSError): the gate never falls back to fewer paths. Each is named as the change spells it, a
     character that cannot be printed as its `\\` escape."""
     value = read_settings(main)["delivery.owner-only"][0] if main else ""
-    hits = owner_hits(files, [SETTINGS_FILE, *gate_patterns(x.strip() for x in value.split(","))])
+    hits = set(owner_hits(files, [SETTINGS_FILE, *gate_patterns(x.strip() for x in value.split(","))]))
+    if main:
+        ways = read_chain(main, SETTINGS_FILE)
+        chain = {name_form(x) for x in ways}
+        at, below = chain | folders_above(chain), tuple(x + "/" for x in chain)
+        # not owner_hits: a `*` in the name of a target is no wildcard
+        hits |= {f for f in files for y in [name_form(f)] if y in at or y.startswith(below)}
+        hits |= set(left_folder_hits(main, ways, files, read))
+    hits = sorted(hits)
     return ["".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in f) for f in hits]
 
 
@@ -1071,15 +1080,13 @@ def agents_hits(main, text, other, name="AGENTS.md"):
     return ([f"{name} («{OWNER}»)"] if owner else []) + ([f"{name} ({', '.join(keys)})"] if keys else [])
 
 
-def agents_chain(main):
-    """The paths in main its AGENTS.md leads to: each link on the way, a linked folder too, `<folder>/..` for a
+def read_chain(main, name):
+    """The paths in main its file name leads to: each link on the way, a linked folder too, `<folder>/..` for a
     folder the way leaves, and the file at the end. A path outside main is walked but left out: a change cannot edit it,
     though the way may come back."""
     root = os.path.realpath(main)
-    out, at, todo = [], root, ["AGENTS.md"]
-    for _ in range(1000):  # a loop of links ends here
-        if not todo:
-            break
+    out, at, todo, links = [], root, name.split("/"), 0
+    while todo and links <= 40:  # a loop of links ends here: Linux opens a path of 40 links at most, macOS of 32
         part = todo.pop(0)
         path = os.path.dirname(at) if part == ".." else os.path.join(at, part) if part not in ("", ".") else at
         link = part not in ("", ".", "..") and os.path.islink(path)
@@ -1088,6 +1095,7 @@ def agents_chain(main):
         if path.startswith(root + os.sep) and (link or not todo):
             out.append(os.path.relpath(path, root))
         if link:
+            links += 1
             target = os.readlink(path)
             at, todo = os.sep if os.path.isabs(target) else at, target.split("/") + todo
         else:  # main under another spelling or mount of its path is main
@@ -1095,14 +1103,32 @@ def agents_chain(main):
     return {os.fsencode(x).decode("utf-8", "replace") for x in out}  # as the lists of changed files are read
 
 
+def folders_above(paths):
+    return {x[:m.start()] for x in paths for m in re.finditer("/", x)}
+
+
+def left_folder_hits(main, ways, files, read):
+    """The files that decide whether a folder the way of read_chain leaves by `..` exists: the way needs it, so a change
+    that removes its last file or adds the first one is a hit. read(file) is None for a removed file."""
+    hits = []
+    for folder in sorted(x[:-3] for x in ways if x.endswith("/..")):
+        below = {name_form(f): f for f in files if name_form(f).startswith(name_form(folder) + "/")}
+        top = os.path.join(main, folder)
+        there = {name_form(os.path.relpath(os.path.join(d, n), main)) for d, dirs, names in os.walk(top)
+                 for n in [*names, *(x for x in dirs if os.path.islink(os.path.join(d, x)))]}  # git keeps a link as a file
+        if below and (not os.path.isdir(top) or there <= set(below) and all(read(f) is None for f in below.values())):
+            hits += below.values()
+    return hits
+
+
 def named_hits(main, text, files, read):
     """Hits of the files other than AGENTS.md that its readers may open: another spelling of it, always a hit when text
-    (the main AGENTS.md) holds an item that gives a setting, and the agents_chain paths, compared by agents_hits with
-    read(file); a changed path that is a folder above one of them puts something else in the folder's place. A folder the
-    way leaves by `..` must exist: a change that removes its last file or adds the first one is a hit too."""
-    ways = agents_chain(main)
+    (the main AGENTS.md) holds an item that gives a setting, and the read_chain paths, compared by agents_hits with
+    read(file); a changed path that is a folder above one of them puts something else in the folder's place, and
+    left_folder_hits decide whether a folder the way leaves exists."""
+    ways = read_chain(main, "AGENTS.md")
     twin, chain = name_form("AGENTS.md"), {name_form(x) for x in ways}
-    above = {x[:m.start()] for x in chain for m in re.finditer("/", x)} - chain
+    above = folders_above(chain) - chain
     always, hits = owner_rule(text) or agents_items(text), []
     for f in files:
         y = name_form(f)
@@ -1110,13 +1136,7 @@ def named_hits(main, text, files, read):
             hits.append(shown(f))
         elif f != "AGENTS.md" and (y == twin or y in chain):
             hits += agents_hits(main, text, read(f), f)
-    for folder in sorted(x[:-3] for x in ways if x.endswith("/..")):
-        below = {name_form(f): f for f in files if name_form(f).startswith(name_form(folder) + "/")}
-        top = os.path.join(main, folder)
-        there = {name_form(os.path.relpath(os.path.join(d, n), main)) for d, _, names in os.walk(top) for n in names}
-        if below and (not os.path.isdir(top) or there <= set(below) and all(read(f) is None for f in below.values())):
-            hits += map(shown, below.values())
-    return hits
+    return hits + [shown(f) for f in left_folder_hits(main, ways, files, read)]
 
 
 def worktree_copy(wt, name):
@@ -1205,7 +1225,7 @@ def transfer_hits(main, wt, plan):
     """The owner check of the transfer itself, right before it: the merge may have widened the carried set (a «Paths:»
     item of AGENTS.md), and land of a merged PR never asked owner_paths. Raises as owner_paths does."""
     carried = carried_files(plan)
-    hits = settings_hits(main, carried)
+    hits = settings_hits(main, carried, lambda f: worktree_copy(wt, f))
     text = agents_text(main)
     if carried and OWNER in migrate_agents(text)[1]:
         hits.append(OLD_OWNER_HIT)
@@ -1224,9 +1244,10 @@ def plan_run(main, wt):
 def owner_paths(main, files, wt, head, plan, touched=False):
     """The owner check of merge, land and land-local: the paths that wait for the owner; empty means merge is allowed.
     files: the changed paths, old names too. head(path) gives that file's text in the head commit (None: absent,
-    NOT_A_FILE), asked only when files name AGENTS.md or a file its readers may open instead (named_hits). plan() runs
-    `sdd-worktree.py plan`, asked only with wt. touched: the diff itself shows an edit of the «Owner only:» item. An
-    unsafe path, broken settings, a failed head or plan raise ValueError or OSError: nothing merges."""
+    NOT_A_FILE), asked only when files name AGENTS.md, a file its readers may open instead (named_hits) or a file of a
+    folder the way of a link leaves (left_folder_hits). plan() runs `sdd-worktree.py plan`, asked only with wt. touched:
+    the diff itself shows an edit of the «Owner only:» item. An unsafe path, broken settings, a failed head or plan raise
+    ValueError or OSError: nothing merges."""
     text = agents_text(main) if main else ""
     found = migrate_agents(text)[1]
     if found:
@@ -1236,11 +1257,15 @@ def owner_paths(main, files, wt, head, plan, touched=False):
     if SETTINGS_FILE in carried and sh("git", "-C", main, "ls-files", "--", SETTINGS_FILE).stdout.strip():
         carried.remove(SETTINGS_FILE)  # tracked in main: the merge meets the ignored copy first; transfer_hits asks again
     try:
-        hits = settings_hits(main, [*files, *carried])
+        hits = settings_hits(main, files, head) + settings_hits(main, carried, lambda f: worktree_copy(wt, f))
     except (OSError, ValueError) as e:
         raise ValueError("settings: %s" % e)
-    if wt is not None and SETTINGS_FILE not in hits and carried_config(main, wt):  # also in a tree the plan leaves out
-        hits.append(SETTINGS_FILE)
+    try:
+        if wt is not None and SETTINGS_FILE not in hits and carried_config(main, wt):  # also in a tree the plan leaves out
+            hits.append(SETTINGS_FILE)
+    except OSError:  # as when the change puts a folder or a loop on the way of a link: the owner is asked by the paths found
+        if not hits:
+            raise
     if OWNER in found:  # the old item is not read, but its paths are not opened silently either: the owner decides
         hits.append(OLD_OWNER_HIT)
     if main:
