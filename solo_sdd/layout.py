@@ -389,12 +389,21 @@ def run_folder():
             n += 1
 
 
+def new_backup(dest, data, mode):
+    """Creates dest with exactly the permission bits of mode, whatever the umask, and at no moment with a bit mode lacks;
+    an occupied path raises FileExistsError. Every backup file is created here."""
+    mode &= 0o777
+    with open(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb") as f:
+        os.fchmod(f.fileno(), mode)
+        f.write(data)
+
+
 def backup(target, folder):
     """Saves the file byte for byte; an occupied path raises FileExistsError instead of replacing."""
     dest = os.path.join(folder, short(target).lstrip("~/"))
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    with open(target, "rb") as source, open(dest, "xb") as copy:
-        shutil.copyfileobj(source, copy)
+    with open(target, "rb") as source:
+        new_backup(dest, source.read(), os.fstat(source.fileno()).st_mode)
     return dest
 
 
@@ -447,23 +456,37 @@ def status(quiet=False):
     return rows
 
 
+def gone(path):
+    """The system answers that path does not exist (a link counts as itself); any other failure to look raises OSError."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    return False
+
+
 def retire(state, laid):
     """Removes a retired copy equal to its last layout and its state entry; an edited one is kept and named.
+    Returns the number of recorded copies it could not reach: each is named and its entry stays.
     A path the current targets still lay out (laid) is not retired. The launchd job of the old version is only
     named: system jobs are the user's to unload."""
+    unreached = 0
     for key in RETIRED:
         target = expand(key)
         if key in laid:
             continue
-        if not os.path.lexists(target):
-            state.pop(key, None)
-            continue
+        same = None
         try:
+            if gone(target):
+                state.pop(key, None)
+                continue
             same = state.get(key) == digest(read(target))
             if same:
                 os.remove(target)
         except (OSError, UnicodeDecodeError) as e:
-            print(f"kept       {key} — no longer laid out, not readable: {getattr(e, 'strerror', None) or 'not UTF-8'}")
+            if key in state or os.path.lexists(target):  # a closed folder without a record says nothing of a copy
+                print(f"kept       {key} — no longer laid out, not readable: {getattr(e, 'strerror', None) or 'not UTF-8'}")
+            unreached += key in state and same is None and isinstance(e, OSError)  # a failed delete is not counted
             continue
         if same:
             state.pop(key, None)
@@ -479,6 +502,7 @@ def retire(state, laid):
             print(f"kept       {key} — not laid out by solo-sdd, no longer used; delete it yourself")
     if os.path.lexists(expand(OLD_JOB)):
         print(f"old job    {OLD_JOB} — runs the removed openspec-after-update.py; unload and delete it yourself")
+    return unreached
 
 
 def push(force=False, quiet=False, agents=None, rules=False, replace_foreign=False):
@@ -494,20 +518,20 @@ def push(force=False, quiet=False, agents=None, rules=False, replace_foreign=Fal
     every = pairs(providers.ALL, True) + integration_pairs(providers.ALL)[0]
     keep = set(current)
     dropped = [p for p in every if p not in keep]
-    gone, problems, kept, _ = remove_copies(dropped, state)
+    removed, problems, kept, _, _ = remove_copies(dropped, state)
     for key in {short(t) for _, _, t, _ in dropped} - kept:
         state.pop(key, None)
         state.get("_blocks", {}).pop(key, None)
         state.get(SKILLS, {}).pop(key, None)
-    if gone:
-        print(f"removed    {gone} copies of agents no longer chosen")
+    if removed:
+        print(f"removed    {removed} copies of agents no longer chosen")
     for line in refused:
         print(line)
     problems += len(refused)
     for key in {short(t) for n, _, t, _ in every if not n.startswith("integration:")} & set(state.get(SKILLS, {})):
         del state[SKILLS][key]  # the map lays the path out now: the copy is solo-sdd's
     lost = orphans(state, every, held)
-    _, code, kept, _ = remove_copies(lost, state, gone=True)
+    _, code, kept, _, _ = remove_copies(lost, state, lost=True)
     problems += code
     for key in {short(t) for _, _, t, _ in lost} - kept:
         state.pop(key, None)
@@ -579,7 +603,7 @@ def push(force=False, quiet=False, agents=None, rules=False, replace_foreign=Fal
         print(f"{'created' if kind == 'missing' else 'updated':10} {name:38} {key}{note}")
     if not state.get(SKILLS, True):
         del state[SKILLS]
-    retire(state, {short(target) for _, _, target, _ in pairs(agents, rules)})
+    problems += retire(state, {short(target) for _, _, target, _ in pairs(agents, rules)})
     state["_agents"] = agents
     state["_global_rules"] = rules
     state["_source"] = REPO
@@ -593,22 +617,25 @@ def push(force=False, quiet=False, agents=None, rules=False, replace_foreign=Fal
     return problems
 
 
-def remove_copies(items, state, gone=False):
-    """Removes the copies of items that match their last deployment; (removed, code, kept keys, any recorded).
-    gone: the source of the items is gone, so each removed path is named and a kept one is named as drift."""
+def remove_copies(items, state, lost=False):
+    """Removes the copies of items that match their last deployment; (removed, code, kept keys, any recorded, the keys
+    of kept that could not be looked up or read).
+    lost: the source of the items is gone, so each removed path is named and a kept one is named as drift."""
     roots = {expand(p["skills"]) for p in providers.PROVIDERS.values() if p["skills"]}
     removed = code = 0
     recorded_any = False
     kept = set()  # kept copies: their entries stay so a repeated install sees drift, not first
+    unreached = []
     for name, source, target, block in items:
         key = short(target)
         recorded = state.get(key)
         if recorded is None:
             continue
         recorded_any = True
-        if not os.path.exists(target):
-            continue
+        raw = None
         try:
+            if gone(target):
+                continue
             raw = read_raw(target)
             keep = None
             drop = False
@@ -639,7 +666,7 @@ def remove_copies(items, state, gone=False):
             if drop:
                 os.remove(target)
                 removed += 1
-                if gone:
+                if lost:
                     print(f"removed    {name:38} {key} — its integration skill is gone")
                 parent = os.path.dirname(target)  # empty skill folders, including nested ones (ui-check/antislop/references)
                 while parent not in roots and any(parent.startswith(r + os.sep) for r in roots):
@@ -652,19 +679,22 @@ def remove_copies(items, state, gone=False):
             print(f"no access  {name:38} {key}: {getattr(e, 'strerror', None) or 'not UTF-8'}")
             code = 1
             kept.add(key)
+            if raw is None and isinstance(e, OSError):
+                unreached.append(key)
             continue
         if keep:
             kept.add(key)
             print(f"kept       {name:38} {key} — "
-                  + (f"drift: {keep}, its integration skill is gone; delete it yourself" if gone else keep))
-    return removed, code, kept, recorded_any
+                  + (f"drift: {keep}, its integration skill is gone; delete it yourself" if lost else keep))
+    return removed, code, kept, recorded_any, unreached
 
 
 def uninstall(purge=False):
     """Removes copies that match the last deployment, of every agent; edited ones are kept. Hooks are removed by cli.uninstall."""
     state = load_state()
     items = laid(providers.ALL, True)
-    removed, code, kept, recorded_any = remove_copies(items + orphans(state, items), state)
+    retired = [("retired", None, expand(key), False) for key in RETIRED]
+    removed, code, kept, recorded_any, unreached = remove_copies(items + orphans(state, items) + retired, state)
     blocks = state.get("_blocks", {})
     for key in [k for k in state if not k.startswith("_") and k not in kept]:
         del state[key]
@@ -679,10 +709,13 @@ def uninstall(purge=False):
     if kept & opt_in_keys():
         state["_global_rules"] = False  # a kept edited block is not an earlier deployment to lay out again
     save_state(state)
-    if purge and ("_hooks" in state or "_codex_hooks" in state):
+    hooked = "_hooks" in state or "_codex_hooks" in state
+    if purge and hooked:
         print("fail purge: hooks not removed, schema and data kept")
         code = 1
-    elif purge:
+    for key in unreached if purge else ():
+        print(f"fail purge: {key} not reached")
+    if purge and not hooked and not unreached:  # the state is the only trace of what is left
         code = purge_data(items) or code
         folder = os.path.join(HOME, ".local", "share", "openspec", "schemas", "solo")
         try:
@@ -738,7 +771,7 @@ def uninstall_rules():
     """Removes only the global rules block by the managed block rules (an edited one is kept) and turns the choice off."""
     state = load_state()
     items = [p for p in pairs(providers.ALL, True) if short(p[2]) in opt_in_keys()]
-    removed, code, kept, _ = remove_copies(items, state)
+    removed, code, kept, _, _ = remove_copies(items, state)
     for key in {short(t) for _, _, t, _ in items} - kept:
         state.pop(key, None)
         state.get("_blocks", {}).pop(key, None)
