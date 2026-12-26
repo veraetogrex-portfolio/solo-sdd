@@ -19,7 +19,7 @@ NEXT, ACCEPT, SHIP = "skills/spec-next/SKILL.md", "skills/spec-next/acceptance.m
 ANALYZE, OUTSIDE, ALGO = "skills/spec-analyze/SKILL.md", "skills/spec-analyze/outside-run.md", "ALGORITHM.md"
 RULES, STOPS, PUBLIC = "global/AGENTS.md", "docs/stop-conditions.md", "solo-sdd/specs/publication/spec.md"
 LAID = {ALGO: ".local/share/solo-sdd/ALGORITHM.md"}
-G2 = ("kept finding", "`Decisions Without Owner`", "unarchived dependency")
+G2 = ("kept finding", "`Decisions Without Owner`", "an unarchived dependency never does")
 
 
 def line(text, *words):
@@ -43,10 +43,10 @@ def places(read):
 
     rule = sentence(read(ACCEPT), "`REVIEW` field) names every")
     marks = re.findall(r"`[^`]+:`", rule)
-    back = section(line(skill, "- Instead of the report"), "the status block in the format", "field.")
+    back = section(line(skill, "- Instead of the report"), "the status block in the format", "\n")
     form = "\n".join(l for l in section(skill, "\n## Report", "\n```\n\n").splitlines() if any(m in l for m in marks))
     rows.append(("spec-next handback and report form", rule, [back, form],
-                 len(marks) == 2 and all(m in t for m in marks for t in (back, form))))
+                 len(marks) == 2 and "go into the findings line of the `REVIEW` field" in back and all(m in t for m in marks for t in (back, form))))
 
     rule = line(read(RULES), "the PR title starts with `light:`", "`solo-sdd config get commit.light-prefix`")
     copy = line(section(read(SHIP), "\n7. **PR.**", "\n8. "), "light path")
@@ -74,7 +74,8 @@ def places(read):
 # place -> (file, words of the copy, the words put back in their stead), one row per copy
 OLD = (
     ("spec-next handback and report form", NEXT, "every `skipped:` and `base not confirmed:` line of `solo-sdd review-rules` ", ""),
-    ("spec-next handback and report form", NEXT, "<every `skipped:` and `base not confirmed:` line, as written>\n", ""),
+    ("spec-next handback and report form", NEXT, "<any `skipped:` and `base not confirmed:` line, as written>\n", ""),
+    ("spec-next handback and report form", NEXT, "go into the findings line of the `REVIEW` field", "go nowhere"),
     ("ship PR title", SHIP, "starts with the text of `solo-sdd config get commit.light-prefix`", "is by `delivery.pr-title`"),
     ("ALGORITHM.md pass table", ALGO, "| 4a | ", "| "),
     ("ALGORITHM.md pass table", ALGO, "| 7b | ", "| "),
@@ -82,6 +83,10 @@ OLD = (
     ("gate G2", ALGO, "a kept finding with its reason in `Decisions Without Owner` counts as closed", ""),
     ("gate G2", STOPS, "a kept finding with its reason in `Decisions Without Owner` counts as closed", ""),
     ("gate G2", ANALYZE, "A kept finding the author does not fix, with its reason in `Decisions Without Owner`,", "A finding"),
+    ("gate G2", ALGO, "closed; an unarchived dependency never does", "closed"),
+    ("gate G2", ALGO, "closed, an unarchived dependency never does", "closed"),
+    ("gate G2", STOPS, "closed, an unarchived dependency never does", "closed"),
+    ("gate G2", ANALYZE, "closed; an unarchived dependency never does", "closed"),
     ("publication Purpose", PUBLIC, "the change archive `solo-sdd/changes/archive/`", "`solo-sdd/` in any commit"),
 )
 

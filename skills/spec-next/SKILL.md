@@ -91,7 +91,7 @@ Suite: <before> (<change>) -> <after> | n/a -> <after>
 Live test: <what was run, what was got> | not done — <reason>
 Independent acceptance: rounds <k>; extra round: ran | did not run; done <n> of <m>; findings: <Important and Pre-existing as a list, Nit as a count>; reviewer failure: <round and what was not got> | no remarks
 <only when step 7a fell back: review rules: failed (exit <code>), copied as written in any language>
-<every `skipped:` and `base not confirmed:` line, as written>
+<any `skipped:` and `base not confirmed:` line, as written>
 Decisions made without you: <list>
 Analyze: <n> findings, kept <k>, dropped <d>; CRITICAL <c> · HIGH <h>, fixed <f> | Analyze: off (solo-sdd/config) | Analyze: in session (no subagent tool)
 Moved to a new change: <id> | none
