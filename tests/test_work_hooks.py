@@ -3656,5 +3656,91 @@ class WorktreeWords(HookCase):
             assert not wt_reason(c), (c, wt_reason(c))
 
 
+# The heredoc reader of commit 38d53aac, the oracle of Requirement: Time of many heredoc markers
+def old_runs_text(parts, k):
+    """Text of part k goes to a process: it, or the pipeline command after it, is not a text reader, or has <(…), >(…)."""
+    while True:
+        if wh.first_word(parts[k]) not in wh.TEXT_SINKS or re.search(r"[<>]\(", parts[k]):
+            return True
+        if parts[k + 1:k + 2] != ["|"]:
+            return False
+        k += 2
+
+
+def old_strip_heredocs(cmd):
+    lines, out, i, q = cmd.split("\n"), [], 0, None
+    while i < len(lines):
+        pieces = [lines[i]]
+        i += 1
+        # a `\` continuation is the same command, the body starts after it; every joined piece ended in an odd run of
+        # backslashes, one removed, so the parity of the last piece's run alone decides (a linear join)
+        while not q and i < len(lines) and (len(pieces[-1]) - len(pieces[-1].rstrip("\\"))) % 2:
+            pieces[-1], i = pieces[-1][:-1], i + 1
+            pieces.append(lines[i - 1])
+        line = "".join(pieces)
+        out.append(line)
+        if q:  # continuation of a quoted line: no heredoc here
+            q = wh.quote_end(line, q)
+            continue
+        found = [m for m in wh.HEREDOC.finditer(line) if wh.quote_end(line[:m.start()]) is None]
+        q = wh.quote_end(line)
+        if not found:
+            continue
+        parts = wh.split_cmd(line)
+        starts = [sum(len(p) for p in parts[:k]) for k in range(len(parts))]
+        for m in found:
+            # the body is read by the receiver of this heredoc and the pipeline commands after it
+            shell = old_runs_text(parts, max(k for k in range(0, len(parts), 2) if starts[k] <= m.start()))
+            body = []
+            while i < len(lines) and (lines[i].lstrip("\t") if m.group(1) else lines[i]) != m.group(3):
+                body.append(lines[i])
+                i += 1
+            # unquoted marker: the shell performs substitutions in the body
+            if shell or (not m.group(2) and re.search(r"\$\(|`", "\n".join(body))):
+                out.extend(body)
+            if i < len(lines):
+                out.append(lines[i])
+                i += 1
+    return "\n".join(out)
+
+
+pg = load(os.path.join(os.path.dirname(HOOK), "process-guard.py"))
+# a command is one to three rounds of a line of head pieces (markers, quotes, `\`, separators, pipes) and a few body lines:
+# an open quote before one or more markers, a marker at the line end or inside a body, a body without its closing marker,
+# a repeated marker, a tab before a closing marker, a `\` before a line end or at the end
+HEREDOC_HEAD = st.sampled_from(["<<A ", "<<A ", "<<'A' ", '<<"B"', "<<-A ", "<<-'B' ", "<< B", "<<<A", "\\<<A", "'", "'", '"', '"', "\\", "\\\n",
+                                " ", ";", "|", "|", "|&", "&&", "||", "&", "cat ", "cat ", "bash ", "tee f ", ">(sh) ", "$(x)", "#"])
+HEREDOC_BODY = st.sampled_from(["\nA", "\nA", "\nB", "\n\tA", "\n\tB", "\nx", "\nkill 1", "\n$(x)", "\n`x`", "\ncat <<A", "\n'", "\n\\", "\n"])
+HEREDOC_COMMANDS = st.lists(st.tuples(st.lists(HEREDOC_HEAD, min_size=2, max_size=10), st.lists(HEREDOC_BODY, max_size=6)), min_size=1, max_size=3).map(
+    lambda rounds: "\n".join("".join(head + body) for head, body in rounds))
+
+
+class HeredocMarkers(unittest.TestCase):
+    """Requirement: Time of many heredoc markers."""
+
+    def test_time_of_many_heredoc_markers_on_one_line_joined_lines_and_quoted_parts(self):
+        n = range(8000)
+        marks = ["<<A%d" % i for i in n]
+        bodies, ends = "".join("\nx\nA%d" % i for i in n), "".join("\nA%d" % i for i in n)
+        pipe, echo = " | ".join("cat <<'A%d'" % i for i in n), 'echo "<<A" ;' * 8000 + "\nx\nA"
+        for name, cmd, want in (("one line", "cat " + " ".join(marks) + bodies, "cat " + " ".join(marks) + ends),
+                                ("joined lines", "cat " + " \\\n".join(marks) + bodies, "cat " + " ".join(marks) + ends),
+                                ("a line each", "\n".join("cat <<A%d\nx\nA%d" % (i, i) for i in n), "\n".join("cat <<A%d\nA%d" % (i, i) for i in n)),
+                                ("quoted parts", pipe + bodies, pipe + ends), ("quoted markers", echo, echo)):
+            for mod in (wh, pg):
+                with self.subTest(name, hook=mod.__file__):
+                    t = cpu()
+                    got = mod.strip_heredocs(cmd)
+                    self.assertLess(cpu() - t, 1)
+                    self.assertTrue(got == want)  # no diff of 100 KB texts
+
+    @settings(max_examples=300, deadline=None)
+    @given(HEREDOC_COMMANDS)
+    def test_property_time_of_many_heredoc_markers_the_text_is_that_of_38d53aac(self, cmd):
+        want = old_strip_heredocs(cmd)
+        self.assertEqual(wh.strip_heredocs(cmd), want)
+        self.assertEqual(pg.strip_heredocs(cmd), want)
+
+
 if __name__ == "__main__":
     unittest.main()
