@@ -325,9 +325,11 @@ def build_copy(project, main, spec, cfg, out, c):
     copy = os.path.join(out, cid)
     base = git(project, "rev-parse", oracle + "^1").strip()
     # The base alone is fetched into a new repository: a clone of project brings the later objects, and its reflog names them.
-    # Protocol 2 serves a commit no ref points at; --update-shallow takes over the boundary of a shallow project.
+    # Protocol 2 serves a commit no ref points at; --update-shallow takes over the boundary of a shallow project;
+    # GIT_NO_LAZY_FETCH=0 lets a partial clone get the blobs of the base it lacks from its own remote.
     git(out, "init", "-q", "--object-format=" + ("sha256" if len(base) == 64 else "sha1"), copy)
-    git(copy, "-c", "protocol.version=2", "fetch", "-q", "--no-tags", "--update-shallow", project, base)
+    git(copy, "-c", "protocol.version=2", "fetch", "-q", "--no-tags", "--update-shallow",
+        "--upload-pack=GIT_NO_LAZY_FETCH=0 git-upload-pack", project, base)
     pt, arch, lines, notes = process_root(project), archived(project, cid), [], []
     prop = os.path.join(arch, "proposal.md")
     deps = []

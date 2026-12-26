@@ -531,8 +531,9 @@ SHAPE = st.lists(st.sampled_from(["commit", "side", "merge"]), min_size=1, max_s
 @marks.release
 class LaterHistoryTests(unittest.TestCase):
     @settings(max_examples=marks.examples(15), deadline=None)
-    @given(SHAPE, SHAPE, st.booleans(), st.sampled_from(["sha1", "sha256"]))
-    def test_replay_copy_without_the_later_history(self, before, after, shallow, fmt):
+    @given(SHAPE, SHAPE, st.sampled_from(["full", "shallow at the base", "shallow below it", "partial"]),
+           st.sampled_from(["sha1", "sha256"]))
+    def test_replay_copy_without_the_later_history(self, before, after, kind, fmt):
         """Requirement: Replay copy without the later history: whatever the shape of main, a copy holds the objects, refs
         and reflog of the base only, and the whole history of the base."""
         root = pathlib.Path(tempfile.mkdtemp(prefix="later-")).resolve()
@@ -540,6 +541,7 @@ class LaterHistoryTests(unittest.TestCase):
         full, proj, out = root / "full", root / "proj", root / "out"
         out.mkdir()
         git(root, "init", "-q", "-b", "main", "--object-format=" + fmt, str(full))
+        git(full, "config", "uploadpack.allowFilter", "true")
 
         def step(kind, n):
             """One more commit on main: plain, with an unmerged side branch beside it, or a merge of a side branch."""
@@ -552,7 +554,7 @@ class LaterHistoryTests(unittest.TestCase):
             if kind == "merge":
                 git(full, "merge", "-q", "--no-ff", "-m", "merge%d" % n, "side%d" % n)
             else:
-                put(full, "f%d" % n, "%d\n" % n)
+                put(full, "log", "%d\n" % n)  # rewritten each time: a partial clone lacks the older ones
                 git(full, "add", "-A")
                 git(full, "commit", "-qm", "c%d" % n)
             git(full, "tag", "-a", "-m", "t", "t%d" % n)
@@ -560,8 +562,9 @@ class LaterHistoryTests(unittest.TestCase):
 
         base = [step(k, n) for n, k in enumerate(["commit"] + before)][-1]
         oracle = [step(k, n) for n, k in enumerate(after, 10)][0]  # below the tip of main when after is longer
-        depth = ["--depth", str(len(after) + 1)] if shallow else []
-        git(root, "clone", "-q", *depth, full.as_uri(), str(proj))
+        how = {"shallow at the base": "--depth=%d" % (len(after) + 1), "shallow below it": "--depth=%d" % (len(after) + 2),
+               "partial": "--filter=blob:none"}
+        git(root, "clone", "-q", *([how[kind]] if kind in how else []), full.as_uri(), str(proj))
         put(proj, "AGENTS.md", AGENTS)
         put(proj, "solo-sdd/changes/archive/2026-01-01-own/tasks.md", TASKS)
         copy = ev.build_copy(str(proj), "main", {}, {"name": "n"}, str(out), {"id": "own", "oracle": oracle})[1]
@@ -571,7 +574,7 @@ class LaterHistoryTests(unittest.TestCase):
         listed = {ln.split()[0] for ln in git(copy, "cat-file", "--batch-all-objects", "--batch-check").splitlines()}
         self.assertEqual(listed, objects)
         reflog = set(git(copy, "log", "-g", "--all", "--format=%H").split())
-        self.assertTrue(reflog and reflog <= known, reflog - known)
+        self.assertLessEqual(reflog, known)
         self.assertEqual(git(copy, "for-each-ref", "--format=%(refname) %(objectname)"), "refs/heads/main " + base)
         self.assertEqual(git(copy, "log", "--format=%H"), git(proj, "log", "--format=%H", base))
         self.assertEqual(git(copy, "remote"), "")

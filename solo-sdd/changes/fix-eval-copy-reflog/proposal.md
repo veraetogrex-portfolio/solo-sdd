@@ -31,6 +31,7 @@ The cause: `global/sdd_eval.py:327` (the clone of main) and `:339` (`checkout -B
 - A real paid replay.
 - What the executor can read outside the copy: the sandbox of the run.
 - Copies an earlier `setup` made: `run` and `compare` take them as before; a new `setup` into a new folder gives clean ones.
+- A partial clone that lacks blobs of the base history and whose remote is unreachable: `setup` prints git's error and ends with code 3.
 
 ## Depends On
 

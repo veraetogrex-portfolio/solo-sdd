@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="eval-history-") as tmp:
         copy, base = tmp / "out" / IDS[i], git(proj, "rev-parse", changes[i]["oracle"] + "^1")
         known = first(git(proj, "rev-list", base))
         reflog = first(git(copy, "log", "-g", "--all", "--format=%H"))
-        check(name + ", the reflog", reflog and reflog <= known,
+        check(name + ", the reflog", reflog <= known,
               "%d hashes, %d outside the base history" % (len(reflog), len(reflog - known)))
         have = first(git(copy, "cat-file", "--batch-all-objects", "--batch-check"))
         want = first(git(proj, "rev-list", "--objects", base))

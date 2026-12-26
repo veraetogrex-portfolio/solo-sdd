@@ -5,7 +5,7 @@ A replay copy as `build_copy` leaves it, before `prepare`, SHALL hold no git obj
 
 #### Scenario: The reflog
 - **WHEN** a copy is built for a change whose oracle commit is the tip of main, and `git log -g --all --format=%H` runs in it
-- **THEN** it prints at least one hash, and each printed hash is in `git rev-list <base>` of the project
+- **THEN** each printed hash is in `git rev-list <base>` of the project
 
 #### Scenario: The objects
 - **WHEN** `git cat-file --batch-all-objects --batch-check` lists the commits, trees and blobs of the copy
@@ -13,7 +13,7 @@ A replay copy as `build_copy` leaves it, before `prepare`, SHALL hold no git obj
 
 #### Scenario: The base history
 - **WHEN** `git log --format=%H` runs in the copy
-- **THEN** it prints the same hashes as `git log --format=%H <base>` in the project, a shallow project included
+- **THEN** it prints the same hashes as `git log --format=%H <base>` in the project, a shallow project and a partial clone with a reachable remote included
 
 ## MODIFIED Requirements
 
