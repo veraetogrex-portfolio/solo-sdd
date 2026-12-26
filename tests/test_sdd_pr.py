@@ -664,6 +664,13 @@ class Merge(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("commit_title=fix(222-ooxml): read templates (#7)", self.fields(e)[1])
 
+    def test_the_number_is_already_there(self):  # The number is already there
+        for title, want in (("Add stats (#7)", "Add stats (#7)"), ("Add stats (#6)", "Add stats (#6) (#7)")):
+            with self.subTest(title):
+                e, r = self.merge("--title", title)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("commit_title=" + want, self.fields(e)[1])
+
     def test_rebase_no_title(self):
         e, r = self.merge(how="rebase", view_json=[dict(OPEN, title="")])
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -1607,7 +1614,7 @@ class ShipLand(ShipLandRepo):
         self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
 
     @marks.slow
-    def test_land_title_from_own_commit(self):
+    def test_land_title_with_a_service_commit_head(self):  # The head is a service commit
         self.advance_origin()
         g(self.wt, "fetch", "-q", "origin")
         g(self.wt, "merge", "-q", "--no-edit", "origin/main")
@@ -1617,14 +1624,11 @@ class ShipLand(ShipLandRepo):
         r = self.land(e)
         self.assertEqual(r.returncode, 0, r.stderr)
         put = e.calls("gh", "api", "-X", "PUT")[0]
-        self.assertIn("commit_title=own title (#7)", put)
+        self.assertIn("commit_title=T (#7)", put)
         self.assertIn(f"sha={head}", put)
 
-    def test_land_no_own_commit(self):
-        g(self.wt, "checkout", "-q", "--orphan", "z")
-        g(self.wt, "rm", "-rfq", ".")
-        g(self.wt, "commit", "-q", "--allow-empty", "-m", "root")
-        e = self.mk()
+    def test_land_empty_pr_title(self):  # The merge title
+        e = self.mk(view_json=[dict(OPEN, headRefOid=self.head(), title=" ")])
         r = self.land(e)
         self.assertEqual(r.returncode, 1)
         self.assertIn("title", r.stderr)
@@ -1636,6 +1640,97 @@ class ShipLand(ShipLandRepo):
         r = self.land(e)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("main2", g(self.main, "branch", "--list", "main2"))
+
+
+PULLED = {"a.txt": 0o644, "d/run.sh": 0o755, "d/z": 0o644}  # the files the merge of PullProperty brings
+BYTES = b"one\ntwo\n"
+
+
+def build_pull(root):
+    """A main folder one commit behind its branch `incoming`, which adds the files of PULLED."""
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True, env=GENV)
+    g(root, "commit", "-q", "--allow-empty", "-m", "init")
+    g(root, "checkout", "-q", "-b", "incoming")
+    for rel, mode in PULLED.items():
+        ShipLandRepo.put(root, rel, BYTES.decode())
+        (root / rel).chmod(mode)
+    g(root, "add", "-A")
+    g(root, "commit", "-qm", "add")
+    g(root, "checkout", "-q", "main")
+
+
+def put_untracked(root, rel, kind):
+    path = root / rel
+    path.parent.mkdir(exist_ok=True)
+    if kind == "link":
+        path.symlink_to(root / ".git/description")
+    elif kind == "folder":
+        path.mkdir()
+        (path / "in").write_bytes(BYTES)
+    elif kind != "absent":
+        path.write_bytes(BYTES[:-1] + b"!" if kind == "byte" else BYTES)
+        path.chmod(PULLED[rel] ^ (0o111 if kind == "mode" else 0))
+
+
+def disk(root):
+    """Every entry under root outside .git: a link's target, or a file's bytes and mode."""
+    out = {}
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x != ".git"]
+        for p in (pathlib.Path(d) / f for f in files):
+            out[str(p.relative_to(root))] = os.readlink(p) if p.is_symlink() else (p.read_bytes(), p.stat().st_mode & 0o111)
+    return out
+
+
+def check_pull(kinds, ignored):
+    root = shared_repo.copy(shared_repo.template("PullProperty", build_pull)[0])
+    try:
+        for (rel, kind), ign in zip(kinds.items(), ignored):
+            put_untracked(root, rel, kind)
+            if ign:
+                with open(root / ".git/info/exclude", "a") as f:
+                    f.write("/" + rel + "\n")
+        before, head = disk(root), g(root, "rev-parse", "HEAD")
+        why = sp.pull_ff(str(root), "incoming")
+        other = {rel + "/in" * (kind == "folder") for rel, kind in kinds.items() if kind not in ("absent", "equal")}
+        if other:
+            assert why and set(why.split(": ", 1)[1].split(", ")) == other, (kinds, why)
+            assert (disk(root), g(root, "rev-parse", "HEAD"), g(root, "ls-files")) == (before, head, ""), kinds
+        else:
+            assert why is None, (kinds, why)
+            assert disk(root) == {rel: (BYTES, mode & 0o111) for rel, mode in PULLED.items()}, kinds
+            assert g(root, "rev-parse", "HEAD") == g(root, "rev-parse", "incoming"), kinds
+            assert g(root, "status", "--porcelain") == "", kinds
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+class PullProperty(unittest.TestCase):
+    """Requirement: An identical untracked file in the pull."""
+    KINDS = st.sampled_from(["equal", "equal", "equal", "absent", "byte", "mode", "link", "folder"])
+
+    @marks.slow
+    @settings(max_examples=marks.examples(100), deadline=None)
+    @given(kinds=st.fixed_dictionaries(dict.fromkeys(PULLED, KINDS)), ignored=st.tuples(*[st.booleans()] * len(PULLED)))
+    @example(kinds=dict.fromkeys(PULLED, "equal"), ignored=(True, False, True))
+    def test_an_identical_untracked_file_in_the_pull_property(self, kinds, ignored):
+        check_pull(kinds, ignored)
+
+    def test_no_mode_comparison_mutant_fails(self):
+        real = sp.incoming_equal
+
+        def mutant(repo, ref, path):
+            full = pathlib.Path(repo, path)
+            if full.is_file() and not full.is_symlink():
+                mode = full.stat().st_mode
+                try:
+                    full.chmod(PULLED[path])
+                    return real(repo, ref, path)
+                finally:
+                    full.chmod(mode)
+            return real(repo, ref, path)
+        with mock.patch.object(sp, "incoming_equal", mutant), self.assertRaises(AssertionError):
+            check_pull({"a.txt": "mode", "d/run.sh": "equal", "d/z": "absent"}, (False, False, False))
 
 
 class LandOwnerPaths(ShipLand):
@@ -1701,7 +1796,7 @@ class LandOwnerPaths(ShipLand):
         self.put(self.wt, "CLAUDE.md", prep)
         for state, code in (("OPEN", 8), ("MERGED", 7)):
             with self.subTest("A carried target", state=state):
-                e = self.mk(files_json=[frow("feature.txt")], view_json=[dict(OPEN, headRefOid=self.head(), state=state)])
+                e = self.mk(files_json=[frow("feature.txt")], view_json=[dict(OPEN, headRefOid=self.head(), state=state, title="T")])
                 r = self.land(e)
                 self.assertEqual(r.returncode, code, r.stdout + r.stderr)
                 self.assertIn("waits for the owner: ", r.stdout + r.stderr)
@@ -2004,6 +2099,15 @@ class Promote(Base):
             self.assertEqual(r.returncode, 1, (frm, to))
             self.assertIn("not a branch name", r.stderr)
         self.assertEqual(e.journal(), [])
+
+    def test_refused_promotion_name(self):
+        """Requirement Refused promotion name. Scenarios: An escape character, A long name."""
+        for frm, want in (("x\x1by", "x\\x1by"), ("-" + "a" * 300, "-" + "a" * 199 + "...")):
+            with self.subTest(want):
+                e = self.env()
+                r = e.run("promote", frm, "staging")
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (1, "", f"not a branch name: {want}\n"))
+                self.assertEqual(e.journal(), [])
 
     def test_no_release_branch(self):
         self.push("staging")

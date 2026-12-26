@@ -1354,7 +1354,8 @@ def cmd_merge(url, how, sha, title=None, main=None, wt=None):
         p = sh("gh", "pr", "ready", url)
         if p.returncode:
             die(f"PR #{n} not merged: ready: " + ((p.stderr or p.stdout).strip() or "gh pr ready failed"))
-    extra = ["-f", f"commit_title={title} (#{n})"] if how != "rebase" else []
+    title = title if how == "rebase" or title.endswith(f" (#{n})") else f"{title} (#{n})"
+    extra = ["-f", "commit_title=" + title] if how != "rebase" else []
     p = sh("gh", "api", "-X", "PUT", f"repos/{repo}/pulls/{n}/merge", "-f", f"merge_method={how}", "-f", f"sha={sha}", *extra)
     if p.returncode:
         die((p.stderr or p.stdout).strip() or "merge refused")
@@ -1419,12 +1420,64 @@ def untracked_written(wt, ref):
     """Untracked entries of WORKTREE that merging ref deletes (the paths it writes: from the merge base to ref): a merge
     takes an ignored file as expendable and overwrites it."""
     def out(*args):
-        p = sh("git", "-C", wt, *args)
+        p = sh("git", "-C", wt, *args, errors="surrogateescape")  # a name that is not UTF-8 stays a name
         if p.returncode:
             die(f"{args[0]}: " + (brief(p.stderr or p.stdout) or f"code {p.returncode}"))
         return [f for f in p.stdout.split("\0") if f]
     diff = out("diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", "".join(out("merge-base", "HEAD", ref)).strip(), ref)
     return written_over(wt, diff, out("ls-files", "-z", "--others"), os.path.lexists(os.path.join(wt, ".GIT")))
+
+
+def incoming_equal(repo, ref, path):
+    """(mode, blob) of path in ref when the entry on the disk is the very file git would write for it: a regular file
+    with the same executable bit and bytes, filters and line ends by the attributes of ref; else None."""
+    full = os.path.join(repo, path)
+    if os.path.islink(full) or not os.path.isfile(full):
+        return None
+    row = sh("git", "-C", repo, "ls-tree", "-z", "--full-tree", ref, "--", path, errors="surrogateescape").stdout
+    head, _, name = row.rstrip("\0").partition("\t")
+    if name != path or not head.startswith("100"):
+        return None
+    mode, _, blob = head.split()
+    if (mode == "100755") != bool(os.stat(full).st_mode & 0o100):
+        return None
+    # ponytail: git before 2.41 ignores GIT_ATTR_SOURCE and takes the attributes of the disk, so an attribute the same
+    # merge brings is missed there
+    p = subprocess.run(["git", "-C", repo, "cat-file", "--filters", f"{ref}:{path}"], capture_output=True,
+                       stdin=subprocess.DEVNULL, env=dict(os.environ, GIT_ATTR_SOURCE=ref))
+    with open(full, "rb") as f:
+        return (mode, blob) if p.returncode == 0 and f.read() == p.stdout else None
+
+
+def pull_ff(repo, ref):
+    """`merge --ff-only` of ref in the main folder over untracked files equal to the incoming ones; None or the failure
+    text. An equal file goes into the index as the incoming entry, which git then keeps: the file itself is never moved
+    or written, so a stop at any point loses nothing."""
+    try:
+        way = untracked_written(repo, ref)
+    except SystemExit:  # die() already printed the reason
+        return "the untracked files in the way not read"
+    try:
+        same = {path: incoming_equal(repo, ref, path) for path in way}
+    except OSError as e:
+        return "an untracked file in the way not read: " + shown(str(e))
+    other = [path for path in way if not same[path]]
+    if other:
+        return "untracked files in the way differ from the merged ones: " + ", ".join(map(shown, other))
+    if way:
+        p = sh("git", "-C", repo, "update-index", "--add",
+               *(x for path in way for x in ("--cacheinfo", ",".join((*same[path], path)))))
+        if p.returncode:
+            return "update-index: " + brief(p.stderr or p.stdout)
+    p = sh("git", "-C", repo, "merge", "--ff-only", "-q", ref)
+    if not p.returncode:
+        return None
+    why = brief(p.stderr or p.stdout)
+    if way:
+        p = sh("git", "-C", repo, "update-index", "--force-remove", "--", *way)
+        if p.returncode:
+            why += "\nstill staged: " + ", ".join(map(shown, way)) + ": " + brief(p.stderr or p.stdout)
+    return why
 
 
 def cmd_overwrites(wt, ref):
@@ -1478,12 +1531,10 @@ def cmd_land(main, wt, url, how):
         return 8
     if v["state"] != "MERGED":  # the head is read only here: after merge the WORKTREE folder may be gone
         sha = sh("git", "-C", wt, "rev-parse", "HEAD").stdout.strip()
-        title = sh("git", "-C", wt, "log", "-1", "--first-parent", "--no-merges", "--diff-filter=ACDMRTB",
-                   "--format=%s").stdout.strip()
-        if not sha or not title:
-            die("not merged: merge: no title in the last own commit of the branch")
+        if not sha:
+            die("not merged: merge: no head commit in WORKTREE")
         try:
-            code = cmd_merge(url, how, sha, title, main, wt)
+            code = cmd_merge(url, how, sha, None, main, wt)
         except SystemExit:
             die("not merged: merge")  # cmd_merge already printed the reason
         if code:
@@ -1495,14 +1546,17 @@ def cmd_land(main, wt, url, how):
         die(f"PR #{n} merged, not finished: {step}: " + brief(why), 7)
 
     target = v["baseRefName"]
-    if sh("git", "-C", main, "branch", "--show-current").stdout.strip() == target:
-        update = ("merge --ff-only", ("merge", "--ff-only", "-q", "origin/" + target))
-    else:  # the main folder is on another branch: move only the local base branch, and only forward
-        update = ("fetch " + target, ("fetch", "-q", "origin", "%s:%s" % (target, target)))
-    for step, cmd in (("fetch", ("fetch", "-q", "origin")), update):
+    here = sh("git", "-C", main, "branch", "--show-current").stdout.strip() == target
+    steps = [("fetch", ("fetch", "-q", "origin"))]
+    if not here:  # the main folder is on another branch: move only the local base branch, and only forward
+        steps.append(("fetch " + target, ("fetch", "-q", "origin", "%s:%s" % (target, target))))
+    for step, cmd in steps:
         p = sh("git", "-C", main, *cmd)
         if p.returncode:
             fail(step, p)
+    why = pull_ff(main, "origin/" + target) if here else None
+    if why:
+        die(f"PR #{n} merged, not finished: merge --ff-only: {why}", 7)
     if os.path.isdir(wt):
         script = worktree_script()
         for sub in ("transport", "remove"):
@@ -1569,7 +1623,7 @@ def resolve(to):
 def cmd_promote(frm, to):
     bad = [x for x in (frm, to) if bad_name(x)]
     if bad:
-        die("not a branch name: " + ", ".join(bad))
+        die("not a branch name: " + ", ".join(map(refused, bad)))
     to = resolve(to)
     p = sh("gh", "pr", "list", "--head", frm, "--base", to, "--state", "open", "--json", "number,url")
     if p.returncode:
