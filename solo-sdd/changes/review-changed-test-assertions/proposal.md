@@ -10,7 +10,7 @@ The rule that an existing test changes only by a requirement is held by the plan
 
 ## What Changes
 
-- The `Review:` task of step 7a also lists every assertion of a test that existed at the base and that the diff changes or deletes, a deleted or renamed test file included. Such an assertion is an `Important` finding unless a delta spec of the change MODIFIES or REMOVES the requirement it checks; an edit of a test's setup, cost or layout that keeps every assertion gives no finding.
+- The `Review:` task of step 7a also lists every assertion of a test that existed at the base and that the diff changes or deletes, a deleted or renamed test file and an assertion that stays but no longer runs included. Such an assertion is an `Important` finding unless a delta spec of the change MODIFIES or REMOVES the requirement it checks; an edit of a test's setup, cost or layout that keeps every assertion running on the same input gives no finding.
 - `ALGORITHM.md` step 7 names the check next to "edits the spec does not require".
 
 ## Capabilities

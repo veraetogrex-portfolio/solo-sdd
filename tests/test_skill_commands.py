@@ -887,6 +887,32 @@ class SkillCommandsTest(unittest.TestCase):
                   "only the single tests it doubts, by `Tests (one)`"):
             self.assertIn(w, gets)
 
+    def test_review_of_changed_test_assertions(self):
+        """Requirement: Review of changed test assertions: the reviewer lists changed or deleted assertions of tests
+        that existed at the base, `Important` without a MODIFIED or REMOVED requirement; an edit that keeps them passes."""
+        text = self.flat((REPO / "skills/spec-next/acceptance.md").read_text(encoding="utf-8"))
+        task = text.split("- Task:", 1)[1].split(" - ", 1)[0]
+        for w in ("every assertion of a test that existed at the base and that the diff changes or deletes, in a deleted "
+                  "or renamed test file too",
+                  "an assertion line that stays but no longer runs (a skip, an early return, a file name the `Tests` "
+                  "command does not collect) counts as deleted",
+                  "In every round the base is that of the whole change diff: a test the change itself added does not count"):
+            self.assertIn(w, task)
+        label = text.split("- Findings carry a label.", 1)[1].split(" - ", 1)[0]
+        label = label.split("a bug fix's test of the bug scenario", 1)[1]
+        for w in ("an assertion of a test that existed at the base, changed or deleted without a delta spec of the change "
+                  "that MODIFIES or REMOVES the requirement it checks",
+                  "with no MODIFIED or REMOVED requirement of the delta tied to the test by its name, docstring or checked "
+                  "behaviour, the assertion is `Important`",
+                  "A deleted test file is one finding naming the file and its assertions",
+                  "an edit of a test's setup, cost or layout that keeps every assertion running on the same input gives no "
+                  "finding",
+                  "a rename or move that keeps every assertion line and that the `Tests` command still collects gives no "
+                  "finding"):
+            self.assertIn(w, label)
+        algo = self.flat((REPO / "ALGORITHM.md").read_text(encoding="utf-8").split("\n7. Independent acceptance", 1)[1]
+                         .split("\nSeveral ready changes", 1)[0])
+        self.assertIn("changed or deleted assertions of tests that existed at the base", algo)
 
     def test_review_verdict_line(self):
         """Requirement: Review verdict line: the reviewer ends with `Important: <n>`, open findings after the round; the
