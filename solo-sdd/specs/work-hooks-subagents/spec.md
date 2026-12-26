@@ -123,7 +123,7 @@ The `stop` hook SHALL NOT return the agent for an open unmerged PR when the proj
 - **THEN** the stop hook lets the session end
 
 ### Requirement: Review before archive
-`guard` SHALL refuse a Bash command that runs `solo-sdd archive <id>` when the actor's transcript (the session's, or for a subagent call its own `subagents/agent-<id>.jsonl`) has an edit (a file tool or a Bash edit) of a file of the working copy outside `solo-sdd/` and `docs/`, and after the first such edit no `Agent` call whose description starts with `Review:` has a tool result (paired by `tool_use_id`) that is not an error; the reason SHALL name that file. Otherwise the command SHALL pass.
+`guard` SHALL refuse a Bash command that runs `solo-sdd archive <id>` when the actor's transcript (for a subagent call its own `subagents/agent-<id>.jsonl`) has an edit (by a file tool or Bash) of a working copy file outside `solo-sdd/` and `docs/`, and after the first such edit no `Agent` call whose description starts with `Review:` has a non-error, non-launch tool result (paired by `tool_use_id`) or a completed notice; the reason SHALL name that file. Otherwise it SHALL pass.
 
 #### Scenario: No review
 - **WHEN** the session edited `src/app.py` (with `Write`, `Edit`, `MultiEdit` or `NotebookEdit`) and ran no `Review:` agent, then runs `solo-sdd archive add-words --yes`
@@ -162,7 +162,7 @@ The `stop` hook SHALL NOT return the agent for an open unmerged PR when the proj
 - **THEN** `solo-sdd archive x --yes` is refused, naming `src/app.py`
 
 #### Scenario: A review with no result
-- **WHEN** after an edit of `src/app.py` the transcript has an `Agent` call `Review: x` and no tool result with its `tool_use_id` (a foreground review still running, or one launched in the same message as the archive)
+- **WHEN** after an edit of `src/app.py` the transcript has an `Agent` call `Review: x` and neither a tool result with its `tool_use_id` nor a completed notice of it (a foreground review still running, or one launched in the same message as the archive)
 - **THEN** `solo-sdd archive x --yes` is refused, naming `src/app.py`
 
 #### Scenario: A review launched before the edit
@@ -350,3 +350,38 @@ The comment of `global/model-policy.json` and `docs/hooks.md` SHALL say that the
 #### Scenario: Broken and deep strings
 - **WHEN** the archive checks read `env -S 'solo-sdd archive add-words` (an open quote), `env -S`, `npx -c`, `npx --call=`, `eval eval eval eval env -S 'solo-sdd archive add-words'` `env` followed by 3,000 pairs `-S -x`, `npx` followed by 3,000 values `-c 'echo'` and `-c 'solo-sdd archive add-words'`, or `env -` followed by 20,000 `i` letters and `S 'solo-sdd archive add-words'`
 - **THEN** the first six give no archive run and no internal error (past three `eval` levels the parse stops, as `eval eval eval eval solo-sdd archive add-words` does today), the 3,000 pairs within a second, the 3,000 npx values give the run of `add-words` within a second, and the long cluster gives the run of `add-words` in under a second
+
+### Requirement: A review launched in the background
+A tool result of a launch (`toolUseResult` with `isAsync` true or `status` `async_launched`) SHALL NOT count for Review before archive. The review SHALL count once a host notice, a `user` line with `origin.kind` `task-notification` or a `queued_command` attachment with `commandMode` `task-notification`, has the `<tool-use-id>` of its call and `<status>completed</status>`, once each, before its `<summary>`. A notice of another status or call, or one quoted in another line, SHALL NOT count.
+
+#### Scenario: Launched and still running
+- **WHEN** after an edit of `src/app.py` the transcript has `Review: x` with an `async_launched` result and no notice
+- **THEN** `solo-sdd archive x --yes` is refused, naming `src/app.py`, saying that the review still runs and that a new `Review:` agent is run when its notice never comes
+
+#### Scenario: The review ended
+- **WHEN** the same, and then the notice of that call with `completed` in a `user` line of origin `task-notification` or in a `queued_command` attachment of that mode
+- **THEN** the archive passes
+
+#### Scenario: The review failed or was stopped
+- **WHEN** the notice of that call has `<status>failed</status>`, `<status>stopped</status>` or `<status>killed</status>`
+- **THEN** the archive is refused
+
+#### Scenario: A second round still running
+- **WHEN** a `Review:` call after the edit has its completed notice and a later `Review:` call has only its `async_launched` result
+- **THEN** the archive passes: the rounds of `spec-next` decide on re-review, not the guard
+
+#### Scenario: A notice of another agent
+- **WHEN** the only completed notice names the call of a `Lookup:` agent
+- **THEN** the archive is refused
+
+#### Scenario: A quoted notice
+- **WHEN** a file the agent read, the agent's own text or a typed message, queued or not, its `queue-operation` line included, holds a notice with the id of the call
+- **THEN** the archive is refused
+
+#### Scenario: A broken notice
+- **WHEN** a host line has a notice that is cut before its status, repeats the id or status tag before its `<summary>`, holds the id of the call only in its `<summary>` or `<result>`, or is not a string, or a line is JSON but not an object
+- **THEN** the archive is refused, and a whole completed notice of the call after it, its `<result>` quoting another notice or not, lets the archive pass
+
+#### Scenario: A foreground review
+- **WHEN** an orchestrator subagent's `Review:` call has a result with the report and no `isAsync`
+- **THEN** the archive passes, as before
