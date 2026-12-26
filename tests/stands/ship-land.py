@@ -80,7 +80,10 @@ elif a[:1] == ["api"] and "/code-scanning/" in a[1]:  # code scanning is not ena
     sys.exit(1)
 elif a[:1] == ["api"] and re.search(r"/pulls/\\d+(/files)?$", a[2] if a[1] == "--paginate" else a[1]):
     p = find(a[2] if a[1] == "--paginate" else a[1])
-    names = git("--git-dir", bare, "diff", "--name-only", p["base"] + "..." + p["head"]).stdout.splitlines()
+    r = git("--git-dir", bare, "diff", "--name-only", p["base"] + "..." + p["head"])
+    if r.returncode:
+        sys.exit("gh: " + r.stderr)
+    names = r.stdout.splitlines()
     if a[1] == "--paginate":
         for f in names:
             print(json.dumps({{"filename": f, "previous_filename": None, "patch": None}}))

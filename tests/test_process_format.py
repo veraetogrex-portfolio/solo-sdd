@@ -605,6 +605,8 @@ class Output(Base):
         self.assertEqual(json.loads(out), [
             {"file": "solo-sdd/project.md", "rule": "missing file", "item": "project.md"},
             {"file": "solo-sdd/changes/demo/tasks.md", "rule": "no Acceptance group", "item": "last group: 1. Code"}])
+        self.assertEqual(cli(self.root, "--all"), (1, "solo-sdd/project.md: missing file: project.md\n"
+                         "solo-sdd/changes/demo/tasks.md: no Acceptance group: last group: 1. Code\n2 errors\n"))
 
     def test_error_line(self):
         put_change(self.root, "demo", **{"tasks.md": "## 1. Code\n\n- [ ] a\n"})
