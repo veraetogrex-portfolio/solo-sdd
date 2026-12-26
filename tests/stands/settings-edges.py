@@ -5,7 +5,7 @@ In a temporary git repository, each step a separate `python3 -m solo_sdd` proces
 1. `config set delivery.base` with a vertical tab in the value: exit 1 naming the key, no traceback, no file.
 2. The solo-sdd/ tree in app/ with its own git.ignore: `ignore --write` in app/ writes app/.gitignore, not the root one.
 3. solo-sdd/config a dangling symlink: `config set` exits 1 naming the link, its target is not created.
-4. An ESC character in a value: `config list`, `get`, `describe` and `list --json` print it escaped.
+4. An ESC character in a value (a `PR title:` item of AGENTS.md, read as written): `config list`, `get`, `describe` and `list --json` print it escaped.
 Run from the repository root: python3 tests/stands/settings-edges.py. The program runs with a temporary HOME, an empty
 global git config and no system config; the temporary folder is removed. Last line: the summary.
 """
@@ -56,10 +56,10 @@ with tempfile.TemporaryDirectory() as t:
                    and "solo-sdd/config is a symlink" in out and os.path.islink(config) and not os.path.exists(target), out))
     os.unlink(config)
 
-    write(config, "delivery.base: main\x1bx\n")
+    write(os.path.join(plain, "AGENTS.md"), "## Delivery\n\n- PR title: main\x1bx\n")
     runs = [(sdd(plain, "config", *args), form) for args, form in (
-        (["list"], "main\\x1bx"), (["get", "delivery.base"], "main\\x1bx"),
-        (["describe", "delivery.base"], "main\\x1bx"), (["list", "--json"], "main\\u001bx"))]
+        (["list"], "main\\x1bx"), (["get", "delivery.pr-title"], "main\\x1bx"),
+        (["describe", "delivery.pr-title"], "main\\x1bx"), (["list", "--json"], "main\\u001bx"))]
     checks.append(("4 an ESC character printed escaped by list, get, describe and list --json",
                    all(code == 0 and form in out and "\x1b" not in out for (code, out), form in runs),
                    repr([out[-200:] for (_, out), _ in runs])))

@@ -34,3 +34,7 @@ none needed.
 - the entry of the settings screen takes no ESC from the keyboard (Esc leaves it) → the scenario of the screen takes the value of an `Owner only:` item, which the entry opens with
 - analyze: `sdd-worktree.py remove` goes on with a config it cannot read (`worktree-env`) → the requirement names it as the exception
 - analyze: `str.isprintable` refuses U+200C, U+200D and U+00A0 in a path too → kept: a character nobody sees in a path of the config is what the requirement is about; the scenario is named "Accented letters"
+- review: `check_value` trims a value first, so an unprintable whitespace character at its end is dropped, not refused → kept: the value that is written or used holds none
+- review: the save message of the settings screen names the file twice → kept: the prefix is the message of every failed read there
+- review: `sdd-pr.py promote` prints a branch argument with an ESC raw in its refusal → not in this change: an argument, not a value of the config, and the code is outside the settings block
+- review, on the base too: a POSIX class (`[[:upper:]]GENTS.md`) in `git.ignore` passes the check, though git hides `AGENTS.md` by it → not in this change

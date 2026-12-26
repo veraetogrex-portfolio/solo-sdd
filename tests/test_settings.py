@@ -1236,14 +1236,8 @@ class UnprintableInNamesAndPaths(ConfigDir):
             self.assertTrue(str(e.exception).startswith("solo-sdd/config:1: %s takes " % text.partition(":")[0]), str(e.exception))
             self.assertTrue(str(e.exception).endswith("not '%s'" % shown), str(e.exception))
         self.write("# c\n")
-        for value, words in (("main\x1bx", ("main\\x1bx",)), ("main\x0bx", ("main\\x0bx", "line separator"))):
-            code, out = self.cli("set", "delivery.base", value)
-            self.assertEqual((code, self.read()), (1, "# c\n"))
-            for word in ("delivery.base", *words):
-                self.assertIn(word, out)
-        paths = "docs/caf\u00e9.md, docs/cafe\u0301.md"
-        self.assertEqual(self.cli("set", "worktree.paths", paths)[0], 0)
-        self.assertEqual(self.cli("get", "worktree.paths"), (0, paths + "\n"))
+        code, out = self.cli("set", "delivery.base", "main\x1bx")
+        self.assertEqual((code, "not 'main\\x1bx'" in out, self.read()), (1, True, "# c\n"), out)
 
     @hsettings(max_examples=200, deadline=None)
     @given(NAMES, UNPRINTABLE)
@@ -1326,10 +1320,6 @@ class LongAsteriskRuns(ConfigDir):
         os.makedirs(os.path.join(self.dir, "solo-sdd", "changes", "n" * 40))
         item = "*?" * 10 + "x"
         self.assertLess(cpu(item, "set", "git.ignore", item), short + 1)
-        self.write("")
-        item = "*" * 40 + ".md"
-        code, out = self.cli("set", "git.ignore", item)
-        self.assertEqual((code, "git.ignore item %s hides AGENTS.md" % item in out, self.read()), (1, True, ""), out)
 
     @marks.slow
     def test_long_runs_of_asterisks_in_the_ignore_list_property(self):

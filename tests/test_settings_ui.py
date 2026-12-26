@@ -331,7 +331,9 @@ class BrokenAndSafeDisplay(Base):
             self.assertEqual((s.edits, f.read()), ({"dispatch.limit": "3"}, b"mode: \xff\xfe\n"))
 
     def test_bell_escaped(self):
-        s = self.open("delivery.base: main\x07\n")
+        s = self.open("", agents_md="## Delivery\n\n- PR title: main\x07\n")
+        self.assertEqual(s.mode, "list")
+        select(s, "delivery.pr-title")
         text = "\n".join(s.draw(160, 40)[0])
         self.assertIn("main\\x07", text)
         self.assertFalse(any(ord(c) < 32 and c != "\n" for c in text))

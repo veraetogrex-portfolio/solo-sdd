@@ -38,10 +38,10 @@ The causes: `bad_name` and `bad_path` (`solo_sdd/settings.py:209-217`) refuse a 
 - `solo_sdd/review_rules.py`
 - `tests/test_settings.py`
 - `tests/test_settings_ui.py`
-- `tests/test_init.py`
 - `tests/stands/config-broken-values.py`
 - `tests/stands/refused-text.py`
 - `tests/stands/settings-tui.py`
+- `tests/stands/settings-edges.py`
 
 ## Out of Scope
 
