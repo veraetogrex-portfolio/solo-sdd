@@ -2,22 +2,22 @@
 """Live scenario of change fix-load-bound-tests, without model calls: tests whose bounds a busy computer used to break.
 
 Starts four busy processes per core at the priority of the tests, waits until each is seen spinning, and runs in that
-load, one after another:
+load, side by side:
 1. the parallel test of tests/test_runner.py and the two tests of tests/test_work_hooks.py with a hang guard beside a CPU
    bound: one `ok`/`FAILED` line each with its wall seconds; a test still running after CAP seconds is cut and fails;
 2. the timeout tests of tests/test_sdd_dispatch.py and the parallel test of 866ff28 (main before this change): `recorded`
    lines, which change neither the count nor the exit code.
-A busy process ends by itself once the stand is gone, so killing the stand leaves no load; a test it had started runs to
-its own end. Run from the repository root: /usr/bin/python3 tests/stands/load-bounds.py. The last line is
+A busy process ends by itself once the stand is gone, so stopping the stand from outside leaves no load; the tests it had
+started run to their own end, and its temporary copy of 866ff28 stays. Run from the repository root: /usr/bin/python3 tests/stands/load-bounds.py. The last line is
 "<n> of <n> tests passed under load" (code 0 when all did, else 1)."""
-import io, os, pathlib, subprocess, sys, tarfile, tempfile, time, unittest
+import concurrent.futures, io, os, pathlib, subprocess, sys, tarfile, tempfile, time, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
 import script_group  # noqa: E402
 
 PER_CORE = 4
-CAP = 240  # seconds of load per test: the slowest takes 9.5 s of quiet CPU, at five processes per core about 60 s
+CAP = 480  # wall seconds per test: the slowest took 88 s at the load of this stand and 194 s with other agents' suites beside it
 BASE = "866ff28"
 PARALLEL = "test_runner.OneTestCommand.test_files_run_in_parallel_up_to_jobs"
 GATED = (PARALLEL,
@@ -34,7 +34,7 @@ def spinning(pids):
     return [pid for pid, nice, used in rows if int(nice) == os.nice(0) and seconds(used) > 0.3]
 
 
-def run(test, tests=ROOT / "tests"):
+def run(test, tests):
     """(passed, wall seconds, output) of one test in a process group of its own."""
     start = time.monotonic()
     p = subprocess.Popen([sys.executable, "-m", "unittest", test], cwd=tests, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -80,15 +80,14 @@ def main():
                     raise SystemExit("only %d of %d busy processes spin" % (len(spinning(pids)), len(pids)))
                 time.sleep(0.5)
             print("load: %d busy processes on %d cores, all seen spinning at nice %d" % (len(pids), os.cpu_count() or 1, os.nice(0)), flush=True)
+            rows = [(t, t, ROOT / "tests") for t in GATED + tuple(recorded)] + [(BASE + " " + PARALLEL, PARALLEL, pathlib.Path(old, "tests"))]
+            # no `with`: after an interrupt the load ends first, not once the tests are through
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(rows))
             peak, passed = 0.0, 0
-            for test in GATED:
-                good, wall, out = run(test)
-                peak, passed = max(peak, os.getloadavg()[0]), passed + good
-                report("ok" if good else "FAILED", test, wall, out, good)
-            for name, test, tests in [(t, t, ROOT / "tests") for t in recorded] + [(BASE + " " + PARALLEL, PARALLEL, pathlib.Path(old, "tests"))]:
-                good, wall, out = run(test, tests)
-                peak = max(peak, os.getloadavg()[0])
-                report("recorded %s" % ("green" if good else "red"), name, wall, out, good)
+            for i, (good, wall, out) in enumerate(pool.map(lambda row: run(*row[1:]), rows)):
+                peak, gated = max(peak, os.getloadavg()[0]), i < len(GATED)
+                passed += good and gated
+                report(("ok" if good else "FAILED") if gated else "recorded %s" % ("green" if good else "red"), rows[i][0], wall, out, good)
             if any(b.poll() is not None for b in busy):
                 raise SystemExit("a busy process ended before the tests did: the run proves nothing")
         finally:
