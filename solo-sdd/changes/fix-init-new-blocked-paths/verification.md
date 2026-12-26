@@ -34,3 +34,4 @@ none needed.
 - Review round 2: `CLAUDE.md -> docs` was accepted → refused; under `rules.scope: global` an `AGENTS.md` link to a file of the layout stays, since `init` does not write it.
 - Review Nit: two paths are compared without case on every file system → kept: on a case-sensitive disk a link that differs from a path of the layout only by case is refused, which loses nothing.
 - Pre-existing, left: `.gitignore` and `solo-sdd/config` linked to each other, and a linked `solo-sdd/config` or `solo-sdd/rules-block`, are named after the tree is laid out.
+- Review round 3: the text also demanded a refusal of a `solo-sdd/specs` link to an existing folder outside → the text is limited to a link that leads to no existing folder; a finished project whose specs lie in a linked folder keeps working, and a write through such a link is refused as before.

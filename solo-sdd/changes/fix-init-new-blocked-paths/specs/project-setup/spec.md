@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A path blocked by a file
-Before its first write `init` SHALL refuse a project in which a folder it lays out or needs for a planned file is there as something else than a folder, itself or through a link: exit 1, one line with the path of that folder and `not a folder`, nothing created. A link in place of such a folder that "Project files stay in the project" or "A link through a missing folder is refused" lets no file be written through SHALL be refused with its own message.
+Before its first write `init` SHALL refuse a project in which a folder it lays out or needs for a planned file is there as something else than a folder, itself or through a link: exit 1, one line with the path of that folder and `not a folder`, nothing created. A link in place of such a folder that leads to no existing folder and that "Project files stay in the project" or "A link through a missing folder is refused" lets no file be written through SHALL be refused with its own message.
 
 #### Scenario: A link to a file in place of docs
 - **WHEN** `docs -> f`, where `f` is a file, and `init --yes` runs
