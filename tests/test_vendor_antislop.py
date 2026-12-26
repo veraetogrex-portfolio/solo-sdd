@@ -93,6 +93,7 @@ class VendorTest(unittest.TestCase):
         roots = [PROVIDERS[x]["skills"] for x in t["skills"]["copy-check"] if PROVIDERS[x]["skills"]]  # unprobed: no root
         for r in roots:
             self.assertIn("%s/copy-check/antislop/core.md" % r, core)
+            self.assertIn("%s/ui-check/antislop/core.md" % r, core)
             self.assertIn("%s/copy-check/antislop/copywriting.md" % r, copywriting)
         self.assertEqual(len(copywriting), len(roots))
 
