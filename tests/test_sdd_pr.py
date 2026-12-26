@@ -1,5 +1,6 @@
 """Checks sdd_pr.py: open, wait (with code scanning alerts), merge, ship, land on fake gh and git (first in PATH); ship and land also on real git."""
 import atexit
+import functools
 import importlib.util
 import io
 import json
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import unittest
 import marks
 import shared_repo
@@ -894,6 +896,44 @@ class OwnerOnlyPaths(Base):
         self.assertIn("solo-sdd/config:2", r.stderr)
         self.no_merge(e)
 
+    def test_other_spellings_and_folders_above(self):
+        """Requirements: Owner check of other path spellings, Owner check of folders above an owner path: a row per
+        scenario, named after it (the stand owner-gate-names.py proves the link with land-local)."""
+        notes, long = "notes/private/**", "notes/PRIVATE/" + "x" * 100_000
+        for name, owner, paths, hits in (
+                ("Another letter case", notes, ["notes/Private/new.md"], ["notes/Private/new.md"]),
+                ("Another letter case of the built-in paths", "", ["Solo-SDD/config", ".GitHub/workflows/x.yml"],
+                 [".GitHub/workflows/x.yml", "Solo-SDD/config"]),
+                ("Another normalization form", "docs/caf\u00e9.md", ["docs/cafe\u0301.md"], ["docs/cafe\u0301.md"]),
+                ("Combining marks in another order", "docs/\u1fb4.md", ["docs/\u03b1\u0345\u0301.md"],
+                 ["docs/\u03b1\u0345\u0301.md"]),
+                ("A wildcard before a combining mark", "docs/cafe*", ["docs/cafe\u0301.md", "docs/CAF\u00c9.md"],
+                 ["docs/CAF\u00c9.md", "docs/cafe\u0301.md"]),
+                ("A name that only looks alike", notes, ["notes/private\uff0fnew.md"], []),
+                ("A name that cannot be printed", notes, ["notes/private/a\ud800.md", "notes/private/\x1b[2J"],
+                 ["notes/private/\\x1b[2J", "notes/private/a\\ud800.md"]),
+                ("A name of 100,000 characters", notes, [long], [long]),
+                ("Two letters for one", "docs/stra\u00dfe", ["docs/STRASSE"], ["docs/STRASSE"]),
+                ("A link in place of the settings folder", "", ["solo-sdd"], ["solo-sdd"]),
+                ("Folders above an owner path", notes + ", secret.md",
+                 ["notes", "Notes", "notes/private", "notes/other.md", "notes2", "README.md"],
+                 ["Notes", "notes", "notes/private"]),
+                ("A pattern that starts with a wildcard", "**/secret.md", ["README.md", "docs"], [])):
+            with self.subTest(name):
+                e, r = self.gate_config([frow(p) for p in paths], f"delivery.owner-only: {owner}\n" if owner else "", None)
+                if hits:
+                    self.waits(e, r, *hits)
+                else:
+                    self.assertEqual((r.returncode, len(self.puts(e))), (0, 1), r.stdout + r.stderr)
+
+    def test_another_spelling_of_agents(self):
+        """Requirement: Owner check of other path spellings, scenario Another spelling of AGENTS.md; another folder's
+        file is no hit."""
+        e, r = self.gate([frow("agents.md"), frow("x/agents.md")])
+        self.waits(e, r, "agents.md")
+        e, r = self.gate([frow("agents.md")], None)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_unit_helpers(self):
         self.assertIsNone(sp.owner_rule(None))
         self.assertIsNone(sp.owner_rule("## Other\n- Owner only: `x`\n"))
@@ -915,6 +955,11 @@ class OwnerOnlyPaths(Base):
 
 
 SEG = st.text(alphabet="ab.-_ ", min_size=0, max_size=4)
+LETTERS = "abK\u00e9\u00df\u03c3\u1fb4\u0301\u0323\u0345"  # letters of both cases and combining marks
+NAMES = st.lists(st.text(alphabet=LETTERS, min_size=1, max_size=4), min_size=1, max_size=3)
+NFD = functools.partial(unicodedata.normalize, "NFD")  # before a case change: \u0345 becomes a letter and keeps its place
+RESPELL = [lambda s: NFD(s).upper(), lambda s: NFD(s).lower(), lambda s: NFD(s).swapcase(), NFD,
+           functools.partial(unicodedata.normalize, "NFC")]
 
 
 class OwnerGateProperty(unittest.TestCase):
@@ -931,6 +976,26 @@ class OwnerGateProperty(unittest.TestCase):
             self.assertTrue(sp.owner_hits([path], [f"{pre}/**/{name}"]), path)
         self.assertEqual(sp.owner_hits([deeper], [seg + "/*"]), [])
         self.assertTrue(sp.owner_hits([seg + "/" + tail[0].replace("/", "")], [seg + "/*"]))
+
+    @settings(max_examples=200, deadline=None)
+    @given(NAMES, st.lists(st.sampled_from(RESPELL), min_size=1, max_size=4), st.text(alphabet=LETTERS, max_size=3))
+    def test_owner_check_of_other_path_spellings_property(self, parts, how, mid):
+        path = other = "/".join(parts)
+        for f in how:
+            other = f(other)
+        self.assertEqual(sp.owner_hits([other], [path]), [other])
+        self.assertEqual(sp.owner_hits([other + "/new.md"], [path + "/**"]), [other + "/new.md"])
+        self.assertEqual(sp.owner_hits([other + "2"], [path, path + "/**"]), [])
+        written = path + mid + "\u0301"
+        self.assertEqual(sp.owner_hits([written], [path + "*\u0301"]), [written])  # `*` before a combining mark
+
+    @settings(max_examples=200, deadline=None)
+    @given(NAMES, st.sampled_from(RESPELL), st.sampled_from(["/**", "/*.md", "/a*/b", "/x"]))
+    def test_owner_check_of_folders_above_an_owner_path_property(self, parts, how, tail):
+        for i in range(1, len(parts) + 1):
+            above = how("/".join(parts[:i]))
+            self.assertEqual(sp.owner_hits([above, above + "2"], ["/".join(parts) + tail]), [above])
+        self.assertEqual(sp.owner_hits([how(x) for x in parts], ["*" + "/".join(parts) + tail]), [])
 
 
 GITENV = dict(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
@@ -1760,6 +1825,16 @@ class PathChecklists(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.splitlines(), [f"PR #7 checklist money-safety: 3 open items", f"PR #7 {URL}"])
         self.assertEqual(self.edits(e)[0][3:], [URL, "--body", SECTION])
+
+    def test_open_by_another_spelling_and_a_folder_above(self):
+        """Requirement: Owner check of other path spellings, scenario A checklist path in another letter case;
+        Requirement: Owner check of folders above an owner path, scenario A folder above a checklist path."""
+        config = CONFIG.replace("checklist.money-safety", "checklist.db").replace("billing", "migrations")
+        for path in ("Migrations/1.sql", "migrations"):
+            with self.subTest(path):
+                e = self.project(config, files_json=[frow(path)])
+                self.assertEqual(e.run("open", str(e.d), "main", "T").returncode, 0)
+                self.assertIn("## Checklist: db\n", self.edits(e)[0][5])
 
     def test_short_list_edits_no_body(self):  # Whole list of changed files: Checklists of a new pull request
         e = self.project(files_json=[frow("README.md")], count_txt="2")

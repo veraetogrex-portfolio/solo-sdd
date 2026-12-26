@@ -13,11 +13,12 @@ The cause is one place: `owner_hits` (`global/sdd_pr.py:989`) and the two exact 
 
 ## What Changes
 
-- The owner check compares paths and patterns by one comparable form (Unicode NFC of `str.casefold`), on every system: the pull request is checked on one machine and pulled on another.
+- The owner check compares paths and patterns by one comparable form (Unicode NFD of `str.casefold` of the NFD name), on every system: the pull request is checked on one machine and pulled on another.
 - A changed path equal to a folder above a protected path (each folder from the root up to the first part with `*`) is a hit.
 - A changed path that is another spelling of `AGENTS.md` is a hit when the main folder's `AGENTS.md` holds the "Owner only:" item.
-- The report names every hit as the change spells it, not by the protected name.
-- `checklist.<name>.paths` get the same comparison, since they go through the same function.
+- The report names every hit as the change spells it, not by the protected name; a character that cannot be printed as its `\` escape.
+- `checklist.<name>.paths` get the same comparison and the folders above, since they go through the same function.
+- `docs/settings.md`: the `delivery.owner-only` and `checklist.<name>.paths` rows name the comparison and the folders above.
 
 ## Capabilities
 
@@ -36,7 +37,7 @@ The cause is one place: `owner_hits` (`global/sdd_pr.py:989`) and the two exact 
 ## Out of Scope
 
 - A link at a folder above a pattern that starts with a wildcard (`*/keys.txt`, `**/secret.md`): the list of a pull request's files gives no file mode, and every file at the root would wait for the owner.
-- The write hook and `sdd-worktree.py`: they do not hold the owner-only patterns.
+- The write hook and `sdd-worktree.py`: they read the `delivery.owner-only` key but match no path against it.
 - The fake `gh` of `tests/stands/ship-land.py` and the P2 and P3 findings of the audit of 2026-12-25: the next batch.
 - `review-changed-test-assertions`: a change of its own.
 
