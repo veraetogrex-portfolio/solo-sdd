@@ -111,12 +111,13 @@ class Shells(unittest.TestCase):
         self.assertEqual([(name, len(o)) for name, _, o, _ in results], [("zsh", stand.CAP), ("bash", stand.CAP)])
 
     def test_background_job_killed_when_the_shell_ends(self):
+        jobs = ["sleep %d.%d" % (n, os.getpid()) for n in (25, 26)]  # the pid tells them from the jobs of a suite run next to this one
         start = time.monotonic()
-        results = stand.run("sleep 25 &\nsleep 26 >/dev/null 2>&1 &\necho 7\n", self.folder, limit=5)
+        results = stand.run("%s &\n%s >/dev/null 2>&1 &\necho 7\n" % tuple(jobs), self.folder, limit=5)
         self.assertLess(time.monotonic() - start, 10)
         self.assertEqual([code for _, code, _, _ in results], [0, 0])
         left = subprocess.run(["ps", "-A", "-o", "command="], capture_output=True, text=True).stdout.splitlines()
-        self.assertFalse([c for c in left if c.strip() in ("sleep 25", "sleep 26")])
+        self.assertFalse([c for c in left if c.strip() in jobs])
 
     @marks.slow
     def test_timeout_kills_and_grades_no(self):
