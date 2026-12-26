@@ -560,9 +560,12 @@ class TheListIsChangedThroughOnePath(Project):
         I.BUNDLED = SHIPPED
         make(self.proj_dir, "own", MARKER.replace("marker-check", "own"))
         make(self.proj_dir, "bad", MARKER.replace("marker-check", "bad") + "colour: red\n")
+        with open(os.path.join(make(self.proj_dir, "rules", MARKER.replace("marker-check", "rules")), "rules.md"), "wb") as f:
+            f.write(b"\xff\n")
         self.config("# c\nintegrations: own\n")
         nowhere = "nope: no folder in solo-sdd/integrations/ or ~/.local/share/solo-sdd/integrations/; found: "
-        rows = [("nope,antislop", (nowhere, "antislop, bad, own")), ("own,antislop", ("antislop: ", "integrations.off")),
+        rows = [("nope,antislop", (nowhere, "antislop, bad, own, rules")), ("own,antislop", ("antislop: ", "integrations.off")),
+                ("own,rules", ("solo-sdd/integrations/rules/rules.md: not UTF-8",)),
                 ("own,bad", ("solo-sdd/integrations/bad/integration:5: unknown key colour",))]
         with mock.patch.dict(os.environ, {"HOME": self.home}):
             for value, said in rows:
@@ -582,7 +585,7 @@ class TheListIsChangedThroughOnePath(Project):
         with mock.patch.dict(os.environ, {"HOME": self.home}), contextlib.redirect_stdout(out):
             code = settings.run(["set", "integrations", "dup-scan"], self.root)
         self.assertEqual((code, os.path.exists(self.cfg)), (1, False))
-        self.assertIn("~/.local/share/solo-sdd/integrations: not a folder", out.getvalue())
+        self.assertIn("dup-scan: not found; ~/.local/share/solo-sdd/integrations: not a folder", out.getvalue())
 
 
 # property tests

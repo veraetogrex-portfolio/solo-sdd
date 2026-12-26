@@ -206,6 +206,7 @@ class RulesOfABrokenIntegrationStay(Project):
         shutil.rmtree(owner)
         self.put(owner, "a file, not a folder\n")
         self.refused("~/.local/share/solo-sdd/integrations: not a folder", init.run, self.root, yes=True, home=self.home)
+        self.refused("~/.local/share/solo-sdd/integrations: not a folder", I.run, ["disable", "mc"], self.root, self.home)
         self.put(self.cfg, "integrations: mc, antislop\n")  # found in the project and in the bundled set
         self.assertEqual(call(init.run, self.root, yes=True, home=self.home)[0], 0)
 

@@ -380,7 +380,7 @@ def set_list(root, names, home=None):
     for name in names:
         why = None
         if name not in used:
-            why = closed[0] if closed else not_found(name, used)
+            why = "%s: not found; %s" % (name, closed[0]) if closed else not_found(name, used)
         elif used[name]["source"] == "bundled":
             why = "%s: bundled, on unless %s names it: solo-sdd integrations enable|disable %s" % (name, OFF, name)
         if why:
