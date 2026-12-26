@@ -602,12 +602,13 @@ def checklists(root):
     out = {}
     for name, parts in sorted(keys.items()):
         if len(parts) < 2:
-            die(f"checklist {name}: set both checklist.{name}.paths and checklist.{name}.file")
+            short = refused(name)
+            die(f"checklist {short}: set both checklist.{short}.paths and checklist.{short}.file")
         rel = parts["file"]
         text = read_text(os.path.join(root, rel))
         items = [" ".join(m.group(2).split()) for m in map(ITEM.fullmatch, (text or "").splitlines()) if m and m.group(2).strip()]
         if not items:
-            die(f"checklist {name}: {rel} " + ("not readable" if text is None else "holds no `- [ ]` item"))
+            die(f"checklist {refused(name)}: {refused(rel)} " + ("not readable" if text is None else "holds no `- [ ]` item"))
         out[name] = ([x.strip() for x in parts["paths"].split(",")] + [rel, SETTINGS_FILE], items)
     return out
 

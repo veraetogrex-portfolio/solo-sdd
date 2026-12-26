@@ -1168,6 +1168,17 @@ class RefusedText(ConfigDir):
         self.assertEqual(self.config("set", "dispatch.limit", "0" * 5000 + "3"), (0, "dispatch.limit: 3\n"))
         self.assertEqual(self.read(), "# c\ndispatch.limit: 3\n")
 
+    def test_unknown_agent_of_init(self):
+        for raw in ("\x1b" + "z" * 40000, "\udcff", " "):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = cli.main(["init", self.dir, "--yes", "--set", "agents=" + raw])
+            self.assertNotEqual(code, 0)
+            self.assertIn("unknown agent ", out.getvalue())
+            out.getvalue().encode("utf-8")
+            self.assertNotIn("\x1b", out.getvalue())
+            self.assertNotIn("z" * 200, out.getvalue())
+
     def test_agents_md_not_utf8(self):
         path = os.path.join(self.dir, "AGENTS.md")
         with open(path, "wb") as f:
@@ -1200,7 +1211,8 @@ def check_refused_line(line):
         settings.parse_settings(line + "\n")
     except settings.SettingsError as e:
         assert str(e).isprintable(), str(e)
-        assert "z" * 201 not in str(e), str(e)
+        s = line.strip()
+        assert len(s) <= 200 or settings.shown(s[:201]) not in str(e), str(e)
 
 
 class RefusedTextProperty(unittest.TestCase):

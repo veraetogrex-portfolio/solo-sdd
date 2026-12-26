@@ -236,7 +236,7 @@ class Screen:
         if step == "name":
             if not settings.good_name(raw):
                 self.mode, self.step = self.back, None
-                self.message = "a checklist name takes lowercase letters, digits and -, not starting with -: %r" % raw
+                self.message = "a checklist name takes lowercase letters, digits and -, not starting with -: '%s'" % settings.refused(raw)
                 return
             if any(name == raw for name, _, _ in self.checklists()):
                 self.mode, self.step = self.back, None

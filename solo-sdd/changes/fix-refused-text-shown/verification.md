@@ -32,3 +32,5 @@ none needed.
 - analyze: "an `AGENTS.md` that is not UTF-8" read as every command -> narrowed to `migrate-agents`, the reproduced one; `sdd-eval.py` is in Out of Scope.
 - analyze: a refused line of `solo-sdd/project.md` goes through the same function -> named in the requirement.
 - analyze: a hook's log line holds the message as Python's `repr`, so its escapes have a doubled backslash there and in the session context -> kept: nothing raw reaches the terminal, and the log format is not this change's.
+- review: `init` names a refused `agents` value, `sdd-pr.py` a checklist without its second key or its file, the settings screen a refused checklist name -> all three go through the same function; the first ended with a traceback on a byte that is not UTF-8.
+- review, Nit: the type texts of `config describe` do not name the limit of 9 digits -> dropped: the refusal and `docs/settings.md` name it, and the texts belong to other requirements.

@@ -36,10 +36,13 @@ The cause: `solo_sdd/settings.py:232` (`int(v)`), `:225`, `:229`, `:233`, `:258`
 - `solo_sdd/integrations.py`
 - `solo_sdd/settings_ui.py`
 - `solo_sdd/cli.py`
+- `solo_sdd/init.py`
+- `solo_sdd/providers.py`
 - `global/sdd_pr.py`
 - `global/work_hooks.py`
 - `global/sdd_dispatch_plan.py`
 - `global/sdd_worktree.py`
+- `docs/settings.md`
 - `tests/test_settings.py`
 - `tests/test_settings_ui.py`
 - `tests/stands/refused-text.py`

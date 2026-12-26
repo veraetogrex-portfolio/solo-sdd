@@ -2,7 +2,7 @@
 """Live scenario of change fix-refused-text-shown: a refused text is short and escaped wherever a person reads it.
 
 `sync.py push` lays the repository out into a temporary HOME; the rows run the `solo-sdd` command of this tree, the
-laid-out ~/.local/bin/sdd-pr.py (with a `gh` that answers one open pull request) and the `context` command of the
+laid-out ~/.local/bin/sdd-pr.py (with a `gh` that answers one open pull request without files) and the `context` command of the
 laid-out ~/.claude/hooks/work_hooks.py on temporary projects, and open the real settings screen on a pseudo-terminal.
 The rows of 5,000 digits run on a Python 3.11 or later of PATH and are named as skipped without one.
 Prints a line per check and `<n> of <n> checks passed`, exit 1 on a failure. Run from the repository root:
@@ -55,7 +55,7 @@ def main(tmp):
         raise SystemExit("FAIL sync.py push into the temporary home: exit %d\n%s" % (code, out[-800:]))
     gh = os.path.join(tools, "gh")
     with open(gh, "w") as f:
-        f.write("#!/bin/sh\necho '%s'\n" % json.dumps({"state": "OPEN", "headRefOid": "abc", "title": "t", "body": "",
+        f.write("#!/bin/sh\ncase \"$*\" in *.changed_files) echo 0;; *patch*) ;; *) echo '%s';; esac\n" % json.dumps({"state": "OPEN", "headRefOid": "abc", "title": "t", "body": "",
                                                        "headRefName": "change/x", "baseRefName": "main"}))
     os.chmod(gh, 0o755)
 
@@ -85,6 +85,14 @@ def main(tmp):
     check(code == 1 and "bad\\x1b[31mline" in out and "\x1b" not in out, "sdd-pr.py merge: the ESC of a broken line is text", out)
     code, out = sdd(d, "config", "list")
     check(code == 1 and "bad\\x1b[31mline" in out and "\x1b" not in out, "config list: the same line once escaped", out)
+
+    d = project("checklist.%s.paths: a\n" % ("n" * 40000))
+    code, out = run(env, d, sys.executable, os.path.join(home, ".local", "bin", "sdd-pr.py"), "merge", URL, "squash", "abc")
+    check(code == 1 and "checklist " + "n" * 200 + "...: set both" in out and "n" * 201 not in out,
+          "sdd-pr.py merge: the long name of a checklist without its file is cut", out)
+    code, out = run(env, d, sys.executable, "-m", "solo_sdd", "init", d, "--yes", "--set", "agents=\x1b" + "n" * 40000)
+    check(code != 0 and "unknown agent \\x1b" + "n" * 199 + "...;" in out and "\x1b" not in out,
+          "init: a refused agent name is cut and escaped", out)
 
     d = project("integrations: A%s\n" % ("b" * 40000))
     code, out = sdd(d, "config", "list")

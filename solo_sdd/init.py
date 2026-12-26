@@ -50,7 +50,7 @@ def parse(argv):
             if a == "--set":
                 key, eq, raw = argv[i].partition("=")
                 if not eq:
-                    raise ValueError("--set takes key=value, not %r" % argv[i])
+                    raise ValueError("--set takes key=value, not '%s'" % settings.refused(argv[i]))
                 put(key.strip(), raw)
             else:
                 put("agents" if a == "--agents" else "delivery.mode", argv[i])
