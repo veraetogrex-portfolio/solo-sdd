@@ -25,7 +25,7 @@ When an integration enabled after the call has a description that cannot be read
 
 #### Scenario: Two missing ones
 - **WHEN** `integrations: gone1, gone2` is set, no source holds either, and `integrations disable gone1` runs
-- **THEN** exit 0, `gone2` stays listed
+- **THEN** exit 0, `gone2` stays listed, its section is gone too, and the output has a line that holds `gone2` and `no folder in`
 
 ### Requirement: Integration rules in the project block
 For each enabled integration with a `rules.md`, the solo-sdd block of `AGENTS.md` SHALL end with a section `## Integration: <name>` holding that file, in name order; a blank one gives no section. `solo-sdd init`, `integrations enable` and `disable`, and `config set` and `unset` of `integrations` SHALL rewrite it, save for a refused call; text outside it SHALL keep its bytes. Under `rules.scope: global` no section SHALL be written and the command SHALL print that the rules were not written.

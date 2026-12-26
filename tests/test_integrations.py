@@ -553,6 +553,38 @@ class IntegrationsCommand(Project):
         self.assertIn("solo-sdd/config:1: integrations takes names", out)
 
 
+class TheListIsChangedThroughOnePath(Project):
+    """Requirement: The list is changed through one path: the refused values of `config set integrations`."""
+
+    def test_the_list_is_changed_through_one_path_refused_values(self):
+        I.BUNDLED = SHIPPED
+        make(self.proj_dir, "own", MARKER.replace("marker-check", "own"))
+        make(self.proj_dir, "bad", MARKER.replace("marker-check", "bad") + "colour: red\n")
+        self.config("# c\nintegrations: own\n")
+        nowhere = "nope: no folder in solo-sdd/integrations/ or ~/.local/share/solo-sdd/integrations/; found: "
+        rows = [("nope,antislop", (nowhere, "antislop, bad, own")), ("own,antislop", ("antislop: ", "integrations.off")),
+                ("own,bad", ("solo-sdd/integrations/bad/integration:5: unknown key colour",))]
+        with mock.patch.dict(os.environ, {"HOME": self.home}):
+            for value, said in rows:
+                with self.subTest(value):
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out):
+                        code = settings.run(["set", "integrations", value], self.root)
+                    self.assertEqual((code, self.config()), (1, b"# c\nintegrations: own\n"), out.getvalue())
+                    for text in said:
+                        self.assertIn(text, out.getvalue())
+
+    def test_a_source_that_cannot_be_listed_is_named(self):
+        os.makedirs(os.path.dirname(self.owner_dir))
+        with open(self.owner_dir, "w"):
+            pass
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"HOME": self.home}), contextlib.redirect_stdout(out):
+            code = settings.run(["set", "integrations", "dup-scan"], self.root)
+        self.assertEqual((code, self.config()), (1, None))
+        self.assertIn("~/.local/share/solo-sdd/integrations: not a folder", out.getvalue())
+
+
 # property tests
 
 TEXT = st.text(st.characters(blacklist_categories=("Cc", "Cf", "Cs", "Zl", "Zp")), min_size=1, max_size=20).map(
@@ -691,8 +723,9 @@ def check_sequence(run, text, ops):
                 return None
         for op, name in ops:
             if op == "enable":
-                want_code = 0 if name in FOUND else 1
-                if name in FOUND and name not in model:
+                # a listed name with no folder refuses it (integration-rules: Rules of a broken integration stay)
+                want_code = 0 if name in FOUND and "gone" not in model else 1
+                if not want_code and name not in model:
                     model.append(name)
             else:
                 want_code = 0 if name in model or name in FOUND else 1
@@ -701,7 +734,8 @@ def check_sequence(run, text, ops):
                 code = run([op, name], root, home)
                 after = read()
                 again = run([op, name], root, home)
-            assert (code, again) == (want_code, 0 if name in FOUND else 1), (op, name, code, again)
+            repeat = want_code if op == "enable" else 0 if name in FOUND else 1
+            assert (code, again) == (want_code, repeat), (op, name, code, again)
             assert read() == after, (op, name, "a repeated call changed the file")
             new = (after or b"").decode()
             value = settings.parse_settings(new).get("integrations", "")
@@ -778,7 +812,9 @@ def check_bundled_state(run, text, ops):
                 return b""
         with mock.patch.object(I, "BUNDLED", bundled):
             for op, name in ops:
-                if name == "gamma":
+                if op == "enable" and "gone" in listed:
+                    pass  # refused (integration-rules: Rules of a broken integration stay)
+                elif name == "gamma":
                     off = [n for n in off if n != name] if op == "enable" else off if name in off else off + [name]
                 elif name == "alpha":
                     listed = listed if op == "disable" or name in listed else listed + [name]

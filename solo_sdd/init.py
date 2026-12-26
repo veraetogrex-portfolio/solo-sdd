@@ -128,7 +128,7 @@ def rules_body(base, sections):
 
 def rules_sections(folder, home, text):
     """The integration rules sections the block of the project at folder ends with, by its settings text `text`;
-    a broken settings text gives none. Raises integrations.IntegrationError."""
+    a broken settings text gives none. Raises integrations.IntegrationError, for a listed name with no folder too."""
     try:
         listed = integrations.listed_names(settings.parse_settings(text).get(integrations.LISTED, ""))
     except ValueError:

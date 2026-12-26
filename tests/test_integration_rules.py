@@ -16,7 +16,7 @@ import marks
 
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
-from solo_sdd import init, integration_run, integrations as I, resources, rules_block  # noqa: E402
+from solo_sdd import init, integration_run, integrations as I, resources, rules_block, settings  # noqa: E402
 
 MARKER = "name: marker-check\nabout: refuses a marker line\npoints: checks\ncommand: true\n"
 RULES = "Never write a DO-NOT-SHIP line.\n"
@@ -208,6 +208,48 @@ class RulesOfABrokenIntegrationStay(Project):
         self.refused("~/.local/share/solo-sdd/integrations: not a folder", init.run, self.root, yes=True, home=self.home)
         self.put(self.cfg, "integrations: mc, antislop\n")  # found in the project and in the bundled set
         self.assertEqual(call(init.run, self.root, yes=True, home=self.home)[0], 0)
+
+    def test_the_folder_is_gone(self):
+        shutil.rmtree(os.path.join(self.root, "solo-sdd", "integrations", "mc"))
+        where = "mc: listed in integrations of solo-sdd/config, no folder in "
+        self.refused(where, init.run, self.root, yes=True, home=self.home)
+        self.refused(where, I.run, ["enable", "other"], self.root, self.home)
+        self.assertEqual(self.cli("disable", "mc")[0], 0)
+        self.assertEqual(self.body()[1], base())
+
+    def test_two_missing_ones(self):
+        self.assertEqual(self.cli("enable", "zz")[0], 0)
+        shutil.rmtree(os.path.join(self.root, "solo-sdd", "integrations"))
+        code, out = self.cli("disable", "mc")
+        self.assertEqual((code, self.read(self.cfg)), (0, b"integrations: zz\n"), out)
+        self.assertIn("zz: listed in integrations of solo-sdd/config, no folder in ", out)
+        self.assertEqual(self.body()[1], base())
+
+
+class TheListIsChangedThroughOnePath(Project):
+    """Requirement: The list is changed through one path (integrations): the rules block."""
+
+    def config(self, *args):
+        with mock.patch.dict(os.environ, {"HOME": self.home}):
+            return call(settings.run, list(args), self.root)
+
+    def test_set_and_unset_renew_the_section(self):
+        self.integration("own", MARKER.replace("marker-check", "own"), RULES)
+        self.initialised()
+        before = self.read(self.agents)
+        self.assertEqual(self.cli("enable", "own")[0], 0)
+        enabled = self.read(self.agents)
+        self.assertEqual(self.config("unset", "integrations")[0], 0)
+        self.assertEqual((self.read(self.agents), self.read(self.cfg)), (before, b""))
+        self.assertEqual(self.config("set", "integrations", "own")[0], 0)
+        self.assertEqual((self.read(self.agents), self.read(self.cfg)), (enabled, b"integrations: own\n"))
+
+    def test_no_block_in_the_project(self):
+        self.integration("own", MARKER.replace("marker-check", "own"), RULES)
+        code, out = self.config("set", "integrations", "own")
+        self.assertEqual((code, self.read(self.agents), self.read(self.cfg)), (0, None, b"integrations: own\n"), out)
+        self.assertIn("the rules of own are not written", out)
+        self.assertIn("solo-sdd init", out)
 
 
 class RulesWithoutAProjectBlock(Project):
@@ -480,6 +522,89 @@ class IntegrationRulesInTheProjectBlockProperty(unittest.TestCase):
     def test_the_property_rejects_an_appending_enable(self):
         with self.assertRaises(AssertionError):
             check_sequence(appending_run, "own\n", "", {n: "r\n" for n in NAMES}, [("enable", "alpha"), ("enable", "beta")])
+
+
+def check_list_paths(config, start, ops):
+    """Runs ops on a project whose list is start: ("set", names) and ("unset", ()) by config, ("enable"|"disable",
+    name) by the command. A refused call leaves the bytes of both files, an accepted one the expected list and the
+    section of each listed name that has a folder, and no other. NAMES have folders, gone has none, antislop is bundled."""
+    tmp = tempfile.mkdtemp(prefix="integration-list-property-")
+    try:
+        root, home = os.path.join(tmp, "p"), os.path.join(tmp, "h")
+        os.makedirs(os.path.join(root, "solo-sdd", "changes"))
+        os.makedirs(home)
+        for name in NAMES:
+            path = os.path.join(root, "solo-sdd", "integrations", name)
+            os.makedirs(path)
+            for file, text in (("integration", MARKER.replace("marker-check", name)), ("rules.md", name + " rules\n")):
+                with open(os.path.join(path, file), "w") as f:
+                    f.write(text)
+        paths = [os.path.join(root, p) for p in ("AGENTS.md", init.RECORD, "solo-sdd/config")]
+        for path, text in zip(paths, ("own\n" + rules_block.block(base()), init._digest(base()) + "\n",
+                                      "# c\n" + ("integrations: %s\n" % ", ".join(start) if start else ""))):
+            with open(path, "w") as f:
+                f.write(text)
+
+        def read():
+            out = []
+            for path in paths:
+                with open(path, "rb") as f:
+                    out.append(f.read())
+            return out
+        listed = list(start)
+        for op, arg in ops:
+            before = read()
+            if op == "set":
+                good, new = bool(arg) and all(n in NAMES for n in arg) and len(set(arg)) == len(arg), list(arg)
+            elif op == "unset":
+                good, new = True, []
+            elif op == "enable":
+                good, new = arg in NAMES and "gone" not in listed, listed if arg in listed else listed + [arg]
+            else:
+                good, new = arg in NAMES or arg in listed, [n for n in listed if n != arg]
+            with mock.patch.dict(os.environ, {"HOME": home}), contextlib.redirect_stdout(io.StringIO()):
+                code = I.run([op, arg], root, home) if op in ("enable", "disable") else config(
+                    [op, "integrations"] + ([", ".join(arg)] if op == "set" else []), root)
+            assert code == (0 if good else 1), (op, arg, listed, code)
+            if not good:
+                assert read() == before, (op, arg, listed, "a refused call changed a file")
+                continue
+            listed = new
+            agents, _, cfg = read()
+            assert I.listed_names(settings.parse_settings(cfg.decode()).get("integrations", "")) == listed, (op, arg, cfg)
+            want = base() + "".join(section(n, n + " rules\n") for n in sorted(listed) if n in NAMES)
+            assert rules_block.parse(agents.decode())[1] == want, (op, arg, listed)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def line_only_config(args, cwd):
+    """A mutant `config`: writes the checked list and leaves the rules block."""
+    with open(os.path.join(cwd, "AGENTS.md"), "rb") as f:
+        agents = f.read()
+    code = settings.run(args, cwd)
+    with open(os.path.join(cwd, "AGENTS.md"), "wb") as f:
+        f.write(agents)
+    return code
+
+
+LISTS = st.lists(st.sampled_from(NAMES + ("gone", "antislop")), max_size=3)
+
+
+class TheListIsChangedThroughOnePathProperty(unittest.TestCase):
+    """Requirement: The list is changed through one path (property)."""
+
+    @marks.slow
+    @hsettings(max_examples=marks.examples(80), deadline=None)
+    @given(st.lists(st.sampled_from(NAMES + ("gone",)), max_size=3, unique=True), st.lists(st.one_of(
+        st.tuples(st.just("set"), LISTS), st.just(("unset", ())),
+        st.tuples(st.sampled_from(("enable", "disable")), st.sampled_from(NAMES + ("gone",)))), max_size=6))
+    def test_the_list_is_changed_through_one_path_property(self, start, ops):
+        check_list_paths(settings.run, start, ops)
+
+    def test_the_property_rejects_a_config_that_leaves_the_block(self):
+        with self.assertRaises(AssertionError):
+            check_list_paths(line_only_config, [], [("set", ["alpha"])])
 
 
 if __name__ == "__main__":

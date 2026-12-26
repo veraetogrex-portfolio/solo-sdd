@@ -6,9 +6,9 @@
 
 Reproduced on main 9240856 (2026-12-26): `solo-sdd config set integrations nope,antislop` in a project without an integration `nope` prints `integrations: nope, antislop`, exits 0 and writes the line; the settings screen and `solo-sdd integrations enable` go through the rules of the capability `integrations` (Explicit enablement, Broken description refused). `config unset integrations` skips them too, and neither renews the rules section in `AGENTS.md`.
 
-Noted in the run of 2026-12-25 and to be reproduced by task 1.1: an enabled integration whose folder is gone loses its section in the project block on `solo-sdd init`, although Rules of a broken integration stay (capability `integration-rules`) keeps the section of a broken one.
+Reproduced on main 4213c03 (2026-12-26): `own` with a `rules.md` is enabled, its folder is moved away, `solo-sdd init --yes` prints `updated the solo-sdd rules block in AGENTS.md`, exits 0, and the section `## Integration: own` is gone, although Rules of a broken integration stay (capability `integration-rules`) keeps the section of a broken one.
 
-The cause: `solo_sdd/settings.py:779-790` and `solo_sdd/integrations.py:272-273`: `config set` and `config unset` know rules only for the branch prefixes and `git.ignore`; a missing folder is read as "not enabled" instead of "broken".
+The cause: `solo_sdd/settings.py:797-814` (`run`) and `solo_sdd/integrations.py:273-274` (`rules_sections`): `config set` and `config unset` know rules only for the branch prefixes and `git.ignore`; a missing folder is read as "not enabled" instead of "broken".
 
 ## What Changes
 
@@ -32,11 +32,13 @@ The cause: `solo_sdd/settings.py:779-790` and `solo_sdd/integrations.py:272-273`
 - `tests/test_integrations.py`
 - `tests/test_integration_rules.py`
 - `tests/stands/integration-contract.py`
+- `tests/stands/integration-list.py`
 
 ## Out of Scope
 
 - The reuse of check results (`fix-integration-record-reuse`).
 - Repairing one of two broken integrations before the other can be disabled: the rule of `fix-integration-descriptions`.
+- `init --set integrations=<bundled name>`: `init` writes a whole config, not the list, and a bundled name there changes nothing.
 
 ## Depends On
 
