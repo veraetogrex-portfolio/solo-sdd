@@ -568,7 +568,7 @@ class Screen:
         self.mode = "list"
         try:
             disk = settings.read_settings_text(self.root)
-        except (OSError, UnicodeDecodeError) as e:
+        except (OSError, ValueError) as e:
             self.message = "cannot read %s: %s; nothing written" % (settings.SETTINGS_FILE, settings.read_error(self.root, e))
             return False
         if disk != self.text:

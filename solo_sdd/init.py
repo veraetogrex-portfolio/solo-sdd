@@ -290,10 +290,10 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
             return 1
     try:  # the rules are refused before the first write; a broken config is named where the scope is read below
         text = new if new is not None else settings.read_settings_text(folder)
-    except (OSError, ValueError):  # a non-UTF-8 config: named where the scope is read
+    except (OSError, ValueError) as e:  # one that cannot be opened is named where the scope is read
         text, why = "", settings.link_out(folder, settings.SETTINGS_FILE)
-        if why:
-            print("%s; nothing written" % why)
+        if why or isinstance(e, ValueError):
+            print("%s; nothing written" % why if why else "%s; nothing created, the rules block is not written" % e)
             return 1
     try:
         sections = rules_sections(folder, home if home is not None else os.path.expanduser("~"), text)
