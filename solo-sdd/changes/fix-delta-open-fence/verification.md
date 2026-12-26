@@ -28,7 +28,7 @@ none needed.
 - analyze: a line that starts with a one-line span of three backticks → stays an opening fence for the reader — today it hides the rest of the file silently, now the error names its line; a change of the reader's grammar is out of scope.
 - analyze: `validate --all` with open changes that update a main spec with such a fence → the line is printed once.
 - The start line of an open fence comes from the scan of `fence_mask` itself, in the block `global/sdd_dispatch.py` holds a copy of: one reader, no second scan.
-- `test_doctor_claude_config_dir_property` of `tests/test_cli.py` drew a lone surrogate, which `os.environ` cannot hold, and turned the suite red by chance; the defect is on main too → its generator leaves surrogates out, every assertion kept; rejected: removing the example Hypothesis had saved, which hides the defect.
+- `test_doctor_claude_config_dir_property` of `tests/test_cli.py` drew a surrogate outside U+DC80-U+DCFF, which `os.environ` cannot hold, and turned the suite red by chance; the defect is on main too → its generator leaves those out and keeps U+DC80-U+DCFF (the bytes that are not UTF-8), every assertion kept; rejected: removing the example Hypothesis had saved, which hides the defect.
 - review nit: `validate --all` drops every repeated equal error, not only those of a main spec → left: a second equal line names nothing new, the exit code is the same.
 - review nit: on a disk that ignores case, a folder spelled `openspec/changes/Archive/` gives a wrong left-out line → left: the files are copied, the spelling is not one `openspec` writes.
 - review nit: a repeated import prints only `nothing to import` and no left-out line → left: the run that writes names the folder.

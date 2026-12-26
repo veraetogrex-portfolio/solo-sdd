@@ -2142,6 +2142,10 @@ class RulesSize(unittest.TestCase):
         self.assertEqual(level, "fail" if total > limit else "warn" if total * 5 >= limit * 4 else "ok")
 
 
+# NUL and the surrogates but U+DC80-U+DCFF, which stand for the bytes of a variable that are not UTF-8
+NOT_IN_A_VARIABLE = "\x00" + "".join(map(chr, [*range(0xD800, 0xDC80), *range(0xDD00, 0xE000)]))
+
+
 class ClaudeConfigDir(unittest.TestCase):
     # Requirement: Doctor Claude config folder; Requirement: Doctor Claude config folder detail (cli)
     def setUp(self):
@@ -2215,7 +2219,7 @@ class ClaudeConfigDir(unittest.TestCase):
 
     @settings(max_examples=50, deadline=None)
     @given(st.sampled_from(["unset", "empty", "tilde", "absolute", "relative", "slash", "link", "elink", "missing", "control", "relclaude"]),
-           st.text(st.characters(blacklist_characters="\x00", blacklist_categories=("Cs",)), max_size=8),  # no variable holds a surrogate
+           st.text(st.characters(blacklist_characters=NOT_IN_A_VARIABLE), max_size=8),
            st.text(st.characters(whitelist_categories=("Cc", "Zl", "Zp"), blacklist_characters="\x00"), min_size=1, max_size=4),
            st.booleans())
     def test_doctor_claude_config_dir_property(self, kind, tail, control, hooks_on):
