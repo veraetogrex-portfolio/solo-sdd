@@ -4,11 +4,13 @@ import contextlib, importlib.util, io, json, os, re, shutil, subprocess, sys, te
 import marks
 from unittest import mock
 
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 SECOND = "20261021-145202"
+CLOSED = unittest.skipIf(os.geteuid() == 0, "root enters a closed folder")
+RETIRED = ".local/bin/openspec-after-update.py"
 # A sync.py run in which time and pid do not change: all runs land in the same second with the same pid.
 FROZEN = ("import os, runpy, sys, time; time.strftime = lambda *a: %r; os.getpid = lambda: 1; "
           "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')" % SECOND)
@@ -34,6 +36,7 @@ class SyncTest(unittest.TestCase):
         }))
 
     def tearDown(self):
+        self.doCleanups()  # a folder a test closed is opened first
         shutil.rmtree(self.tmp)
 
     def put(self, rel, text):
@@ -676,6 +679,256 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(self.text(self.home_path(".codex/skills/alpha/SKILL.md")), "alpha v1\n")
         self.assertTrue(os.path.exists(self.home_path(".local/share/solo-sdd/state.json")))
+
+    def cli(self, *args):
+        result = subprocess.run([sys.executable, "-m", "solo_sdd", *args], cwd=self.tmp, capture_output=True, text=True,
+                                env=dict(os.environ, HOME=self.home, PYTHONPATH=self.repo))
+        return result.returncode, result.stdout + result.stderr
+
+    def mode(self, path):
+        return os.stat(path).st_mode & 0o777
+
+    def state(self):
+        path = self.home_path(".local/share/solo-sdd/state.json")
+        return json.loads(self.text(path)) if os.path.exists(path) else None
+
+    def close(self, rel):
+        folder = self.home_path(rel)
+        os.chmod(folder, 0)
+        self.addCleanup(lambda: os.path.isdir(folder) and os.chmod(folder, 0o755))
+        return lambda: os.chmod(folder, 0o755)
+
+    def named(self, out, word, rel):
+        """The one output line that starts with word and names the path."""
+        lines = [line for line in out.splitlines() if line.startswith(word) and "~/" + rel in line]
+        self.assertEqual(len(lines), 1, out)
+        return lines[0]
+
+    # Requirement: Backup keeps the mode of its original
+    def test_backup_mode_private_settings(self):
+        settings_file = self.home_path(".claude/settings.json")
+        with open(settings_file, "w") as f:
+            f.write("{}\n")
+        os.chmod(settings_file, 0o600)
+        code, out = self.cli("install", "--hooks")
+        self.assertEqual(code, 0, out)
+        saved = [n for n in os.listdir(self.home_path(".claude")) if n.startswith("settings.json.bak-")]
+        self.assertEqual([self.mode(self.home_path(".claude/" + n)) for n in saved], [0o600], out)
+
+    def test_backup_mode_private_agent_file(self):
+        self.run_sync("push")
+        copy = self.home_path(".codex/skills/alpha/SKILL.md")
+        with open(copy, "wb") as f:
+            f.write(b"private\r\n")
+        os.chmod(copy, 0o600)
+        self.assertEqual(self.run_sync("push", "--force")[0], 0)
+        root = self.home_path(".local/share/solo-sdd/backup")
+        saved = [os.path.join(d, n) for d, _, names in os.walk(root) for n in names]
+        self.assertEqual([self.mode(p) for p in saved], [0o600])
+        with open(saved[0], "rb") as f:
+            self.assertEqual(f.read(), b"private\r\n")
+
+    @settings(max_examples=200, deadline=None)
+    @example(0o600, 0o022)
+    @example(0o644, 0o077)
+    @given(st.integers(0, 0o777).map(lambda m: m | 0o400), st.integers(0, 0o777))  # the owner reads the original
+    def test_backup_keeps_the_mode_of_its_original_property(self, mode, umask):
+        """Fails on a file created with the default mode, then narrowed, and on one left with what the umask gave."""
+        from solo_sdd import hooks, layout
+        with tempfile.TemporaryDirectory() as home:
+            original, saved = os.path.join(home, "original"), os.path.join(home, "saved")
+            os.mkdir(saved)
+            with open(original, "wb") as f:
+                f.write(b"text\n")
+            os.chmod(original, mode)
+            created, fchmod = [], os.fchmod
+
+            def seen(fd, bits):
+                created.append((os.fstat(fd).st_mode & 0o777, os.fstat(fd).st_size))
+                fchmod(fd, bits)
+
+            before = os.umask(umask)
+            try:
+                with mock.patch.object(layout, "HOME", home), mock.patch.object(layout.os, "fchmod", seen):
+                    copies = [layout.backup(original, saved), hooks._bak(original, b"text\n")]
+            finally:
+                os.umask(before)
+            self.assertEqual([(bits & ~mode, size) for bits, size in created], [(0, 0)] * 2)
+            self.assertEqual([self.mode(p) for p in copies], [mode] * 2)
+
+    # Requirement: The wrapper imports only its own package
+    def test_wrapper_ignores_a_module_above(self):
+        deep = os.path.join(self.tmp, "a", "repo")
+        os.mkdir(os.path.dirname(deep))
+        os.rename(self.repo, deep)
+        self.repo = deep
+        marker = os.path.join(self.tmp, "marker")
+        with open(os.path.join(self.tmp, "json.py"), "w") as f:
+            f.write("open(%r, 'w').close()\nraise ImportError('planted')\n" % marker)
+        code, out = self.run_sync("status")
+        self.assertFalse(os.path.exists(marker), "the planted json.py ran")
+        expected = subprocess.run([sys.executable, "-m", "solo_sdd", "status"], cwd=self.home, capture_output=True, text=True,
+                                  env=dict(os.environ, HOME=self.home, PYTHONPATH=self.repo))
+        first, rest = expected.stdout.split("\n", 1)
+        self.assertTrue(first.startswith("source: "), expected)
+        self.assertEqual((code, out), (expected.returncode, rest))
+
+    def link_with_foreign_modules(self):
+        """sync.py runs from now on through a link in a folder with a foreign json.py and solo_sdd; their marker file."""
+        bin_, marker = os.path.join(self.tmp, "bin"), os.path.join(self.tmp, "marker")
+        os.makedirs(os.path.join(bin_, "solo_sdd"))
+        os.symlink(os.path.join(self.repo, "sync.py"), os.path.join(bin_, "sync.py"))
+        for name in ("json.py", "solo_sdd/__init__.py", "solo_sdd/layout.py"):
+            with open(os.path.join(bin_, name), "w") as f:
+                f.write("open(%r, 'w').close()\nmain = lambda argv: 0\n" % marker)
+        self.repo = bin_
+        return marker
+
+    def test_wrapper_through_a_link(self):
+        marker = self.link_with_foreign_modules()
+        self.assertEqual(self.kinds(), ["missing"] * 3)
+        self.assertFalse(os.path.exists(marker), "a module next to the link ran")
+
+    def test_wrapper_inside_an_installed_package(self):
+        installed = os.path.join(self.tmp, "site")
+        shutil.copytree(os.path.join(self.repo, "solo_sdd"), os.path.join(installed, "solo_sdd"))
+        shutil.rmtree(os.path.join(self.repo, "solo_sdd"))
+        os.rename(self.repo, os.path.join(installed, "solo_sdd", "data"))
+        self.repo = os.path.join(installed, "solo_sdd", "data")
+        self.assertEqual(self.kinds(), ["missing"] * 3)
+        self.link_with_foreign_modules()
+        self.assertEqual(self.kinds(), ["missing"] * 3)
+
+    # Requirement: An unreachable copy is not a deleted one
+    @CLOSED
+    def test_unreachable_copy_on_uninstall(self):
+        self.run_sync("push")
+        rel = ".codex/skills/alpha/SKILL.md"
+        reopen = self.close(".codex/skills/alpha")
+        code, out = self.cli("uninstall")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Permission denied", self.named(out, "no access", rel))
+        self.assertEqual([k for k in self.state() if not k.startswith("_")], ["~/" + rel])
+        reopen()
+        code, out = self.cli("uninstall")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.lexists(self.home_path(rel)))
+        self.assertNotIn("~/" + rel, self.state())
+
+    @CLOSED
+    def test_unreachable_copy_of_a_gone_integration_skill(self):
+        source = self.home_path(".local/share/solo-sdd/integrations/scan")
+        os.makedirs(os.path.join(source, "skills/scan-review"))
+        for rel, text in (("integration", "name: scan\nabout: d\npoints: checks\ncommand: true\n"),
+                          ("skills/scan-review/SKILL.md", "review\n")):
+            with open(os.path.join(source, rel), "w") as f:
+                f.write(text)
+        code, out = self.run_sync("push")
+        rel = ".codex/skills/scan-review/SKILL.md"
+        self.assertTrue(os.path.exists(self.home_path(rel)), out)
+        shutil.rmtree(source)
+        reopen = self.close(".codex/skills/scan-review")
+        code, out = self.run_sync("push")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Permission denied", self.named(out, "no access", rel))
+        self.assertIn("~/" + rel, self.state())
+        reopen()
+        code, out = self.run_sync("push")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.lexists(self.home_path(rel)))
+        self.assertNotIn("~/" + rel, self.state())
+
+    def plant_retired(self):
+        """The retired copy as an earlier version laid it out, with its record."""
+        from solo_sdd import layout
+        self.run_sync("push")
+        os.makedirs(self.home_path(".local/bin"))
+        with open(self.home_path(RETIRED), "w") as f:
+            f.write("old\n")
+        state = dict(self.state(), **{"~/" + RETIRED: layout.digest("old\n")})
+        with open(self.home_path(".local/share/solo-sdd/state.json"), "w") as f:
+            json.dump(state, f)
+
+    @CLOSED
+    def test_unreachable_retired_copy(self):
+        for run, word in ((lambda: self.run_sync("push"), "kept"), (lambda: self.cli("uninstall"), "no access")):
+            with self.subTest(word):
+                self.plant_retired()
+                reopen = self.close(".local/bin")
+                code, out = run()
+                self.assertEqual(code, 1, out)
+                self.assertIn("Permission denied", self.named(out, word, RETIRED))
+                self.assertIn("~/" + RETIRED, self.state())
+                reopen()
+                code, out = run()
+                self.assertEqual(code, 0, out)
+                self.assertFalse(os.path.lexists(self.home_path(RETIRED)))
+                self.assertNotIn("~/" + RETIRED, self.state())
+                os.rmdir(self.home_path(".local/bin"))
+
+    @CLOSED
+    def test_retired_path_without_a_record(self):
+        os.makedirs(self.home_path(".local/bin"))
+        self.close(".local/bin")
+        code, out = self.run_sync("push")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("openspec", out)
+
+    def test_link_without_its_target_is_a_copy(self):
+        self.run_sync("push")
+        rel = ".codex/skills/alpha/SKILL.md"
+        os.remove(self.home_path(rel))
+        os.symlink("nowhere", self.home_path(rel))
+        code, out = self.cli("uninstall")
+        self.assertEqual(code, 1, out)
+        self.named(out, "no access", rel)
+        self.assertTrue(os.path.islink(self.home_path(rel)))
+        self.assertIn("~/" + rel, self.state())
+
+    def test_deleted_copy_is_gone(self):
+        for file_instead in (False, True):
+            with self.subTest(file_instead=file_instead):
+                self.run_sync("push")
+                folder = self.home_path(".codex/skills/alpha")
+                shutil.rmtree(folder)
+                if file_instead:
+                    open(folder, "w").close()
+                code, out = self.cli("uninstall")
+                self.assertEqual(code, 0, out)
+                self.assertNotIn(".codex/skills/alpha", out)
+                self.assertEqual([k for k in self.state() if not k.startswith("_")], [])
+
+    def test_purge_goes_on_past_an_edit_that_is_not_utf8(self):
+        self.run_sync("push")
+        rel = ".codex/skills/alpha/SKILL.md"
+        with open(self.home_path(rel), "wb") as f:
+            f.write(b"\xff")
+        code, out = self.cli("uninstall", "--purge")
+        self.assertEqual(code, 1, out)
+        self.assertIn("not UTF-8", self.named(out, "no access", rel))
+        self.assertNotIn("fail purge:", out)
+        self.assertTrue(os.path.exists(self.home_path(rel)))
+        self.assertIsNone(self.state())
+
+    @CLOSED
+    def test_unreachable_copy_stops_purge(self):
+        self.run_sync("push")
+        rel, data = ".codex/skills/alpha/SKILL.md", ".local/share/solo-sdd"
+        kept = [data + "/backup/x", data + "/checks/x", ".local/share/openspec/schemas/solo/x"]
+        for path in kept:
+            os.makedirs(self.home_path(path))
+        reopen = self.close(".codex/skills/alpha")
+        code, out = self.cli("uninstall", "--purge")
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"fail purge: ~/{rel} not reached", out.splitlines())
+        self.assertIn("~/" + rel, self.state())
+        self.assertEqual([p for p in kept if not os.path.isdir(self.home_path(p))], [])
+        self.assertFalse(os.path.exists(self.home_path(".agents/skills/alpha/SKILL.md")), "a reached copy stays")
+        reopen()
+        code, out = self.cli("uninstall", "--purge")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.lexists(self.home_path(rel)))
+        self.assertEqual([p for p in (data, kept[2]) if os.path.exists(self.home_path(p))], [])
 
 
 class VendorFilesPerSkillPairs(unittest.TestCase):
