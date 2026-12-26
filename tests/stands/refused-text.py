@@ -2,7 +2,7 @@
 """Live scenario of change fix-refused-text-shown: a refused text is short and escaped wherever a person reads it.
 
 `sync.py push` lays the repository out into a temporary HOME; the rows run the `solo-sdd` command of this tree, the
-laid-out ~/.local/bin/sdd-pr.py (with a `gh` that answers one open pull request without files) and the `context` command of the
+laid-out ~/.local/bin/sdd-pr.py (with a `gh` that answers one open pull request without files) and sdd-worktree.py and the `context` command of the
 laid-out ~/.claude/hooks/work_hooks.py on temporary projects, and open the real settings screen on a pseudo-terminal.
 The rows of 5,000 digits run on a Python 3.11 or later of PATH and are named as skipped without one.
 Prints a line per check and `<n> of <n> checks passed`, exit 1 on a failure. Run from the repository root:
@@ -93,6 +93,19 @@ def main(tmp):
     code, out = run(env, d, sys.executable, "-m", "solo_sdd", "init", d, "--yes", "--set", "agents=\x1b" + "n" * 40000)
     check(code != 0 and "unknown agent \\x1b" + "n" * 199 + "...;" in out and "\x1b" not in out,
           "init: a refused agent name is cut and escaped", out)
+
+    d = project("delivery.base: m\x1b%s\n" % ("n" * 40000))
+    git = ["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    for args in (["add", "-A"], ["commit", "-qm", "c"], ["update-ref", "refs/remotes/origin/main", "HEAD"],
+                 ["worktree", "add", "-q", "-b", "change/x", d + "-wt"]):
+        subprocess.run(git + args, check=True, stdin=subprocess.DEVNULL, capture_output=True)
+    short = "m\\x1b" + "n" * 198 + "..."
+    code, out = run(env, d, sys.executable, os.path.join(home, ".local", "bin", "sdd-worktree.py"), "setup", d, d + "-wt")
+    check(code == 1 and "delivery.base " + short + ": neither" in out and "\x1b" not in out,
+          "sdd-worktree.py setup: a base branch that does not exist is cut and escaped", out)
+    code, out = sdd(d, "review-rules")
+    check(code == 1 and "origin has no " + short in out and "\x1b" not in out,
+          "review-rules: a base branch that does not exist is cut and escaped", out)
 
     d = project("integrations: A%s\n" % ("b" * 40000))
     code, out = sdd(d, "config", "list")

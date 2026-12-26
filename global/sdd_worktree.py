@@ -586,7 +586,7 @@ def start_at_base(main, wt, head):
         if r.returncode == 0:
             found.append((r.stdout.decode().strip(), ref.split("/", 2)[2]))
     if not found:
-        raise RuntimeError("delivery.base %s: neither origin/%s nor the local branch exists" % (base, base))
+        raise RuntimeError("delivery.base %s: neither origin/%s nor the local branch exists" % (refused(base), refused(base)))
     sha, name = found[0]
     has = lambda a, b: git(wt, "merge-base", "--is-ancestor", a, b).returncode == 0  # b contains a
     local = found[-1][0] if found[-1][1] == base else None
