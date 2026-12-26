@@ -26,6 +26,8 @@ CASES = [
     ("AGENTS.md leads to a missing CLAUDE.md", [], {"AGENTS.md": "CLAUDE.md"}, INIT, 0, "", {"CLAUDE.md": BEGIN}),
     ("AGENTS.md leads to a new file outside", [], {"AGENTS.md": "../newfile"}, INIT, 1, "AGENTS.md is a link to", {}),
     ("AGENTS.md leads to docs, missing", [], {"AGENTS.md": "docs"}, INIT, 1, "AGENTS.md is a link to docs", {}),
+    ("specs leads to a missing CLAUDE.md", [], {"solo-sdd/specs": "../CLAUDE.md"}, INIT, 1,
+     "solo-sdd/specs is a link to ../CLAUDE.md", {}),
     ("changes leads to a new folder", ["solo-sdd/project.md"], {"solo-sdd/changes": "nowhere"}, NEW, 0, "",
      dict.fromkeys(CHANGE, "## ")),
     ("changes is a link to a file", ["solo-sdd/f"], {"solo-sdd/changes": "f"}, NEW, 1,

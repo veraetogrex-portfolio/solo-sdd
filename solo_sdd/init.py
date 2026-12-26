@@ -147,19 +147,25 @@ def _rules_text(folder):
         return None
 
 
-def rules_target_refusal(folder):
-    """Why AGENTS.md is refused as a link to a missing path init lays out, or None. CLAUDE.md is no such path:
-    project_rules leaves the one it wrote the block into."""
-    path = os.path.join(folder, RULES)
-    if not os.path.islink(path) or os.path.exists(path):
-        return None
+def layout_clash(folder, rules):
+    """Why a link to a missing path is refused, or None: init lays that path out itself, as a file where the link
+    stands for a folder or the reverse, or the link is AGENTS.md. rules: AGENTS.md and CLAUDE.md are written. An
+    AGENTS.md link to CLAUDE.md is no clash: project_rules leaves the file it wrote the block into."""
+    claude = providers.PROVIDERS["claude"]["project_rules"]
+    files = tuple(rel for rel, template in TREE if template) + (settings.SETTINGS_FILE, RECORD, ".gitignore")
+    if rules:
+        files += (RULES,) + (() if os.path.lexists(os.path.join(folder, claude)) else (claude,))
 
     def real(rel):  # the case dropped: a missing path has no other spelling to compare by
         return os.path.realpath(os.path.join(folder, rel)).casefold()
-    own = FOLDERS + tuple(rel for rel, _ in TREE) + (settings.SETTINGS_FILE, RECORD, ".gitignore")
-    if real(RULES) not in map(real, own):
-        return None
-    return "%s is a link to %s, a path init lays out: not written" % (RULES, settings.shown(os.readlink(path)))
+    for rel in reversed(FOLDERS + files):  # AGENTS.md is named before a folder that leads to the same path
+        path = os.path.join(folder, rel)
+        if not os.path.islink(path) or os.path.exists(path):
+            continue
+        others = files if rel in FOLDERS else FOLDERS + files if rel == RULES else FOLDERS
+        if any(real(o) == real(rel) for o in others if o != rel and {o, rel} != {RULES, claude}):
+            return "%s is a link to %s, a path init lays out: not written" % (rel, settings.shown(os.readlink(path)))
+    return None
 
 
 def rules_state(folder, scope, sections=(), create=True):
@@ -341,8 +347,7 @@ def run(folder=".", given=None, yes=False, reconfigure=False, read=None, home=No
         planned += rules_writes(rules_state(folder, scope, sections), not os.path.lexists(
             os.path.join(folder, providers.PROVIDERS["claude"]["project_rules"])))
     why = link_refusal(folder, planned + [".gitignore"])  # .gitignore always: git reads no linked one
-    if not why and scope != "global":
-        why = rules_target_refusal(folder)
+    why = why or layout_clash(folder, scope != "global")
     if why:
         print("%s; nothing written" % why)
         return 1

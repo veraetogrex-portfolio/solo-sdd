@@ -7,6 +7,7 @@ import errno
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 
@@ -644,9 +645,12 @@ def link_out(folder, rel):
 def folder_refusal(folder, rel):
     """Why the folder rel of the project at folder cannot hold a new file, or None: it is there, itself or through a
     link, as something else than a folder. A link link_out refuses keeps that reason."""
-    path = os.path.join(folder, rel)
-    if os.path.isdir(path) or not os.path.exists(path):
-        return None
+    try:
+        if stat.S_ISDIR(os.stat(os.path.join(folder, rel)).st_mode):
+            return None
+    except OSError as e:
+        if e.errno not in (errno.ENOTDIR, errno.ELOOP):  # a link through a file, a loop; a missing path is no folder yet
+            return None
     return link_out(folder, rel) or "%s is not a folder: not written" % rel
 
 

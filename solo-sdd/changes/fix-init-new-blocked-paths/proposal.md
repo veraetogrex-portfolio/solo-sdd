@@ -13,7 +13,7 @@ The causes: `run` in `solo_sdd/init.py:303-312` checks the planned paths for lin
 ## What Changes
 
 - `init` names a planned path whose folder is a file and creates nothing.
-- `init` writes the rules block through an `AGENTS.md` link to a new file of the project.
+- `init` writes the rules block through an `AGENTS.md` link to a new file of the project, and refuses a link to a missing path it lays out itself.
 - `new` creates the change through a `solo-sdd/changes` link to a new folder of the project, and refuses a path blocked by a file with one line.
 
 ## Capabilities
@@ -21,7 +21,7 @@ The causes: `run` in `solo_sdd/init.py:303-312` checks the planned paths for lin
 ### New Capabilities
 
 ### Modified Capabilities
-- `project-setup`: ADDED A path blocked by a file; ADDED Rules through a link to a new file
+- `project-setup`: ADDED A path blocked by a file; ADDED Rules through a link to a new file; ADDED A link to a path init lays out
 - `process-cli`: ADDED New change through a linked folder
 
 ## Impact

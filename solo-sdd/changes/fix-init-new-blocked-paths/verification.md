@@ -26,3 +26,7 @@ none needed.
 - analyze: `AGENTS.md` leads to a missing path `init` creates itself (`docs`, `solo-sdd/config`) → refused before the first write, `CLAUDE.md` excepted — the block would land in the settings, or the run would stop halfway.
 - analyze: `solo-sdd/changes` as a link to a missing folder in `init` → stays as it is, exit 0, as today; `new` creates its target.
 - An `AGENTS.md` that is there and cannot be read (a folder, a link to one, not UTF-8) is still named after the tree is laid out, as on 866ff28 → left as is, the property test skips it — none of the three states of the proposal.
+- Review round 1: a `solo-sdd/specs`, `solo-sdd/changes` or `docs` link to a missing file `init` writes ended in a tree the next `init` refuses → requirement "A link to a path init lays out", one check for every such link; the same check refuses `.gitignore -> docs`, which stopped halfway.
+- Review round 1: a folder link through a file (`f/`) or in a loop passed → `folder_refusal` reads the error of the system, not only `exists`.
+- Review Nit: the test that removes the folder check stays: it is the mutation proof task 1.1 asks for, in the form of `test_init_that_asks_nothing_fails_the_property`.
+- Review Nit: `integrations enable` and `doctor` also read an `AGENTS.md` link to a new file as absent → kept, one reader for all; both say that the file has no block.

@@ -822,7 +822,8 @@ def whole(root):
 
 
 class BlockedPaths(unittest.TestCase):
-    """Requirement: A path blocked by a file; Requirement: Rules through a link to a new file."""
+    """Requirement: A path blocked by a file; Requirement: Rules through a link to a new file; Requirement: A link to a
+    path init lays out."""
 
     def project(self, e, links=(), files=()):
         for rel in files:
@@ -840,6 +841,18 @@ class BlockedPaths(unittest.TestCase):
                     before = whole(e.proj)
                     self.assertEqual(e.init("--yes"), (1, "%s is not a folder: not written; nothing written\n" % rel))
                     self.assertEqual(whole(e.proj), before)
+
+    def test_a_folder_link_through_a_file_or_in_a_loop(self):
+        for rel in init.FOLDERS:
+            for target, why in (("f/", "through a missing folder or a file"), ("f/x", "through a missing folder or a file"),
+                                (os.path.basename(rel), "in a loop")):
+                with self.subTest(rel=rel, target=target), Env() as e:
+                    target = target if "loop" in why else "../" * rel.count("/") + target
+                    self.project(e, {rel: target}, ["f"])
+                    before = whole(e.proj)
+                    code, out = e.init("--yes")
+                    self.assertEqual((code, whole(e.proj)), (1, before), out)
+                    self.assertIn("%s is a link to %s that leads %s" % (rel, target, why), out)
 
     def test_a_link_to_a_file_outside_keeps_its_message(self):
         with Env() as e:
@@ -873,6 +886,17 @@ class BlockedPaths(unittest.TestCase):
                     self.assertEqual(after["CLAUDE.md"], b"@AGENTS.md\n")
                 self.assertEqual((e.init("--yes")[0], whole(e.proj)), (0, after))
 
+    def test_a_link_to_a_path_init_lays_out(self):
+        rows = [("solo-sdd/specs", "../CLAUDE.md"), ("solo-sdd/changes", "../AGENTS.md"), ("solo-sdd/changes", "project.md"),
+                ("solo-sdd/specs", "config"), ("docs", ".gitignore"), (".gitignore", "docs")]
+        for rel, target in rows:
+            with self.subTest(rel=rel, target=target), Env() as e:
+                self.project(e, {rel: target})
+                before = whole(e.proj)
+                code, out = e.init("--yes")
+                self.assertEqual((code, whole(e.proj)), (1, before), out)
+                self.assertIn("%s is a link to %s, a path init lays out" % (rel, target), out)
+
     def test_agents_md_leads_to_a_path_init_lays_out(self):
         rows = [("docs", {}, ()), ("solo-sdd", {}, ()), (".gitignore", {}, ()), ("docs/waiting.md", {}, ["docs/x"]),
                 ("solo-sdd/config", {}, ["solo-sdd/x"]), ("c", {"c": "docs"}, ()), ("area", {"docs": "area"}, ())]
@@ -893,25 +917,26 @@ class BlockedPaths(unittest.TestCase):
             self.assertIn("AGENTS.md is a link to ", out)
 
     # absent, there (a folder, for AGENTS.md and CLAUDE.md a file), a file, or a link to one of these paths
-    KIND = st.sampled_from(["absent", "there", "file", "f", "new", "new2", "docs", "CLAUDE.md", "../out", "../none"])
+    KIND = st.sampled_from(["absent", "there", "file", "f", "f/", "new", "new2", "docs", "CLAUDE.md", "AGENTS.md",
+                            ".gitignore", "solo-sdd/project.md", "../out", "../none"])
 
     def check(self, kinds):
         with Env() as e:
             for d in (e.proj, os.path.join(e.tmp.name, "out")):
                 os.makedirs(d, exist_ok=True)
             e.write("f", "keep\n")
-            for rel, kind in zip(init.FOLDERS + ("AGENTS.md", "CLAUDE.md"), kinds):
+            for rel, kind in zip(init.FOLDERS + ("AGENTS.md", "CLAUDE.md", ".gitignore"), kinds):
                 path = os.path.join(e.proj, rel)
                 up = "../" * rel.count("/")
                 parent = os.path.dirname(path)
                 if kind in ("absent", rel) or os.path.islink(parent) or not os.path.isdir(parent):
                     continue
-                if kind == "file" or kind == "there" and rel.endswith(".md"):
+                if kind == "file" or kind == "there" and rel not in init.FOLDERS:
                     e.write(rel, "own\n")
                 elif kind == "there":
                     os.mkdir(path)
-                elif rel != "AGENTS.md" or not os.path.isdir(os.path.join(e.proj, kind)):
-                    os.symlink(up + kind, path)  # an AGENTS.md that is a folder is named after the tree is laid out
+                elif rel in init.FOLDERS + ("CLAUDE.md",) or not os.path.isdir(os.path.join(e.proj, kind)):
+                    os.symlink(up + kind, path)  # AGENTS.md or .gitignore a folder: named after the tree is laid out
             before, out = whole(e.tmp.name), os.path.join(e.tmp.name, "out")
             code, printed = e.init("--yes")
             after = whole(e.tmp.name)
@@ -924,17 +949,19 @@ class BlockedPaths(unittest.TestCase):
 
     @marks.slow
     @settings(max_examples=marks.examples(200, 60), deadline=None)
-    @given(st.tuples(*[KIND] * 6))
-    @example(("absent", "f", "absent", "absent", "absent", "absent"))
-    @example(("absent", "absent", "absent", "absent", "CLAUDE.md", "absent"))
+    @given(st.tuples(*[KIND] * 7))
+    @example(("absent", "f") + ("absent",) * 5)
+    @example(("absent",) * 4 + ("CLAUDE.md", "absent", "absent"))
+    @example(("there", "absent", "CLAUDE.md") + ("absent",) * 4)
+    @example(("there", "absent", "absent", "CLAUDE.md") + ("absent",) * 3)
     def test_blocked_paths_property(self, kinds):
-        """A path blocked by a file; Rules through a link to a new file: a refused init changes nothing, and after a
-        finished one a second init changes nothing."""
+        """A path blocked by a file; Rules through a link to a new file; A link to a path init lays out:
+        a refused init changes nothing, and after a finished one a second init changes nothing."""
         self.check(kinds)
 
     def test_init_without_the_folder_check_fails_the_property(self):
         with mock.patch.object(project_settings, "folder_refusal", lambda *a: None), self.assertRaises(AssertionError):
-            self.check(("absent", "f", "absent", "absent", "absent", "absent"))
+            self.check(("absent", "f") + ("absent",) * 5)
 
 
 class ProjectRules(unittest.TestCase):
