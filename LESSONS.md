@@ -213,6 +213,8 @@ Line in `AGENTS.md` until 2026-11-26: Every edge form of an input (digits, a clo
 
 Line in `AGENTS.md` until 2026-11-21: An input check covers the edge forms of its input (digits, a closed stdin, line endings, links, escaping, non-blocking reads, a text longer than the screen) at one point every reader passes, a limit on a foreign call (its whole time with the name lookup, once a day) holds at one point every caller passes, and a read moved into a helper keeps every error its old caller caught.
 
+Refined on 2026-12-27 (fix-heredoc-marker-time): many items in one input are an edge form too. The heredoc reader read the line again from its start for every marker, so 8,000 markers took 16 s and more and the host ended the hook; a reader carries its state from one item to the next, and its time is tested at thousands of items. The line said "over-long text, a backtracking run" before.
+
 ### removed-requirement-tests
 
 Before a stand or test of a removed requirement is deleted, every check it holds for a requirement that stays moves into a kept test.
