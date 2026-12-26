@@ -227,10 +227,20 @@ def files(root, top):
 def plan(root):
     """({path under solo-sdd/: bytes}, counts, notes) for the openspec/ folder of root."""
     src, config, analyze = (source(root, "openspec" + n) for n in ("", "/config.yaml", "/analyze.md"))
-    out, notes = {}, []
+    dirs = lambda p: [d for d in sorted(p.iterdir()) if d.is_dir()] if p.is_dir() else []
+    out, notes, count, left = {}, [], {}, ()
     for part in ("specs", "changes"):
-        for rel in files(root, "openspec/" + part):
-            if pathlib.PurePosixPath(rel).name != SKIP:
+        found = files(root, "openspec/" + part)  # checks the links before anything under the folder is read
+        if part == "changes":
+            texts = [r for r in found if r.lower().endswith(".md")]
+            for top in ("", "archive/"):
+                names = [top + d.name + "/" for d in dirs(src / part / top) if top or d.name != "archive"]
+                bare = tuple(n for n in names if not any(r.startswith(n) for r in texts))
+                count[top] = len(names) - len(bare)
+                left += bare
+            notes += ["left out openspec/changes/%s: no Markdown file" % settings.shown(n[:-1]) for n in left]
+        for rel in found:
+            if not rel.startswith(left) and pathlib.PurePosixPath(rel).name != SKIP:
                 out["%s/%s" % (part, rel)] = (src / part / rel).read_bytes()
     for meta in sorted((src / "changes").rglob(SKIP)):
         prop = "changes/%s/proposal.md" % meta.parent.relative_to(src / "changes").as_posix()
@@ -242,10 +252,8 @@ def plan(root):
     out["project.md"] = project_text(config.read_text(encoding="utf-8-sig") if config.is_file() else "").encode("utf-8")
     if analyze.is_file():
         out["analyze.md"] = analyze.read_bytes()
-    dirs = lambda p: [d for d in sorted(p.iterdir()) if d.is_dir()] if p.is_dir() else []
     counts = (len([d for d in dirs(src / "specs") if (d / "spec.md").is_file()]),
-              len([d for d in dirs(src / "changes") if d.name != "archive"]),
-              len(dirs(src / "changes" / "archive")))
+              count[""], count["archive/"])
     return out, counts, notes
 
 

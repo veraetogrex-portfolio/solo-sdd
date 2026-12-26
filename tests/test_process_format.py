@@ -531,6 +531,57 @@ class CommentsInASpecProperty(unittest.TestCase):
         self.assertEqual(counted["main"], old + [n for n in new if n != "M0"], (main, delta))
 
 
+FENCED = {"solo-sdd/specs/bar/spec.md": MAIN.replace("# foo", "# bar"), "solo-sdd/changes/demo/specs/foo/spec.md": DELTA,
+          "solo-sdd/changes/demo/proposal.md": PROPOSAL, "solo-sdd/changes/demo/verification.md": VERIFICATION,
+          "solo-sdd/changes/demo/tasks.md": TASKS}
+
+
+def fence_reported(rel, sign, length, indent, closing):
+    """The property: an artifact with a fence at its end has one error, with its line, exactly when nothing closes it."""
+    close = {"none": "", "shorter": sign * (length - 1), "other sign": ("~" if sign == "`" else "`") * length,
+             "equal": sign * length, "longer": sign * (length + 2)}[closing]
+    text = FENCED[rel] + "\n" + indent + sign * length + "\n## Hidden\n" + indent + close + "\n"
+    line = FENCED[rel].count("\n") + 2
+    want = [] if closing in ("equal", "longer") else [(rel, "unclosed code fence", "line %d" % line)]
+    with tempfile.TemporaryDirectory() as t:
+        valid_tree(t)
+        write(t, rel, text)
+        got = pf.validate(pathlib.Path(t) / "solo-sdd")
+    assert got == want, (got, want)
+
+
+class AnUnclosedCodeFenceIsRefused(Base):
+    """Requirement: An unclosed code fence is refused."""
+    FOO = "solo-sdd/changes/demo/specs/foo/spec.md"
+
+    def test_a_fence_after_a_scenario_and_its_archive(self):
+        text = DELTA + "\n```\n\n## MODIFIED Requirements\n\n" + REQ % ("Y", "do z")
+        put_change(self.root, "demo", **{"specs/foo/spec.md": text, "tasks.md": TASKS.replace("- [ ] 1.1", "- [x] 1.1"),
+                                         "verification.md": VERIFICATION + "\n## Result\n\nRan.\n"})
+        want = "%s: unclosed code fence: line %d\n" % (self.FOO, DELTA.count("\n") + 2)
+        code, out = cli(self.root, "demo")
+        self.assertEqual(code, 1)
+        self.assertIn(want, out)
+        before = snapshot(self.root)
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(pc.run(["archive", "demo", "--yes"], self.root), 1)
+        self.assertIn(want, said.getvalue())
+        self.assertEqual(snapshot(self.root), before)
+
+    @settings(max_examples=150, deadline=None)
+    @given(st.sampled_from(sorted(FENCED)), st.sampled_from("`~"), st.integers(3, 6), st.sampled_from(["", "  ", "\t"]),
+           st.sampled_from(["none", "shorter", "other sign", "equal", "longer"]))
+    def test_an_unclosed_code_fence_is_refused(self, rel, sign, length, indent, closing):
+        fence_reported(rel, sign, length, indent, closing)
+
+    def test_mutation_no_check_of_one_artifact_fails(self):
+        real = pf.open_fence
+        for rel in FENCED:
+            with self.subTest(rel), mock.patch.object(pf, "open_fence", lambda l, r: [] if r == rel else real(l, r)):
+                with self.assertRaises(AssertionError):
+                    fence_reported(rel, "`", 3, "", "none")
+
+
 class Output(Base):
     def test_without_openspec(self):
         self.assertEqual(cli(self.root, "--all", path="/usr/bin:/bin"), (0, "0 errors\n"))
