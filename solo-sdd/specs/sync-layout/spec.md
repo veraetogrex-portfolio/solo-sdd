@@ -183,3 +183,18 @@ Every removal of recorded copies SHALL take a copy as gone only when the system 
 #### Scenario: Purge with a closed folder
 - **WHEN** a recorded copy lies in a folder with mode 000, and `solo-sdd uninstall --purge` runs
 - **THEN** exit 1 with `fail purge: <path> not reached`, the state file and `backup/` stay, and a repeat after the folder is opened removes the copy and the data
+
+### Requirement: A retired copy that cannot be deleted
+When a recorded copy that the current version no longer lays out equals its last layout and the system refuses to delete it, `sync.py push`, `solo-sdd install` and `solo-sdd update` SHALL print a `kept` line with the path, `not deleted` and the system's reason, keep its record and exit 1. The other copies are laid out.
+
+#### Scenario: A folder without the write right
+- **WHEN** a recorded retired copy (`~/.local/bin/openspec-after-update.py`) equals its last layout, its folder has mode 555, every copy the map lays there is up to date, and `sync.py push` runs
+- **THEN** exit 1, the line has the path, `not deleted` and `Permission denied` and no `not readable`, the record stays, and a repeat after the folder gets mode 755 removes the copy and the record with exit 0; `solo-sdd install` and `solo-sdd update` in that state give the same line and exit 1
+
+#### Scenario: Another copy is missing
+- **WHEN** the same folder has mode 555, a copy the map lays in another folder is missing, and `sync.py push` runs
+- **THEN** the missing copy is laid out in the same run, exit 1
+
+#### Scenario: An edited retired copy
+- **WHEN** the same copy was edited in place and `sync.py push` runs
+- **THEN** the `kept` line names the drift and the exit code is 0, as before
