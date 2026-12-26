@@ -1,19 +1,19 @@
 ## ADDED Requirements
 
 ### Requirement: Replay copy without the later history
-A replay copy SHALL hold no reflog entry, ref or object that leads to a commit of the project that is not an ancestor of the base commit of the replayed change.
+A replay copy as `build_copy` leaves it, before `prepare`, SHALL hold no git object that is not reachable from the base commit of the replayed change, and no ref or reflog entry that names a commit other than the base commit and its ancestors.
 
 #### Scenario: The reflog
 - **WHEN** a copy is built for a change whose oracle commit is the tip of main, and `git log -g --all --format=%H` runs in it
-- **THEN** no printed hash is the oracle commit or a later one
+- **THEN** it prints at least one hash, and each printed hash is in `git rev-list <base>` of the project
 
 #### Scenario: The objects
-- **WHEN** `git cat-file --batch-all-objects --batch-check` lists the commits of the copy
-- **THEN** each of them is in `git rev-list <base>` of the project
+- **WHEN** `git cat-file --batch-all-objects --batch-check` lists the commits, trees and blobs of the copy
+- **THEN** each of them is in `git rev-list --objects <base>` of the project
 
 #### Scenario: The base history
 - **WHEN** `git log --format=%H` runs in the copy
-- **THEN** it prints the same hashes as `git log --format=%H <base>` in the project
+- **THEN** it prints the same hashes as `git log --format=%H <base>` in the project, a shallow project included
 
 ## MODIFIED Requirements
 

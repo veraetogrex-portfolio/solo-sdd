@@ -10,7 +10,8 @@ The cause: `global/sdd_eval.py:327` (the clone of main) and `:339` (`checkout -B
 
 ## What Changes
 
-- The copy has no reflog of the state before the base commit and no object of a commit that is not an ancestor of it.
+- The copy has no object that is not reachable from the base commit, and no ref or reflog entry of a commit other than the base and its ancestors.
+- A stand shows it on a temporary project.
 
 ## Capabilities
 
@@ -23,11 +24,13 @@ The cause: `global/sdd_eval.py:327` (the clone of main) and `:339` (`checkout -B
 
 - `global/sdd_eval.py`
 - `tests/test_sdd_eval.py`
+- `tests/stands/eval-copy-history.py`
 
 ## Out of Scope
 
 - A real paid replay.
 - What the executor can read outside the copy: the sandbox of the run.
+- Copies an earlier `setup` made: `run` and `compare` take them as before; a new `setup` into a new folder gives clean ones.
 
 ## Depends On
 
