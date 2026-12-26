@@ -386,7 +386,7 @@ def set_list(root, names, home=None):
         if why:
             print("%s; nothing changed" % why)
             return 1
-    return write_names(root, text, entries, LISTED, old, names, names)
+    return write_names(root, text, entries, LISTED, old if names else None, names, names)  # None: an empty line goes too
 
 
 def write_names(root, text, entries, key, names, new, listed, stale=False):

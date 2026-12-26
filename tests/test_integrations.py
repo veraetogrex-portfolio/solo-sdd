@@ -581,7 +581,7 @@ class TheListIsChangedThroughOnePath(Project):
         out = io.StringIO()
         with mock.patch.dict(os.environ, {"HOME": self.home}), contextlib.redirect_stdout(out):
             code = settings.run(["set", "integrations", "dup-scan"], self.root)
-        self.assertEqual((code, self.config()), (1, None))
+        self.assertEqual((code, os.path.exists(self.cfg)), (1, False))
         self.assertIn("~/.local/share/solo-sdd/integrations: not a folder", out.getvalue())
 
 

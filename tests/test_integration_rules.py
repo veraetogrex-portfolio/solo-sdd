@@ -241,6 +241,9 @@ class TheListIsChangedThroughOnePath(Project):
         enabled = self.read(self.agents)
         self.assertEqual(self.config("unset", "integrations")[0], 0)
         self.assertEqual((self.read(self.agents), self.read(self.cfg)), (before, b""))
+        self.put(self.cfg, "integrations:\n")
+        self.assertEqual(self.config("unset", "integrations")[0], 0)
+        self.assertEqual(self.read(self.cfg), b"")
         self.assertEqual(self.config("set", "integrations", "own")[0], 0)
         self.assertEqual((self.read(self.agents), self.read(self.cfg)), (enabled, b"integrations: own\n"))
 
@@ -555,7 +558,7 @@ def check_list_paths(config, start, ops):
         for op, arg in ops:
             before = read()
             if op == "set":
-                good, new = bool(arg) and all(n in NAMES for n in arg) and len(set(arg)) == len(arg), list(arg)
+                good, new = all(n in NAMES for n in arg) and len(set(arg)) == len(arg), list(arg)
             elif op == "unset":
                 good, new = True, []
             elif op == "enable":
