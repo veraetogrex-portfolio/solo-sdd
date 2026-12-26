@@ -90,7 +90,7 @@ The tracked files from the requirement No owner traces SHALL NOT contain the own
 - **THEN** it is allowed; `solo-sdd/specs/` is cleaned of it together with the change deltas
 
 ### Requirement: Referenced skills exist
-Every skill that `skills/*/SKILL.md`, `ALGORITHM.md` or `global/AGENTS.md` names in backquotes as `/name`, `plugin:name` or a hyphenated `name` SHALL be a git-tracked folder in `skills/` or be named in the optional tools list of `README.md` (for `plugin:name`, the plugin). `tests/test_public_tree.py` SHALL fail on any other and name the file, the line and the skill. Backquoted hyphenated words that are not skills (modes, commands, libraries) are listed in the test as such.
+Every skill that a Markdown file right in `skills/<name>/`, `ALGORITHM.md` or `global/AGENTS.md` names in backquotes as `/name`, `plugin:name` or a hyphenated `name` SHALL be a git-tracked folder in `skills/` or be named in the optional tools list of `README.md` (for `plugin:name`, the plugin). `tests/test_public_tree.py` SHALL fail on any other and name the file, the line and the skill. Backquoted hyphenated words that are not skills (modes, commands, libraries) are listed in the test as such.
 
 #### Scenario: An unshipped skill
 - **WHEN** `ALGORITHM.md` has the line "a disputed decision: `my-skill`" and there is no `skills/my-skill/`
@@ -103,6 +103,10 @@ Every skill that `skills/*/SKILL.md`, `ALGORITHM.md` or `global/AGENTS.md` names
 #### Scenario: An optional tool
 - **WHEN** `debug-profile` mentions `toolbox:trace`, and `README.md` lists toolbox among optional tools
 - **THEN** no finding
+
+#### Scenario: A step file
+- **WHEN** `skills/spec-next/closing.md` names `/my-skill`, and there is no `skills/my-skill/`
+- **THEN** the test fails and names `skills/spec-next/closing.md`, the line and `my-skill`
 
 ### Requirement: Denylist over main specs
 The local denylist check SHALL also cover the main specs under `solo-sdd/specs/`; archived changes SHALL stay unchecked as history.
@@ -131,7 +135,7 @@ The local denylist check SHALL also cover the main specs under `solo-sdd/specs/`
 - **THEN** `tests/test_public_tree.py` on the real tree ends with code 0
 
 ### Requirement: No unsourced citations
-`README.md`, `ALGORITHM.md`, `global/AGENTS.md` and `skills/*/SKILL.md` SHALL NOT cite an article, a talk, a paper or a post together with a date and without an `http` address on the same line; such a citation is replaced by the idea itself. `tests/test_public_tree.py` SHALL fail on such a line and name the file and the line.
+`README.md`, `ALGORITHM.md`, `global/AGENTS.md` and the Markdown files right in `skills/<name>/` SHALL NOT cite an article, a talk, a paper or a post together with a date and without an `http` address on the same line; such a citation is replaced by the idea itself. `tests/test_public_tree.py` SHALL fail on such a line and name the file and the line.
 
 #### Scenario: A dated article
 - **WHEN** `ALGORITHM.md` has a line citing "an article of 22.10.2026" with no address
@@ -144,6 +148,10 @@ The local denylist check SHALL also cover the main specs under `solo-sdd/specs/`
 #### Scenario: The idea without the citation
 - **WHEN** the rule of `ALGORITHM.md` step 7 is read after this change
 - **THEN** it keeps "every handoff between agents loses precision" and names no article
+
+#### Scenario: A dated article in a step file
+- **WHEN** `skills/spec-next/closing.md` cites "an article of 22.10.2026" with no address
+- **THEN** the test fails and names the file and the line
 
 ### Requirement: Escaped traces
 `tests/test_public_tree.py` SHALL decode the `\xXX`, `\uXXXX` and `\UXXXXXXXX` escapes of each line of a checked file before matching it, so a trace from the requirement No owner traces written with escapes is found and reported like the same trace in plain text.
