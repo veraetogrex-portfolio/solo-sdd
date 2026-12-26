@@ -1104,6 +1104,35 @@ class OwnerOnlyPaths(Base):
                 self.assertIn(f"not merged: head {path}: boom", r.stderr)
                 self.no_merge(e)
 
+    def test_settings_file_reached_through_a_link(self):
+        """Requirement: Settings file reached through a link: a row per scenario of merge; the stand
+        owner-gate-config-link.py proves A link to itself and Another file next to the target."""
+        cfg, target, on = "solo-sdd/config", "docs/settings", "worktree.prepare: true\n"
+        one = {cfg: "../docs/settings"}
+        chain, folder = {cfg: "../docs/a", "docs/a": "../set/b"}, {"solo-sdd": "process"}
+        left, at = {cfg: "../docs/../settings"}, {"docs/x": "", "settings": on}
+        for name, links, files, main, heads, hits in (
+                ("The target of a linked config", one, [target], {target: on}, {}, [target]),
+                ("A target that does not exist yet", one, [target], {}, {target: on}, [target]),
+                ("A chain, the end", chain, ["set/b"], {"set/b": on}, {}, ["set/b"]),
+                ("A chain, a link of the way, another letter case", chain, ["Docs/A"], {"set/b": on}, {}, ["Docs/A"]),
+                ("A linked folder", folder, ["process/config"], {"process/config": on}, {}, ["process/config"]),
+                ("A linked folder, another letter case", folder, ["Process/Config"], {"process/config": on}, {}, ["Process/Config"]),
+                ("The way made a folder", chain, ["set/b", "set/b/x"], {"set/b": on}, {"set/b/x": ""}, ["set/b", "set/b/x"]),
+                ("A link in place of the folder", chain, ["set"], {"set/b": on}, {"set": ("120000", "x")}, ["set"]),
+                ("A folder the link leaves, a link in its place", left, ["docs"], at, {"docs": ("120000", "x/y")}, ["docs"]),
+                ("A folder the link leaves, its last file", left, ["docs/x"], at, {}, ["docs/x"]),
+                ("A folder the link leaves, its first file", left, ["docs/x"], {"settings": on}, {"docs/x": ""}, ["docs/x"]),
+                ("A folder the link leaves, another edit", left, ["docs/x"], at, {"docs/x": "new"}, []),
+                ("An asterisk in the name of the target", {cfg: "../docs/a*"}, ["docs/a*/x", "docs/ab"], {"docs/a*": on}, {}, ["docs/a*/x"]),
+                ("A link out of the folder", {cfg: "../../out"}, ["README.md", "out"], {"../out": on}, {}, [])):
+            with self.subTest(name):
+                e, r = self.linked(links, files, main, heads)
+                if hits:
+                    self.waits(e, r, *hits)
+                else:
+                    self.assertEqual((r.returncode, len(self.puts(e))), (0, 1), r.stdout + r.stderr)
+
     def test_carried_other_spelling_of_agents(self):
         """Requirement: Owner check of other path spellings: a carried file asks before the merge and before the transfer."""
         with tempfile.TemporaryDirectory() as d:
@@ -1145,7 +1174,58 @@ RESPELL = [lambda s: NFD(s).upper(), lambda s: NFD(s).lower(), lambda s: NFD(s).
            functools.partial(unicodedata.normalize, "NFC")]
 
 
+LINKED = ["a", "b", "docs", "docs/x", "docs/y", "set", "set/b", "process/config", "solo-sdd"]
+TARGETS = [up + x for x in LINKED for up in ("", "docs/../", "../main/", "MAIN/")] + ["process", "../out", "/nonexistent/x"]
+
+
 class OwnerGateProperty(unittest.TestCase):
+    @settings(max_examples=400, deadline=None)
+    @given(st.sampled_from(TARGETS), st.dictionaries(st.sampled_from(LINKED), st.none() | st.sampled_from(TARGETS)))
+    @example("a", {"a": "docs/x", "docs/x": "set/b", "set/b": None})  # red on a walk that stops after the first link
+    @example("docs/../a", {"a": None, "docs/x": None})
+    @example("docs/../a", {"a": None, "docs/x": None, "docs/y": "solo-sdd"})  # a link to a folder keeps docs
+    @example("a", {"solo-sdd": "process", "process/config": None})
+    @example("a", {"a": "b", "b": "a"})
+    def test_settings_file_reached_through_a_link_property(self, target, layout):
+        """Requirement: Settings file reached through a link. The oracle opens the file before and after a deletion."""
+        with tempfile.TemporaryDirectory() as d:
+            main = os.path.join(os.path.realpath(d), "main")
+            pathlib.Path(d, "out").write_text("dispatch.limit: 1\n")
+
+            def build(without=None):
+                """The tree as git checks it out, a folder only for its files; the names in it and what an open reads."""
+                shutil.rmtree(main, True)
+                os.mkdir(main)
+                made = []
+                for i, (name, to) in enumerate([*sorted(layout.items()), ("solo-sdd/config", target)]):
+                    path = os.path.join(main, name)
+                    if any(name.startswith(x + "/") or x.startswith(name + "/") for x in made):
+                        continue
+                    made.append(name)
+                    if name == without:
+                        continue
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    if to is None:
+                        pathlib.Path(path).write_text(f"dispatch.limit: {i + 2}\n")
+                    else:
+                        os.symlink(to.replace("MAIN", main) if to[0] in "M/" else "../" * name.count("/") + to, path)
+                try:
+                    return made, pathlib.Path(main, "solo-sdd/config").read_text()
+                except OSError:
+                    return made, None
+            names, before = build()
+            changed = {x for x in names if build(x)[1] != before}
+            build()
+            try:
+                hits = {x for x in names if sp.settings_hits(main, [x], lambda f: None)}
+            except OSError:  # a loop or a folder: broken settings, the caller refuses
+                self.assertIsNone(before)
+                return
+            self.assertEqual(sp.settings_hits(main, ["out", "nonexistent/x"], lambda f: None), [])
+            self.assertLessEqual(changed, hits)
+            if before is not None:
+                self.assertEqual(hits, changed)
+
     @settings(max_examples=200, deadline=None)
     @given(prefix=st.lists(st.text(alphabet="ab.-_", min_size=1, max_size=3), min_size=1, max_size=3),
            rest=st.lists(SEG, min_size=1, max_size=4), seg=st.text(alphabet="ab.-_", min_size=1, max_size=3),
@@ -1845,6 +1925,30 @@ class LandOwnerPaths(ShipLand):
                 self.assertIn("CLAUDE.md (worktree.prepare)", r.stdout + r.stderr)
                 self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
                 self.assertEqual((self.main / "CLAUDE.md").read_text(), "# p\n")
+
+    def test_land_settings_through_a_link(self):
+        """Requirement: Settings file reached through a link, scenarios The target of a linked config (land) and A carried
+        target."""
+        old, new = "worktree.paths: docs/\n", "worktree.paths: docs/\nworktree.prepare: true\n"
+        self.put(self.main, ".git/info/exclude", "docs/\nsolo-sdd/\n")
+        for d in (self.main, self.wt):
+            self.put(d, "docs/settings", old)
+            (d / "solo-sdd").mkdir()
+            (d / "solo-sdd/config").symlink_to("../docs/settings")
+        self.put(self.wt.parent, self.wt.name + ".base/docs/settings", old)  # the snapshot of the setup
+        e = self.mk(files_json=[frow("docs/settings")])
+        r = self.land(e)
+        self.assertEqual(r.returncode, 8, r.stdout + r.stderr)
+        self.assertIn("waits for the owner: docs/settings", r.stdout)
+        self.put(self.wt, "docs/settings", new)
+        for state, how, code, text in (("OPEN", "squash", 8, old), ("MERGED", "squash", 7, old), ("MERGED", "--after-merge", 0, new)):
+            with self.subTest("A carried target", state=state, how=how):
+                e = self.mk(files_json=[frow("feature.txt")], view_json=[dict(OPEN, headRefOid=self.head(), state=state, title="T")])
+                r = self.land(e, how)
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                self.assertRegex(r.stdout + r.stderr, "(waits for the owner|transport carries owner paths): .*docs/settings")
+                self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
+                self.assertEqual((self.main / "docs/settings").read_text(), text)
 
     def test_land_owner_path(self):
         e = self.mk(files_json=[frow(".github/workflows/ci.yml")])

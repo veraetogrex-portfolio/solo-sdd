@@ -19,7 +19,7 @@ The cause: `global/sdd_pr.py:1003` (`settings_hits`) names the settings file onl
 
 ## Impact
 
-`global/sdd_pr.py`, `tests/test_sdd_pr.py`, `tests/stands/owner-gate-config-link.py`, `tests/affected.json`
+`global/sdd_pr.py`, `tests/test_sdd_pr.py`, `tests/stands/owner-gate-config-link.py`
 
 ## Out of Scope
 
