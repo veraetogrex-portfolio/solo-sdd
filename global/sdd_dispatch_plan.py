@@ -11,8 +11,10 @@ Ready: no CLAIM or WAITING, no branch <delivery.branch-prefix><id> (default chan
 (otherwise the reason «not committed»: a worktree made from a commit would not see it).
 In pr mode (delivery.mode) with a remote origin, «not pushed»: the folder has local commits origin/<main> lacks and another
 text than there (a worktree starts from origin/<main>); <main> is delivery.base, else origin/HEAD, else the current branch.
+There too, «closed on origin/<main>: update the local branch»: origin/<main> has removed the folder, no local commit on it is
+absent there.
 A git call that failed: «git failed: git <subcommand>», the first of branch, worktree, status, the push check, check-ignore.
-Reasons in order: «git failed», branch («not merged»), CLAIM, WAITING, «not committed», «not pushed», dependencies.
+Reasons in order: «git failed», branch («not merged»), CLAIM, WAITING, «not committed», «not pushed» or «closed on origin/<main>», dependencies.
 Dependencies: a name that is neither an open change nor archived is «unknown dependency: <name>»
 («(a spec, not a change)» if <root>/specs/<name> exists), then after «; » «depends on <open ones>».
 The value none, -, — (any case, with .,:; after it) first in the Depends On item means no dependencies.
@@ -693,10 +695,11 @@ def uncommitted(main, cid):
 
 
 def unpushed(main, cid, base=""):
-    """The change folder has local commits that origin/<main> lacks and another text than there; <main> is base
-    (delivery.base), else the branch of origin/HEAD, else the current one. Without origin, False."""
+    """The waiting reason of the push check, or "": «not pushed» when the change folder has local commits that
+    origin/<main> lacks and another text than there, «closed on origin/<main>» when it has none and the folder is gone
+    there. <main> is base (delivery.base), else the branch of origin/HEAD, else the current one. Without origin, ""."""
     if "origin" not in run_git(main, "remote").stdout.split():
-        return False
+        return ""
     if not base:
         head = run_git(main, "symbolic-ref", "-q", "refs/remotes/origin/HEAD", no=(1,)).stdout.strip()
         base = head[len("refs/remotes/origin/"):]
@@ -704,11 +707,17 @@ def unpushed(main, cid, base=""):
         base = run_git(main, "symbolic-ref", "-q", "HEAD", no=(1,)).stdout.strip()[len("refs/heads/"):]
     ref = "refs/remotes/origin/" + base
     if not base or run_git(main, "rev-parse", "--verify", "-q", ref, no=(1,)).returncode:
-        return True
+        return "not pushed"
     path = process_root(main) + "/changes/" + cid
     # a squash merge leaves the local commits with the same text; a remote that is ahead, another text without commits
-    return bool(run_git(main, "rev-list", "-1", ref + "..HEAD", "--", path).stdout.strip()
-                and run_git(main, "diff", "--quiet", ref, "HEAD", "--", path, no=(1,)).returncode)
+    if not run_git(main, "diff", "--quiet", ref, "HEAD", "--", path, no=(1,)).returncode:
+        return ""
+    if run_git(main, "rev-list", "-1", ref + "..HEAD", "--", path).stdout.strip():
+        return "not pushed"
+    # the texts differ, so a folder absent there is one HEAD has
+    if run_git(main, "ls-tree", ref, "--", path).stdout.strip():
+        return ""
+    return "closed on origin/%s: update the local branch" % base
 
 
 def ignored_artifacts(main):
@@ -733,7 +742,7 @@ def git_state(main, cid, values):
     try:
         return {"branch": has_branch(main, cid, prefix), "worktree": worktree_of(main, cid, prefix),
                 "uncommitted": uncommitted(main, cid),
-                "unpushed": values["delivery.mode"][0] == "pr" and unpushed(main, cid, values["delivery.base"][0])}
+                "unpushed": unpushed(main, cid, values["delivery.base"][0]) if values["delivery.mode"][0] == "pr" else ""}
     except GitFailed as e:
         return {"branch": False, "git_failed": str(e)}
 
@@ -860,7 +869,7 @@ def plan(changes, archived, limit, running=(), specs=(), waiting=(), prefix="cha
         elif c.get("uncommitted"):
             waits.append((cid, "not committed"))
         elif c.get("unpushed"):
-            waits.append((cid, "not pushed"))
+            waits.append((cid, c["unpushed"]))
         elif miss:
             unknown = [d + (" (a spec, not a change)" if d in specs else "") for d in miss if d not in changes]
             opened = [d for d in miss if d in changes]
