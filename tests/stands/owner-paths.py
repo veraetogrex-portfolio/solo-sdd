@@ -67,6 +67,8 @@ elif a[:2] == ["pr", "checks"]:
 elif a[:1] == ["api"] and "/compare/" in a[1]:
     sha = a[1].split("...")[1]
     print(git("--git-dir", bare, "rev-list", "--count", sha + "..main").stdout.strip())
+elif a[:1] == ["api"] and "/git/trees/" in a[1]:
+    print("100644")
 elif a[:1] == ["api"] and "/contents/AGENTS.md?ref=" in a[1]:
     r = git("--git-dir", bare, "show", a[1].split("?ref=")[1] + ":AGENTS.md")
     if r.returncode:

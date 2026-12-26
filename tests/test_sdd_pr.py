@@ -116,6 +116,9 @@ elif a[:1] == ["api"]:
         f = f if os.path.exists(f) else d + "/main/AGENTS.md"
         sys.stdout.buffer.write(open(f, "rb").read() if os.path.exists(f) else b"")
         sys.exit(0)
+    if "/git/trees/" in a[1]:  # the mode of the head AGENTS.md
+        print(open(d + "/mode.txt").read() if os.path.exists(d + "/mode.txt") else "100644")
+        sys.exit(0)
     if "/code-scanning/" in a[1]:
         cf = sc("alertsfail.json")
         if cf:  # like gh api: the response body in stdout, "gh: <text> (HTTP <code>)" in stderr
@@ -985,6 +988,12 @@ class OwnerOnlyPaths(Base):
                     self.waits(e, r, hit)
                 else:
                     self.assertEqual((r.returncode, len(self.puts(e))), (0, 1), r.stdout + r.stderr)
+        for mode, code, out in (("120000", 8, "waits for the owner: AGENTS.md (not a regular file)"), ("", 1, "")):
+            with self.subTest("A link in place of AGENTS.md", mode=mode):
+                e, r = self.gate([frow("AGENTS.md", "@@ -1 +1 @@\n-a\n+b\n")], None, head_txt="docs/rules.md", mode_txt=mode)
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                self.assertIn(out, r.stdout)
+                self.no_merge(e)
         for text, config, hits in ((only, "", ["agents.md"]), (only, "worktree.prepare: true\n", ["agents.md"]), ("# p\n", "", [])):
             with self.subTest("Another spelling of AGENTS.md", text=text, config=config), tempfile.TemporaryDirectory() as d:
                 pathlib.Path(d, "AGENTS.md").write_text(text)

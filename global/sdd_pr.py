@@ -1041,9 +1041,14 @@ def agents_twins(text, files):
     return twins if twins and (owner_rule(text) or agents_items(text)) else []
 
 
+NOT_A_FILE = object()  # a head AGENTS.md that is a link, a submodule or a folder: what it leads to is not in its own text
+
+
 def agents_hits(main, text, other):
     """Hits of the AGENTS.md text a change brings (None: absent) against text, the main one: the «Owner only:» item by
     its label, any other item by the keys whose value differs, except those the main settings file overrides."""
+    if other is NOT_A_FILE:
+        return ["AGENTS.md (not a regular file)"]
     old, new = agents_items(text), agents_items(other or "")
     keys = {k for k in {*old, *new} if old.get(k) != new.get(k)}
     owner = "delivery.owner-only" in keys or owner_rule(other) != owner_rule(text)  # an edit without a new path too
@@ -1141,7 +1146,7 @@ def plan_run(main, wt):
 
 def owner_paths(main, files, wt, head, plan, touched=False):
     """The owner check of merge, land and land-local: the paths that wait for the owner; empty means merge is allowed.
-    files: the changed paths, old names too. head() gives the AGENTS.md text of the head commit (None: absent), asked only
+    files: the changed paths, old names too. head() gives the AGENTS.md text of the head commit (None: absent, NOT_A_FILE), asked only
     when files name AGENTS.md. plan() runs `sdd-worktree.py plan`, asked only with wt. touched: the diff itself shows an
     edit of the «Owner only:» item. An unsafe path, broken settings, a failed head or plan raise ValueError or OSError:
     nothing merges."""
@@ -1173,12 +1178,18 @@ def owner_paths(main, files, wt, head, plan, touched=False):
 
 
 def head_agents(repo, sha):
-    """AGENTS.md of the PR head, None when the head has none; bytes that are not UTF-8 are replaced."""
+    """AGENTS.md of the PR head, None when the head has none; bytes that are not UTF-8 are replaced. The contents answer
+    does not tell a link, the tree does."""
     p = sh("gh", "api", f"repos/{repo}/contents/AGENTS.md?ref={sha}", "-H", "Accept: application/vnd.github.raw",
            encoding="utf-8", errors="replace")
     if p.returncode and "HTTP 404" not in p.stderr:
         raise ValueError("head AGENTS.md: " + ((p.stderr or p.stdout).strip() or f"code {p.returncode}"))
-    return None if p.returncode else p.stdout
+    if p.returncode:
+        return None
+    t = sh("gh", "api", f"repos/{repo}/git/trees/{sha}", "--jq", '.tree[] | select(.path == "AGENTS.md") | .mode')
+    if t.returncode or not t.stdout.strip():
+        raise ValueError("head AGENTS.md: mode: " + (t.stderr.strip() or "no answer"))
+    return p.stdout if t.stdout.startswith("100") else NOT_A_FILE
 
 
 def owner_gate(repo, n, main, wt, sha):

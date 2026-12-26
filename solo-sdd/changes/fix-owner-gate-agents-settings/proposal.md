@@ -28,6 +28,7 @@ The cause: `global/sdd_pr.py:1122-1123`, `:1087` and `:999` (`above` holds the f
 
 - `solo_sdd/settings.py` (the source of the shared settings block)
 - `global/sdd_pr.py`
+- `global/sdd_dispatch.py`
 - `global/sdd_worktree.py`
 - `global/sdd_dispatch_plan.py`
 - `global/work_hooks.py`
@@ -45,6 +46,7 @@ The cause: `global/sdd_pr.py:1122-1123`, `:1087` and `:999` (`above` holds the f
 - The changes `fix-stale-stands` and `fix-release-tool-pins`, which run next to this one.
 - Settings of `solo-sdd/project.md` (`Mode:`, `Language:`).
 - `agents.md` added to a main folder whose `AGENTS.md` is absent or gives no setting, and a path below `agents.md`.
+- A main `AGENTS.md` that is a link, whose target a change edits; a merge of texts that gives a setting neither side gives.
 - A pattern with `*` whose match is a file: the list of files gives no kind.
 
 ## Depends On

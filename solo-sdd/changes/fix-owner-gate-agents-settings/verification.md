@@ -31,3 +31,8 @@ none needed.
 - analyze: whether `checklist.<name>.paths` follows the path below -> it does, one function and one rule, as for the folders above.
 - analyze (repeat `Analyze:`, 2026-12-26): the scenario of an unreadable main file contradicted the settings check and the main requirement Owner-only paths gate -> both reworded, the gate requirement MODIFIED; `tests/stands/owner-paths.py` expected the old result of a widened "Paths:" -> in task 1.3.
 - analyze: a branch cut before the main folder's item changed asks the owner when it edits `AGENTS.md` at all -> kept, "Owner only:" behaves so today and refreshing the branch from main ends it.
+- Review, round 1, Important: `land-local` read a head `AGENTS.md` that is a link as the link's text, so a link to a file with "Prepare:" was merged -> a head `AGENTS.md` that is not a regular file is a hit; for GitHub its mode is read from the tree, since the contents answer does not tell a link. A scenario is added.
+- Review, round 1, Important: no check was left of the merge `land-local` undoes with code 8 -> a test of the scenario A settings file main tracks.
+- Review, round 1, Nit: a branch only behind a changed main item asks the owner when it edits `AGENTS.md` -> kept, the same decision as above.
+- Review, round 1, Nit: two rows of the docs -> fixed.
+- Review, Pre-existing, for the next batch: a main `AGENTS.md` that is a link and a change that edits its target; a merge of texts that gives a setting neither side gives (the item under a heading main renames to `## Working copy`), which a comparison of the settings before and after the merge would close; `agents.md` added where the main file is absent or gives no setting, and a path below it.

@@ -469,6 +469,36 @@ class LandTest(LandBase):
         self.assert_waits(self.land(), "waits for the owner: AGENTS.md (worktree.paths)", head)
         self.assertFalse(os.path.exists(os.path.join(self.main, "notes")))
 
+    def test_link_in_place_of_agents_waits(self):
+        # Requirement: Owner check of settings in AGENTS.md, scenario A link in place of AGENTS.md
+        self.put(self.main, "docs/rules.md", "## Working copy\n\n- Prepare: `sh x.sh`\n")
+        g(self.main, "add", "-A")
+        g(self.main, "commit", "-q", "-m", "rules")
+        self.make_change()
+        os.unlink(os.path.join(self.wt, "AGENTS.md"))
+        os.symlink("docs/rules.md", os.path.join(self.wt, "AGENTS.md"))
+        g(self.wt, "add", "-A")
+        g(self.wt, "commit", "-q", "-m", "link")
+        self.assert_waits(self.land(), "AGENTS.md (not a regular file)", g(self.main, "rev-parse", "HEAD"))
+
+    def test_carried_copy_of_a_tracked_config_undoes_the_merge(self):
+        # Requirement: Owner check right before the transfer, scenario A settings file main tracks (land-local): only
+        # the check after the merge sees it
+        self.put(self.main, "solo-sdd/project.md", "# p\n")  # the process root: transport carries solo-sdd/
+        g(self.main, "add", "-A")
+        g(self.main, "commit", "-q", "-m", "p")
+        self.make_change()
+        self.put(self.wt, "solo-sdd/.gitignore", "*\n")
+        self.put(self.wt, "solo-sdd/config", "delivery.owner-only: nothing\n")
+        self.put(self.main, "solo-sdd/config", "dispatch.limit: 3\n")
+        g(self.main, "add", "-A")
+        g(self.main, "commit", "-q", "-m", "config")
+        head = g(self.main, "rev-parse", "HEAD")
+        self.assert_waits(self.land(), "waits for the owner: solo-sdd/config", head)
+        self.assertIn("merge", g(self.main, "reflog"))
+        with open(os.path.join(self.main, "solo-sdd/config"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "dispatch.limit: 3\n")
+
     def test_owner_path_of_the_main_config_waits(self):
         # Requirement: Owner-only paths gate (land-local): the main folder's delivery.owner-only, not the worktree's
         self.make_change(rel="deploy/prod.yml")
