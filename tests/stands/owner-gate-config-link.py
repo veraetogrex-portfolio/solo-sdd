@@ -80,6 +80,8 @@ def run(tmp):
             raise RuntimeError("setup: " + setup.stderr)
         write(wt / "feature.txt", "the change\n")
         for name, text in edits.items():
+            if (wt / name).parent.is_file():  # a folder in place of the file
+                (wt / name).parent.unlink()
             write(wt / name, text)
         g(wt, "add", "-A")
         g(wt, "commit", "-qm", "the change")
@@ -103,6 +105,8 @@ def run(tmp):
          (8, wait + "set/b\n", OLD)),
         ("A linked folder", {"solo-sdd": "process"}, {"process/config": OLD}, {"process/config": NEW}, "",
          (8, wait + CFG + "\n", OLD), (8, "process/config", OLD)),
+        ("The way replaced by a folder", one, target, {"docs/settings/x": "x\n"}, "", (1, "not merged: ", OLD),
+         (8, wait + "docs/settings, docs/settings/x\n", OLD)),
         ("A carried target", one, {"docs/settings": paths}, {"docs/settings": paths + NEW}, "docs/\n",
          (0, "merged ", paths + NEW), (8, wait + "docs/settings\n", paths)),
         ("A link out of the folder", {CFG: "../../out"}, {"../out": OLD}, {"README.md": "two\n"}, "", merged, merged),

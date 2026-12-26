@@ -32,3 +32,6 @@ not needed: nothing outside the repository is used
 - analyze: `tests/affected.json` in Impact had no task → dropped: its entry for `tests/stands/` covers the new stand.
 - the folder check counted no link to a folder as a file that keeps the folder, so an edit next to it was a false hit (found by the property test) → it counts one now, for `AGENTS.md` too: the function is shared.
 - "fails on the current code" of task 1.2 was shown by turning the walk of the settings file off: 13 rows fail; the property test fails on a walk that stops after the first link.
+- review round 1, Important: a way made a folder or a loop gave code 1 with a raw OS error in `land` and `land-local` → the paths already named are kept, code 8; an error with no path named stays code 1. Rows in the stand and in the `land` test.
+- review round 1, Nit: a walk of more than 1000 steps was cut though the system opens such a path → the walk counts links (40), not steps; a row.
+- review round 1, Nit: a failed read of the head for a file in a left folder is printed under "settings:" → dropped: the text names the file and the reason, and the code is 1 either way.

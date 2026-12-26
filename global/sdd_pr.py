@@ -1085,10 +1085,8 @@ def read_chain(main, name):
     folder the way leaves, and the file at the end. A path outside main is walked but left out: a change cannot edit it,
     though the way may come back."""
     root = os.path.realpath(main)
-    out, at, todo = [], root, name.split("/")
-    for _ in range(1000):  # a loop of links ends here
-        if not todo:
-            break
+    out, at, todo, links = [], root, name.split("/"), 0
+    while todo and links <= 40:  # a loop of links ends here: Linux opens a path of 40 links at most, macOS of 32
         part = todo.pop(0)
         path = os.path.dirname(at) if part == ".." else os.path.join(at, part) if part not in ("", ".") else at
         link = part not in ("", ".", "..") and os.path.islink(path)
@@ -1097,6 +1095,7 @@ def read_chain(main, name):
         if path.startswith(root + os.sep) and (link or not todo):
             out.append(os.path.relpath(path, root))
         if link:
+            links += 1
             target = os.readlink(path)
             at, todo = os.sep if os.path.isabs(target) else at, target.split("/") + todo
         else:  # main under another spelling or mount of its path is main
@@ -1261,8 +1260,12 @@ def owner_paths(main, files, wt, head, plan, touched=False):
         hits = settings_hits(main, files, head) + settings_hits(main, carried, lambda f: worktree_copy(wt, f))
     except (OSError, ValueError) as e:
         raise ValueError("settings: %s" % e)
-    if wt is not None and SETTINGS_FILE not in hits and carried_config(main, wt):  # also in a tree the plan leaves out
-        hits.append(SETTINGS_FILE)
+    try:
+        if wt is not None and SETTINGS_FILE not in hits and carried_config(main, wt):  # also in a tree the plan leaves out
+            hits.append(SETTINGS_FILE)
+    except OSError:  # a change that puts a folder or a loop on the way of a linked file: its paths are already named
+        if not hits:
+            raise
     if OWNER in found:  # the old item is not read, but its paths are not opened silently either: the owner decides
         hits.append(OLD_OWNER_HIT)
     if main:

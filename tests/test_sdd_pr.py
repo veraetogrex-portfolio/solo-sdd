@@ -1116,6 +1116,8 @@ class OwnerOnlyPaths(Base):
                 ("A target that does not exist yet", one, [target], {}, {target: on}, [target]),
                 ("A chain, the end", chain, ["set/b"], {"set/b": on}, {}, ["set/b"]),
                 ("A chain, a link of the way, another letter case", chain, ["Docs/A"], {"set/b": on}, {}, ["Docs/A"]),
+                ("A chain of long links", {cfg: "../" + "./" * 500 + "docs/a", "docs/a": "./" * 500 + "b"}, ["docs/b"], {"docs/b": on},
+                 {}, ["docs/b"]),
                 ("A linked folder", folder, ["process/config"], {"process/config": on}, {}, ["process/config"]),
                 ("A linked folder, another letter case", folder, ["Process/Config"], {"process/config": on}, {}, ["Process/Config"]),
                 ("The way made a folder", chain, ["set/b", "set/b/x"], {"set/b": on}, {"set/b/x": ""}, ["set/b", "set/b/x"]),
@@ -1940,6 +1942,14 @@ class LandOwnerPaths(ShipLand):
         r = self.land(e)
         self.assertEqual(r.returncode, 8, r.stdout + r.stderr)
         self.assertIn("waits for the owner: docs/settings", r.stdout)
+        with self.subTest("The way made a folder"):
+            (self.wt / "docs/settings").unlink()
+            self.put(self.wt, "docs/settings/x", "")
+            e = self.mk(files_json=[frow("docs/settings"), frow("docs/settings/x")])
+            r = self.land(e)
+            self.assertEqual(r.returncode, 8, r.stdout + r.stderr)
+            self.assertIn("waits for the owner: docs/settings, docs/settings/x", r.stdout)
+            shutil.rmtree(self.wt / "docs/settings")
         self.put(self.wt, "docs/settings", new)
         for state, how, code, text in (("OPEN", "squash", 8, old), ("MERGED", "squash", 7, old), ("MERGED", "--after-merge", 0, new)):
             with self.subTest("A carried target", state=state, how=how):
