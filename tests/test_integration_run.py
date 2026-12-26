@@ -444,6 +444,10 @@ class RecordKeyedByTheFilesThatRun(Project):
             self.reruns()
             self.reuses()
         self.assertEqual(self.check(), (1, "FAIL marker-check: no-such-tool not found\n"))  # Scenario: The tool is removed
+        self.integration("mode: gate\nrequires: no-such-tool\n", owner=True)
+        with mock.patch.dict(os.environ, {"PATH": bindir + os.pathsep + os.environ["PATH"]}):
+            self.reruns()
+        self.assertEqual(self.check(), (0, "SKIP marker-check: no-such-tool not found\n"))
 
     @marks.slow
     def test_record_keyed_a_file_in_a_subfolder(self):
@@ -465,6 +469,11 @@ class RecordKeyedByTheFilesThatRun(Project):
         os.unlink(self.script)
         os.symlink("v1.sh", self.script)
         os.symlink("loop", os.path.join(self.folder, "loop"))
+        os.symlink("../%s/v1.sh" % os.path.basename(self.folder), os.path.join(self.folder, "around"))
+        try:
+            write(os.path.join(os.fsencode(self.folder), b"\xff"), "")
+        except OSError:
+            pass  # a file system that takes only UTF-8 names
         self.reruns()
         self.reuses()
         os.unlink(self.script)
@@ -488,7 +497,17 @@ class RecordKeyedByTheFilesThatRun(Project):
             os.unlink(self.script)
             os.symlink(shared, self.script)
 
-        cases = [lambda: os.mkfifo(os.path.join(self.folder, "pipe")), linked_out]
+        def linked_out_and_back():
+            hop = os.path.join(self.tmp, "hop")
+            os.symlink(os.path.realpath(self.script), hop)
+            os.symlink(hop, os.path.join(self.folder, "back"))
+
+        def parent_after_a_name():  # here/.. is outside, though the text reads as inside
+            os.symlink(".", os.path.join(self.folder, "here"))
+            os.symlink("here/../check.sh", os.path.join(self.folder, "back"))
+
+        cases = [lambda: os.mkfifo(os.path.join(self.folder, "pipe")), linked_out, linked_out_and_back,
+                 parent_after_a_name]
         if os.geteuid():  # root reads everything
             cases += [closed_file, closed_folder]
         for case in cases:

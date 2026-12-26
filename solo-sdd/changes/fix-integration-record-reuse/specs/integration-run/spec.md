@@ -32,7 +32,7 @@ The key of a recorded result SHALL cover the relative path, the bytes and the ex
 - **THEN** both calls end, and the second prints `reused <hash>`
 
 ### Requirement: Folder that gives no reuse
-An integration folder with more than 1,000 entries (files, folders and links) or over 20 MiB of files, or one that holds a file or folder that cannot be read, a link that leads out of the folder, or an entry that is not a file, a folder or a link, SHALL give no reuse: its digest is recorded as `null` and matches nothing. The check SHALL never wait on such an entry.
+An integration folder with more than 1,000 entries (files, folders and links) or over 20 MiB of files, or one that holds a file or folder that cannot be read, a link whose target text leads out of the folder or has `..` after a name, or an entry that is not a file, a folder or a link, SHALL give no reuse: its digest is recorded as `null` and matches nothing. The check SHALL never wait on such an entry.
 
 #### Scenario: Too many files
 - **WHEN** the folder holds 1,001 files and the same call runs twice
@@ -49,6 +49,10 @@ An integration folder with more than 1,000 entries (files, folders and links) or
 #### Scenario: A linked script outside the folder
 - **WHEN** `check.sh` in the folder is a link to a file outside it, and that file is edited to exit 1 after a PASS
 - **THEN** the next call runs it and prints `FAIL <name>`, no `reused` line
+
+#### Scenario: A link out and back
+- **WHEN** a link in the folder points to a link outside it that points back to a file in the folder
+- **THEN** each call runs the command, no `reused` line
 
 #### Scenario: A named pipe in the folder
 - **WHEN** the folder holds a FIFO nobody writes to

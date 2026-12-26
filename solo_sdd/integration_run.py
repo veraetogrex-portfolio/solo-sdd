@@ -347,6 +347,15 @@ MAX_ENTRIES = 1000  # files, folders and links of an integration folder that are
 MAX_FOLDER_BYTES = 20 << 20
 
 
+def leads_out(link, target, top):
+    """True unless the target text of a link stays inside top by itself: read as text, since each link on its way
+    inside top is an entry of its own. A `..` after a name is refused: behind a link it is not the text's parent."""
+    if os.path.normpath(target).split("/").count("..") != target.split("/").count(".."):
+        return True
+    path = os.path.normpath(os.path.join(os.path.dirname(link), target))
+    return not os.path.join(path, "").startswith(os.path.join(top, ""))
+
+
 def folder_digest(folder):
     """The digest of every entry in folder and its subfolders: the path, a file's bytes and executable bits, a link's
     target text (never followed). None when it cannot stand for what runs: over MAX_ENTRIES or MAX_FOLDER_BYTES, an
@@ -361,9 +370,10 @@ def folder_digest(folder):
                         return None
                     mode, item = e.stat(follow_symlinks=False).st_mode, [os.fsencode(os.path.relpath(e.path, top)).hex()]
                     if stat.S_ISLNK(mode):
-                        if not os.path.realpath(e.path).startswith(os.path.join(top, "")):
+                        target = os.readlink(e.path)
+                        if leads_out(e.path, target, top):
                             return None
-                        item += ["link", os.fsencode(os.readlink(e.path)).hex()]
+                        item += ["link", os.fsencode(target).hex()]
                     elif stat.S_ISDIR(mode):
                         waiting.append(e.path)
                         item += ["folder"]
@@ -517,8 +527,8 @@ def check(point, changed, root, home, result=None):
     path = os.path.join(folder, tree + ".json")
     record = read_json(path)
     old = record.get("points", {}).get(point) if isinstance(record.get("points"), dict) else None
-    if (None not in key["descriptions"].values() and isinstance(old, dict) and old.get("key") == key and isinstance(old.get("lines"), list)
-            and all(plain(ln) for ln in old["lines"]) and type(old.get("code")) is int
+    if (None not in key["descriptions"].values() and isinstance(old, dict) and old.get("key") == key
+            and isinstance(old.get("lines"), list) and all(plain(ln) for ln in old["lines"]) and type(old.get("code")) is int
             and isinstance(old.get("results"), list)
             and all(isinstance(r, dict) and r.get("status") in ("PASS", "FAIL") and r.get("name") in chosen
                     and type(r.get("exit")) is int and not r.get("stopped") for r in old["results"])):

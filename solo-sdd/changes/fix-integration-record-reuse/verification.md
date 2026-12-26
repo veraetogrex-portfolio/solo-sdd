@@ -1,6 +1,6 @@
 ## Live Scenario
 
-1. `/usr/bin/python3 tests/stands/integration-reuse.py` runs the real `python3 -m solo_sdd check --point checks` in a temporary project with a temporary home and an owner integration through the first three scenarios; it prints a line per check and `<n> of <n> checks passed`.
+1. `/usr/bin/python3 tests/stands/integration-reuse.py` runs the real `python3 -m solo_sdd check --point checks` in a temporary project with a temporary home and an owner integration through the scenarios An edited owner script, A linked owner folder and The tool is installed; it prints a line per check and `<n> of <n> checks passed`.
 
 ## Needs
 
@@ -28,4 +28,5 @@ none needed.
 - analyze: a PASS was reused after the `requires` program was removed → whether it is on `PATH` is in the key; rejected: Out of Scope, since it is the same cause, a result about the machine stored as one about the tree.
 - analyze: `integration-points` Ship point said a recorded tree is reused without a condition → MODIFIED to name the Record reuse rule.
 - analyze: "enabled" and "chosen" integrations named one thing → "chosen", as the key is built.
+- review: a link through an outside link back into the folder was reused → a link is judged by its target text, each link on the way inside being an entry of its own; `..` after a name gives no reuse, since behind a link it is not the parent the text names; rejected: `realpath` per link, which hides the hops and recurses on a long chain.
 - The limit of 1,000 counts folders and links too, so the walk is bounded; 20 MB is 20 MiB, as the 1 MB of the output limit.
