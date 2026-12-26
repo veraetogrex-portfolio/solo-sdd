@@ -575,7 +575,9 @@ class Screen:
             self.message = "%s changed on disk since the screen read it; nothing written" % settings.SETTINGS_FILE
             return False
         done = []
-        for name, on in list(self.toggles.items()):  # the command's own path: the rules block changes with the line
+        # the command's own path: the rules block changes with the line; the switches off first, since a listed name with
+        # no folder refuses every switch on
+        for name, on in sorted(self.toggles.items(), key=lambda t: t[1]):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 code = integrations.toggle(self.root, "enable" if on else "disable", name, self.home)

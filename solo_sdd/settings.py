@@ -806,6 +806,9 @@ def run(args, cwd=".", registry=REGISTRY):
     if why:
         say(why)
         return 1
+    if args[1] == "integrations":  # the rules block of AGENTS.md changes with this list
+        from solo_sdd import integrations  # it imports this module
+        return integrations.set_list(root, integrations.listed_names(value or ""))
     if new != text:
         try:
             write_settings(root, new)
