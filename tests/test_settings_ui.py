@@ -257,6 +257,14 @@ class Guidance(Base):
         s = self.open("delivery.mode: local\n", agents_md="## Delivery\n\n- Mode: local\n")
         self.assertFalse(any("overrides" in ln for ln in s.draw(160, 40)[0]))
 
+    def test_nul_in_an_agents_item(self):
+        """Requirement: Items of AGENTS.md on the screen are escaped."""
+        s = self.open("delivery.pr-title: mine\n", agents_md="## Delivery\n\n- PR title: a\0b\n")
+        select(s, "delivery.pr-title")
+        lines = s.draw(160, 40)[0]
+        self.assertEqual(sum("a\\x00b" in ln for ln in lines), 2, "the row and the detail")
+        self.assertFalse(any("\0" in ln for ln in lines))
+
     def test_pr_with_ci_warns_nothing(self):
         s = self.open("", ci=True)
         select(s, "delivery.mode")

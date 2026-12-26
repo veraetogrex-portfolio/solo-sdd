@@ -152,6 +152,31 @@ class SettingsError(ValueError):
     pass
 
 
+def shown(text):
+    """Text with every character a terminal would act on written as an escape: ESC is `\\x1b`."""
+    return "".join(c if c.isprintable() else "\\x%02x" % ord(c) if ord(c) < 256 else "\\u%04x" % ord(c)
+                   for c in text)
+
+
+REFUSED_MAX = 200  # characters of a refused text a message holds
+
+
+def refused(text):
+    """A refused line, key or value as every message shows it: its first REFUSED_MAX characters, escaped."""
+    return shown(text[:REFUSED_MAX]) + ("..." if len(text) > REFUSED_MAX else "")
+
+
+INT_DIGITS = 9  # int() of a run over 4,300 digits raises on Python 3.11 and later
+
+
+def whole(text, low=1):
+    """The whole number text holds, or None: not ASCII digits, more than INT_DIGITS without leading zeros, below low."""
+    digits = text.lstrip("0") or "0"
+    if not (text.isascii() and text.isdigit()) or len(digits) > INT_DIGITS or int(digits) < low:
+        return None
+    return int(digits)
+
+
 IGNORE_KEY = "git.ignore"
 # the process paths no git.ignore item may hide (a trailing / marks a folder, or a path that may be either); placeholders:
 # <capability> any folder name, <change> any but archive (the change archive may stay out of git), <top> any but changes,
@@ -222,7 +247,7 @@ def ignore_hides(item, paths=KEPT):
 
 def ignore_refusal(key, item, hides):
     return "%s item %s %s; solo-sdd/ (but solo-sdd/changes/archive/), AGENTS.md and CLAUDE.md stay in git" % (
-        key, item, hides if hides.startswith("starts") else "hides " + hides)
+        key, refused(item), hides if hides.startswith("starts") else "hides " + hides)
 
 
 def bad_name(name):
@@ -255,27 +280,29 @@ def entry(key, registry=REGISTRY):
 def check_value(key, value, registry=REGISTRY):
     """The normalized value, or SettingsError naming the allowed values."""
     kind, allowed, default = entry(key, registry)[:3]
-    v = value.strip()
+    v, name = value.strip(), refused(key)
     if kind == "text":
         if not v and default == "":
             return v
         if not v or not v.isprintable() or len(v) > TEXT_MAX:
-            raise SettingsError("%s takes one line of printable characters, at most %d characters, not %r"
-                                % (key, TEXT_MAX, v if len(v) <= 60 else v[:60] + "..."))
+            raise SettingsError("%s takes one line of printable characters, at most %d characters, not '%s'"
+                                % (name, TEXT_MAX, refused(v)))
         return v
     if kind == "model":
         if v and all(c in MODEL_CHARS for c in v) or not v and default == "":
             return v
-        raise SettingsError("%s takes one model name of ASCII letters, digits, ., -, _, [ and ], not %r" % (key, v))
+        raise SettingsError("%s takes one model name of ASCII letters, digits, ., -, _, [ and ], not '%s'" % (name, refused(v)))
     if kind == "lang":
         if 2 <= len(v) <= 3 and v.isascii() and v.isalpha() and v.islower():
             return v
-        raise SettingsError("%s takes a language code of 2 or 3 lowercase letters (ISO 639), not %r" % (key, v))
+        raise SettingsError("%s takes a language code of 2 or 3 lowercase letters (ISO 639), not '%s'" % (name, refused(v)))
     if kind == "int":
         low = INT_MIN.get(key, 1)
-        if not (v.isascii() and v.isdigit()) or int(v) < low:
-            raise SettingsError("%s takes a whole number from %d, not %r" % (key, low, v))
-        return str(int(v))
+        number = whole(v, low)
+        if number is None:
+            raise SettingsError("%s takes a whole number from %d%s, not '%s'" % (
+                name, low, " of at most %d digits" % INT_DIGITS if len(v) > INT_DIGITS else "", refused(v)))
+        return str(number)
     items = [i.strip() for i in v.split(",")] if kind in LIST_KINDS else [v]
     items = [i for i in items if i]
     if not items and (default == "" or key == IGNORE_KEY):  # an empty git.ignore removes the block
@@ -287,20 +314,20 @@ def check_value(key, value, registry=REGISTRY):
             raise SettingsError(ignore_refusal(key, i, hides))
     bad = [i for i in items if (bad_path(i) if paths else not good_name(i) if kind == "names" else
                                 not re.fullmatch(r"\.[A-Za-z0-9]+", i) if kind == "exts" else
-                                not (i.isascii() and i.isdigit() and int(i) >= 1) if kind == "ints" else
+                                whole(i) is None if kind == "ints" else
                                 i not in allowed if allowed else bad_name(i))]
     if kind == "names" and len(set(items)) < len(items):
-        raise SettingsError("%s takes each name once, not %r" % (key, v))
+        raise SettingsError("%s takes each name once, not '%s'" % (name, refused(v)))
     if bad or not items:
         what = ", ".join(allowed) if allowed else (
             "relative paths (no spaces, \\ or .., not starting with / or -)" if paths else
             "names (lowercase letters, digits and -, not starting with -)" if kind == "names" else
             "file extensions (. and ASCII letters or digits)" if kind == "exts" else
-            "whole numbers from 1" if kind == "ints" else
+            "whole numbers from 1 of at most %d digits" % INT_DIGITS if kind == "ints" else
             "branch names (no spaces, ~^:?[\\ or .., not starting with - or +)") + (
             ", separated by commas" if kind in LIST_KINDS else "")
-        raise SettingsError("%s takes %s, not %r" % (key, what, v))
-    return ", ".join(str(int(i)) if kind == "ints" else i for i in items)
+        raise SettingsError("%s takes %s, not '%s'" % (name, what, refused(v)))
+    return ", ".join(str(whole(i)) if kind == "ints" else i for i in items)
 
 
 def parse_settings(text, registry=REGISTRY, name=SETTINGS_FILE):
@@ -313,11 +340,11 @@ def parse_settings(text, registry=REGISTRY, name=SETTINGS_FILE):
         key, colon, value = s.partition(":")
         key, where = key.strip(), "%s:%d" % (name, n)
         if not colon or not key:
-            raise SettingsError("%s: not \"key: value\": %s" % (where, s))
+            raise SettingsError("%s: not \"key: value\": %s" % (where, refused(s)))
         if entry(key, registry) is None:
-            raise SettingsError("%s: unknown key %s; known: %s" % (where, key, ", ".join(list(registry) + list(PATTERNS))))
+            raise SettingsError("%s: unknown key %s; known: %s" % (where, refused(key), ", ".join(list(registry) + list(PATTERNS))))
         if key in found:
-            raise SettingsError("%s: %s is set twice" % (where, key))
+            raise SettingsError("%s: %s is set twice" % (where, refused(key)))
         try:
             found[key] = check_value(key, value, registry)
         except SettingsError as e:
@@ -373,7 +400,7 @@ def project_lines(root, registry=REGISTRY):
             try:
                 out[key] = check_value(key, v, registry)
             except SettingsError as e:
-                bad.append("%s is left out: %s" % (ln.strip(), e))
+                bad.append("%s is left out: %s" % (refused(ln.strip()), e))
     return out, bad
 
 
@@ -448,7 +475,7 @@ def working_items(root, registry=REGISTRY):
                 try:
                     good.append(check_value(key, v, registry))
                 except SettingsError as e:
-                    bad.append("AGENTS.md:%d: %s is left out: %s" % (n, v, e))
+                    bad.append("AGENTS.md:%d: %s is left out: %s" % (n, refused(v), e))
             if good:
                 out[key] = ", ".join(([out[key]] if key in out else []) + good)
     return out, bad

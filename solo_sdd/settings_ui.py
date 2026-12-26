@@ -641,7 +641,7 @@ class Screen:
             text += " *unsaved"
         item = self.agents.get(key)
         if item is not None and source == "file" and value != item:
-            text += "  overrides %s: %s" % (settings.OLD_SOURCE.get(key, "AGENTS.md"), item)
+            text += "  overrides %s: %s" % (settings.OLD_SOURCE.get(key, "AGENTS.md"), shown(item))
         return text
 
     def draw_list(self, room):
@@ -666,7 +666,7 @@ class Screen:
         if item is not None and values[self.key][1] == "file" and values[self.key][0] != item:
             lines.append("the file value overrides the %s: %s" % ("line of " + settings.PROJECT_FILE if self.key in
                          settings.OLD_SOURCE else "Working copy item of AGENTS.md" if self.key.startswith(
-                             ("worktree.", "dispatch.")) else "Delivery item of AGENTS.md", item))
+                             ("worktree.", "dispatch.")) else "Delivery item of AGENTS.md", shown(item)))
         return lines
 
     def section(self, title, rows, sel, detail):

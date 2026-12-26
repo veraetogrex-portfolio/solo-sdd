@@ -1131,5 +1131,108 @@ class EscapedSettingOutputProperty(unittest.TestCase):
         self.assertEqual(err.getvalue(), "solo-sdd: wrong command or arguments: config set delivery.deploy a b\\x1b\\x0a\n")
 
 
+class RefusedText(ConfigDir):
+    """Requirements: A refused value is shown short and escaped; A long number is refused; A long name with no folder
+    in the session context. The stand tests/stands/refused-text.py runs the same through the laid-out scripts."""
+
+    def config(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = settings.run(list(args), self.dir)
+        return code, out.getvalue()
+
+    def test_control_character_in_a_message(self):
+        with self.assertRaises(settings.SettingsError) as e:
+            settings.parse_settings("bad\x1b[31mline\n")
+        self.assertEqual(str(e.exception), 'solo-sdd/config:1: not "key: value": bad\\x1b[31mline')
+
+    def test_long_refused_value(self):
+        with self.assertRaises(settings.SettingsError) as e:
+            settings.parse_settings("integrations: A" + "b" * 40000 + "\n")
+        self.assertIn("not 'A" + "b" * 199 + "...'", str(e.exception))
+
+    def test_long_name_with_no_folder(self):
+        (_, error), = integrations.integration_errors([], ["n" * 40000], "solo-sdd/config")
+        self.assertTrue(error.startswith("n" * 200 + "...: listed in integrations of solo-sdd/config, "), error[:300])
+
+    def test_long_numbers(self):
+        self.write("# c\n")
+        rows = (("dispatch.limit", "1000000000", "a whole number from 1 of at most 9 digits"),
+                ("dispatch.limit", "7" * 5000, "a whole number from 1 of at most 9 digits"),
+                ("ui.widths", "390, 1000000000", "whole numbers from 1 of at most 9 digits"),
+                ("ui.widths", "390," + "7" * 5000, "whole numbers from 1 of at most 9 digits"))
+        for key, value, why in rows:
+            code, out = self.config("set", key, value)
+            self.assertEqual((code, self.read()), (1, "# c\n"), key + " " + value[:20])
+            self.assertTrue(out.startswith("%s takes %s" % (key, why)), out[:300])
+        self.assertEqual(self.config("set", "dispatch.limit", "0" * 5000 + "3"), (0, "dispatch.limit: 3\n"))
+        self.assertEqual(self.read(), "# c\ndispatch.limit: 3\n")
+
+    def test_agents_md_not_utf8(self):
+        path = os.path.join(self.dir, "AGENTS.md")
+        with open(path, "wb") as f:
+            f.write(b"# p\n\xff\n")
+        for write in (False, True):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.migrate_agents(self.dir, write), 1)
+            self.assertEqual(out.getvalue().count("\n"), 1)
+            self.assertIn("AGENTS.md: not UTF-8", out.getvalue())
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"# p\n\xff\n")
+
+
+def check_refused(key, value):
+    """A refusal names at most the first 200 characters of the value, escaped; a number over 9 digits is refused."""
+    v = value.strip()
+    try:
+        settings.check_value(key, value)
+    except settings.SettingsError as e:
+        cut = "".join(c if c.isprintable() else settings.shown(c) for c in v[:200]) + ("..." if len(v) > 200 else "")
+        assert str(e).isprintable(), str(e)
+        assert str(e).endswith("not '%s'" % cut), (str(e), cut)
+    else:
+        assert key not in ("dispatch.limit", "ui.widths") or all(len(i.strip().lstrip("0")) <= 9 for i in v.split(",")), v
+
+
+def check_refused_line(line):
+    try:
+        settings.parse_settings(line + "\n")
+    except settings.SettingsError as e:
+        assert str(e).isprintable(), str(e)
+        assert "z" * 201 not in str(e), str(e)
+
+
+class RefusedTextProperty(unittest.TestCase):
+    """Requirements: A refused value is shown short and escaped; A long number is refused (property)."""
+    TEXTS = st.builds(lambda head, c, n: (head + c * n)[:n], st.text(ODD, max_size=6), st.sampled_from("zZ \x1b"),
+                      st.sampled_from([1, 5, 199, 200, 201, 5000]))
+    DIGITS = st.builds(lambda zeros, n, tail: "0" * zeros + "7" * n + tail, st.sampled_from([0, 1, 5000]),
+                       st.sampled_from([1, 9, 10, 4301]), st.sampled_from(["", ",390"]))
+    KEYS = st.sampled_from(["dispatch.limit", "ui.widths", "integrations", "delivery.base", "delivery.mode", "ui.extensions",
+                            "delivery.pr-title", "reply.language", "agents.review-model", "worktree.paths"])
+
+    @hsettings(max_examples=300, deadline=None)
+    @given(KEYS, TEXTS | DIGITS)
+    def test_a_refused_value_is_shown_short_and_escaped_property(self, key, value):
+        check_refused(key, value)
+
+    @hsettings(max_examples=150, deadline=None)
+    @given(TEXTS, st.sampled_from(["", ": x", ".paths: /x"]))
+    def test_a_refused_line_is_shown_short_and_escaped_property(self, text, tail):
+        check_refused_line("checklist." + text + tail)
+
+    def test_mutants_fail_the_property(self):
+        def no_limit(text, low=1):
+            return 1 if text.isascii() and text.isdigit() else None
+        for name, broken in (("shown", lambda text: text), ("REFUSED_MAX", 10 ** 6), ("whole", no_limit)):
+            @hsettings(max_examples=300, deadline=None, database=None, report_multiple_bugs=False)
+            @given(self.KEYS, self.TEXTS | self.DIGITS)
+            def mutant(key, value):
+                check_refused(key, value)
+            with self.subTest(name), mock.patch.object(settings, name, broken), self.assertRaises(AssertionError):
+                mutant()
+
+
 if __name__ == "__main__":
     unittest.main()
