@@ -934,6 +934,19 @@ class OwnerOnlyPaths(Base):
         e, r = self.gate([frow("agents.md")], None)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_carried_other_spelling_of_agents(self):
+        """Requirement: Owner check of other path spellings: a carried file asks before the merge and before the transfer."""
+        with tempfile.TemporaryDirectory() as d:
+            main, wt = (os.path.join(d, n) for n in ("main", "wt"))
+            for x in (main, wt):
+                os.mkdir(x)
+                pathlib.Path(x, "AGENTS.md").write_text(agents(RULE))
+
+            def plan():
+                return subprocess.CompletedProcess([], 0, "Agents.md\0x/agents.md\0", "")
+            self.assertEqual(sp.owner_paths(main, [], wt, None, plan), ["Agents.md"])
+            self.assertEqual(sp.transfer_hits(main, wt, plan), ["Agents.md"])
+
     def test_unit_helpers(self):
         self.assertIsNone(sp.owner_rule(None))
         self.assertIsNone(sp.owner_rule("## Other\n- Owner only: `x`\n"))
