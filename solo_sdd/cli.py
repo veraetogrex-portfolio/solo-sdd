@@ -348,6 +348,9 @@ def migrate_agents(folder=".", write=False):
     except OSError as e:
         print(write and settings.link_out(folder, "AGENTS.md") or f"no AGENTS.md: {path}: {e.strerror}")
         return 1
+    except UnicodeDecodeError as e:
+        print(f"{path}: not UTF-8 text at byte {e.start}; nothing changed")
+        return 1
     new, found = keywords.migrate_agents(old)
     if new == old:
         print(f"{path}: nothing to change")

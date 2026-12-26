@@ -35,7 +35,7 @@ def parse(argv):
     def put(key, raw):
         v = value(key, raw)
         if given.get(key, v) != v:
-            raise ValueError("%s given twice: %s and %s" % (key, given[key], v))
+            raise ValueError("%s given twice: %s and %s" % tuple(map(settings.refused, (key, given[key], v))))
         given[key] = v
     while i < len(argv):
         a = argv[i]
@@ -50,7 +50,7 @@ def parse(argv):
             if a == "--set":
                 key, eq, raw = argv[i].partition("=")
                 if not eq:
-                    raise ValueError("--set takes key=value, not %r" % argv[i])
+                    raise ValueError("--set takes key=value, not '%s'" % settings.refused(argv[i]))
                 put(key.strip(), raw)
             else:
                 put("agents" if a == "--agents" else "delivery.mode", argv[i])
