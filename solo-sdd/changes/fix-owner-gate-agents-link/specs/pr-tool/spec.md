@@ -42,7 +42,7 @@ The owner check of `merge`, `land` and `land-local` and the `checklist.<name>.pa
 ## ADDED Requirements
 
 ### Requirement: Settings under another name of AGENTS.md
-The comparison of "Owner check of settings in AGENTS.md" SHALL also run for a changed or carried file that is `AGENTS.md` in another spelling, and for the files the main folder's `AGENTS.md` leads to when it is a link, each link of the chain included: the text of that file in the head or WORKTREE against the text the main `AGENTS.md` gives. A difference of the settings their items give, a removed file, or one that is no regular file there SHALL give code 8 naming the file and the setting keys.
+The comparison of "Owner check of settings in AGENTS.md" SHALL also run for a changed or carried file that is `AGENTS.md` in another spelling, and for the files the main folder's `AGENTS.md` leads to when it is a link, each link included: the text of that file in the head or WORKTREE against the text the main `AGENTS.md` gives. A difference of the settings their items give SHALL give code 8 naming the file and the keys; a removed file gives none; one that is no regular file gives code 8 as such.
 
 #### Scenario: The target of a linked AGENTS.md
 - **WHEN** the main `AGENTS.md` is a link to `docs/rules.md`, and the change adds "Prepare: `sh x.sh`" under `## Working copy` of `docs/rules.md`
@@ -51,6 +51,22 @@ The comparison of "Owner check of settings in AGENTS.md" SHALL also run for a ch
 #### Scenario: A chain of links
 - **WHEN** the main `AGENTS.md` is a link to `a.md`, `a.md` a link to `docs/rules.md`, and the change edits a setting of `docs/rules.md` or points `a.md` elsewhere, or adds `Docs/Rules.md` with a setting
 - **THEN** code 8 names the changed file
+
+#### Scenario: A folder that is a link
+- **WHEN** the main `AGENTS.md` is a link to `docs/rules.md`, the folder `docs` is a link to `set`, and the change edits a setting of `set/rules.md` or points `docs` elsewhere
+- **THEN** code 8 names the changed file
+
+#### Scenario: A chain that does not end in the folder
+- **WHEN** the links of the main `AGENTS.md` form a loop, or lead to an absolute or `../` path outside the main folder
+- **THEN** `merge` without a WORKTREE compares a changed link of the chain inside the folder, never a path outside it, without a traceback; with a WORKTREE a loop fails the transport plan as in "An unopenable main AGENTS.md with a WORKTREE": code 1
+
+#### Scenario: A carried target
+- **WHEN** the main `AGENTS.md` is a link to `CLAUDE.md`, git ignores `CLAUDE.md`, and WORKTREE's copy of it adds "Prepare: `sh x.sh`" under `## Working copy`
+- **THEN** `land` and `land-local` give code 8 naming `CLAUDE.md` and `worktree.prepare` before the merge, `land` of a merged PR code 7, nothing is carried
+
+#### Scenario: A head copy that cannot be read
+- **WHEN** the change edits `docs/rules.md` the main `AGENTS.md` links to, or `agents.md`, and reading it at the head fails with anything but "not found"
+- **THEN** code 1 naming that file, nothing is merged
 
 #### Scenario: Other text in the target
 - **WHEN** the same link, and the change adds only a line to `## Lessons` of `docs/rules.md`
@@ -65,8 +81,8 @@ The comparison of "Owner check of settings in AGENTS.md" SHALL also run for a ch
 - **THEN** code 8 names `agents.md` and `worktree.prepare`
 
 #### Scenario: Another spelling without a setting
-- **WHEN** the main `AGENTS.md` gives no setting, and the change adds `agents.md` whose items give none
-- **THEN** no hit
+- **WHEN** the main `AGENTS.md` gives no setting, and the change adds `agents.md` whose items give none, or deletes it
+- **THEN** no hit; `agents.md` added as a link gives code 8 naming it as not a regular file
 
 ### Requirement: Settings of a merged AGENTS.md
 After its merge and before any check or transfer `land-local` SHALL compare the settings the main folder's `AGENTS.md`, read through a link too, now gives with those it gave before, whatever files the change names. Keys count as in "Owner check of settings in AGENTS.md". A difference SHALL take the merge back: code 8 naming `AGENTS.md` and the keys, the main branch on its previous commit, WORKTREE and branch as the merge method left them, nothing carried.

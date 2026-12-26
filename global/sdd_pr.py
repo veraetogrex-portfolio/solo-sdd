@@ -1054,25 +1054,86 @@ def owner_hits(files, patterns):
                    if any(r.fullmatch(f) for r in res) or any(r.fullmatch(y) for r in forms)})
 
 
-def agents_twins(text, files):
-    """Files that are AGENTS.md in another spelling, when text (the main AGENTS.md) holds an item that gives a setting."""
-    twins = [f for f in files if f != "AGENTS.md" and name_form(f) == name_form("AGENTS.md")]
-    return twins if twins and (owner_rule(text) or agents_items(text)) else []
-
-
 NOT_A_FILE = object()  # a head AGENTS.md that is a link, a submodule or a folder: what it leads to is not in its own text
 
 
-def agents_hits(main, text, other):
-    """Hits of the AGENTS.md text a change brings (None: absent) against text, the main one: the «Owner only:» item by
-    its label, any other item by the keys whose value differs, except those the main settings file overrides."""
+def agents_hits(main, text, other, name="AGENTS.md"):
+    """Hits of the text a change brings (None: absent) for the file name against text, the main AGENTS.md: the «Owner
+    only:» item by its label, any other item by the keys whose value differs, except those the main settings file
+    overrides."""
+    name = shown(name)
     if other is NOT_A_FILE:
-        return ["AGENTS.md (not a regular file)"]
+        return [f"{name} (not a regular file)"]
     old, new = agents_items(text), agents_items(other or "")
     keys = {k for k in {*old, *new} if old.get(k) != new.get(k)}
     owner = "delivery.owner-only" in keys or owner_rule(other) != owner_rule(text)  # an edit without a new path too
     keys = sorted(keys - {"delivery.owner-only", *parse_settings(read_settings_text(main))})
-    return ([f"AGENTS.md («{OWNER}»)"] if owner else []) + (["AGENTS.md (%s)" % ", ".join(keys)] if keys else [])
+    return ([f"{name} («{OWNER}»)"] if owner else []) + ([f"{name} ({', '.join(keys)})"] if keys else [])
+
+
+def agents_chain(main):
+    """The paths in main its AGENTS.md leads to: each link on the way, a linked folder too, and the file at the end. A
+    path outside main is left out: a change cannot edit it."""
+    roots = {os.path.abspath(main), os.path.realpath(main)}
+    out, at, todo = [], [], ["AGENTS.md"]
+    for _ in range(1000):  # a loop of links ends here
+        if not todo:
+            out.append("/".join(at))
+            break
+        part = todo.pop(0)
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not at:
+                break
+            at.pop()
+            continue
+        path = os.path.join(main, *at, part)
+        if not os.path.islink(path):
+            at.append(part)
+            continue
+        out.append("/".join([*at, part]))
+        target = os.readlink(path)
+        if os.path.isabs(target):
+            root = next((r for r in roots if os.path.normpath(target).startswith(r + os.sep)), None)
+            if root is None:
+                break
+            at, target = [], os.path.relpath(target, root)
+        todo = target.split("/") + todo
+    end = os.path.relpath(os.path.realpath(os.path.join(main, "AGENTS.md")), os.path.realpath(main))
+    if not end.startswith(".."):  # a way that leaves main and comes back
+        out.append(end)
+    return {os.fsencode(x).decode("utf-8", "replace") for x in out}  # as the lists of changed files are read
+
+
+def named_hits(main, text, files, read):
+    """Hits of the files other than AGENTS.md that its readers may open: another spelling of it, always a hit when text
+    (the main AGENTS.md) holds an item that gives a setting, and the agents_chain paths, compared by agents_hits with
+    read(file); a changed path that is a folder above one of them puts something else in the folder's place."""
+    twin, chain = name_form("AGENTS.md"), {name_form(x) for x in agents_chain(main)}
+    above = {x[:m.start()] for x in chain for m in re.finditer("/", x)} - chain
+    always, hits = owner_rule(text) or agents_items(text), []
+    for f in files:
+        y = name_form(f)
+        if f != "AGENTS.md" and y == twin and always or y in above:
+            hits.append(shown(f))
+        elif f != "AGENTS.md" and (y == twin or y in chain):
+            hits += agents_hits(main, text, read(f), f)
+    return hits
+
+
+def worktree_copy(wt, name):
+    """The text of WORKTREE's file name, bytes that are not UTF-8 replaced; None: absent, NOT_A_FILE: not a regular file or
+    reached through a link. An unreadable file raises OSError."""
+    path = os.path.join(wt, name)
+    if os.path.realpath(path) != os.path.join(os.path.realpath(wt), name):
+        return NOT_A_FILE
+    if not os.path.lexists(path):
+        return None
+    if not os.path.isfile(path):
+        return NOT_A_FILE
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
 
 
 def read_text(path):
@@ -1153,7 +1214,7 @@ def transfer_hits(main, wt, plan):
         hits.append(OLD_OWNER_HIT)
     if "AGENTS.md" in carried:
         hits += agents_hits(main, text, agents_text(wt))
-    return hits + [f for f in agents_twins(text, carried) if f not in hits]
+    return list(dict.fromkeys(hits + named_hits(main, text, carried, lambda f: worktree_copy(wt, f))))
 
 
 def plan_run(main, wt):
@@ -1165,10 +1226,10 @@ def plan_run(main, wt):
 
 def owner_paths(main, files, wt, head, plan, touched=False):
     """The owner check of merge, land and land-local: the paths that wait for the owner; empty means merge is allowed.
-    files: the changed paths, old names too. head() gives the AGENTS.md text of the head commit (None: absent, NOT_A_FILE), asked only
-    when files name AGENTS.md. plan() runs `sdd-worktree.py plan`, asked only with wt. touched: the diff itself shows an
-    edit of the «Owner only:» item. An unsafe path, broken settings, a failed head or plan raise ValueError or OSError:
-    nothing merges."""
+    files: the changed paths, old names too. head(path) gives that file's text in the head commit (None: absent,
+    NOT_A_FILE), asked only when files name AGENTS.md or a file its readers may open instead (named_hits). plan() runs
+    `sdd-worktree.py plan`, asked only with wt. touched: the diff itself shows an edit of the «Owner only:» item. An
+    unsafe path, broken settings, a failed head or plan raise ValueError or OSError: nothing merges."""
     text = agents_text(main) if main else ""
     found = migrate_agents(text)[1]
     if found:
@@ -1189,26 +1250,33 @@ def owner_paths(main, files, wt, head, plan, touched=False):
         if text and touched or wt is not None and owner_rule(agents_text(wt)) != owner_rule(text):
             hits.append(f"AGENTS.md («{OWNER}»)")
         if "AGENTS.md" in files:
-            hits += agents_hits(main, text, head())
+            hits += agents_hits(main, text, head("AGENTS.md"))
         if "AGENTS.md" in carried:
             hits += agents_hits(main, text, agents_text(wt))
-    hits = list(dict.fromkeys(hits))
-    return hits + [f for f in agents_twins(text, dict.fromkeys([*files, *carried])) if f not in hits]
+        hits += named_hits(main, text, files, head) + named_hits(main, text, carried, lambda f: worktree_copy(wt, f))
+    return list(dict.fromkeys(hits))
 
 
-def head_agents(repo, sha):
-    """AGENTS.md of the PR head, None when the head has none; bytes that are not UTF-8 are replaced. The contents answer
-    does not tell a link, the tree does."""
-    p = sh("gh", "api", f"repos/{repo}/contents/AGENTS.md?ref={sha}", "-H", "Accept: application/vnd.github.raw",
+def head_agents(repo, sha, path="AGENTS.md"):
+    """The file at path of the PR head, None when the head has none; bytes that are not UTF-8 are replaced. The contents
+    answer does not tell a link, the trees do, one folder at a time: a link on the way is no regular file either."""
+    p = sh("gh", "api", f"repos/{repo}/contents/{quote(path)}?ref={sha}", "-H", "Accept: application/vnd.github.raw",
            encoding="utf-8", errors="replace")
+    name = shown(path)
     if p.returncode and "HTTP 404" not in p.stderr:
-        raise ValueError("head AGENTS.md: " + ((p.stderr or p.stdout).strip() or f"code {p.returncode}"))
+        raise ValueError(f"head {name}: " + ((p.stderr or p.stdout).strip() or f"code {p.returncode}"))
     if p.returncode:
         return None
-    t = sh("gh", "api", f"repos/{repo}/git/trees/{sha}", "--jq", '.tree[] | select(.path == "AGENTS.md") | .mode')
-    if t.returncode or not t.stdout.strip():
-        raise ValueError("head AGENTS.md: mode: " + (t.stderr.strip() or "no answer"))
-    return p.stdout if t.stdout.startswith("100") else NOT_A_FILE
+    tree, mode = sha, "040000"
+    for part in path.split("/"):
+        if mode != "040000":
+            return NOT_A_FILE
+        t = sh("gh", "api", f"repos/{repo}/git/trees/{tree}", "--jq",
+               f'.tree[] | select(.path == {json.dumps(part)}) | .mode + " " + .sha')
+        if t.returncode or not t.stdout.strip():
+            raise ValueError(f"head {name}: mode: " + (t.stderr.strip() or "no answer"))
+        mode, _, tree = t.stdout.strip().partition(" ")
+    return p.stdout if mode.startswith("100") else NOT_A_FILE
 
 
 def owner_gate(repo, n, main, wt, sha):
@@ -1216,7 +1284,7 @@ def owner_gate(repo, n, main, wt, sha):
     files, patches = pr_files(repo, n)
     main = main_folder() if main is None else main
     try:
-        return owner_paths(main, files, wt, lambda: head_agents(repo, sha), lambda: plan_run(main, wt),
+        return owner_paths(main, files, wt, lambda f: head_agents(repo, sha, f), lambda: plan_run(main, wt),
                            "AGENTS.md" in patches and rule_touched(patches["AGENTS.md"]))
     except (OSError, ValueError) as e:
         die("not merged: %s" % e)

@@ -361,15 +361,15 @@ def owner_wait(pr, main, wt, branch):
         return 1, "not merged: diff: " + r.stderr.decode("utf-8", "replace").strip()
     files = [f for f in r.stdout.decode("utf-8", "replace").split("\0") if f]
 
-    def head():
-        r = git(main, "ls-tree", "-z", branch, "--", "AGENTS.md")
+    def head(path="AGENTS.md"):  # the default: an older sdd-pr.py next to the script
+        r = git(main, "ls-tree", "-z", branch, "--", path)
         if r.returncode == 0 and not r.stdout:  # the branch has none
             return None
         if r.returncode == 0 and not r.stdout.startswith("100"):
             return pr.NOT_A_FILE
-        r = r if r.returncode else git(main, "show", branch + ":AGENTS.md")
+        r = r if r.returncode else git(main, "show", branch + ":" + path)
         if r.returncode:
-            raise ValueError("head AGENTS.md: " + r.stderr.strip())
+            raise ValueError("head %s: %s" % (pr.shown(path), r.stderr.strip()))
         return r.stdout
     try:
         hits = pr.owner_paths(main, files, wt, head, lambda: plan_run(main, wt))
@@ -595,11 +595,13 @@ def land_local(main, wt, cid, checks):
     if over:
         print("not merged: merge would overwrite untracked files: " + ", ".join(over))
         return 6
+    before = pr.agents_text(main)
     code = merge_branch(main, wt, branch, how, prev)
     if code:
         return code
-    try:  # again after the merge: it may have widened what the transfer carries
-        hits, why = pr.transfer_hits(main, wt, lambda: plan_run(main, wt)), ""
+    try:  # again after the merge: its text may give a setting neither side has, or widen what the transfer carries
+        hits = pr.agents_hits(main, before, pr.agents_text(main)) or pr.transfer_hits(main, wt, lambda: plan_run(main, wt))
+        why = ""
     except (OSError, ValueError) as e:
         hits, why = [], str(e)
     if hits or why:
