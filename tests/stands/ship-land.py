@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live scenario of pr-ship-land without a GitHub repository: the real global/sdd_pr.py and
 global/sdd_worktree.py, real git, a bare repository instead of the remote. Only gh is faked (first in PATH):
-it keeps PRs in a file and behaves like GitHub (list, create, view, checks, behind_by,
+it keeps PRs in a file and behaves like GitHub (list, create, view, checks, changed files, behind_by,
 squash-merge in a helper clone, branch deletion).
 
 Usage: python3 tests/stands/ship-land.py (from the repository root)
@@ -78,6 +78,17 @@ elif a[:3] == ["api", "-X", "DELETE"]:
 elif a[:1] == ["api"] and "/code-scanning/" in a[1]:  # code scanning is not enabled in the stand
     sys.stderr.write("gh: no analysis found (HTTP 404)\\n")
     sys.exit(1)
+elif a[:1] == ["api"] and re.search(r"/pulls/\\d+(/files)?$", a[2] if a[1] == "--paginate" else a[1]):
+    p = find(a[2] if a[1] == "--paginate" else a[1])
+    r = git("--git-dir", bare, "diff", "--name-only", p["base"] + "..." + p["head"])
+    if r.returncode:
+        sys.exit("gh: " + r.stderr)
+    names = r.stdout.splitlines()
+    if a[1] == "--paginate":
+        for f in names:
+            print(json.dumps({{"filename": f, "previous_filename": None, "patch": None}}))
+    else:
+        print(len(names))
 elif a[:1] == ["api"] and "/rules/" in a[1]:
     print("[]")
 elif a[:1] == ["api"]:

@@ -1,0 +1,6 @@
+
+…
+**1. Coverage.** Every requirement and scenario of the delta spec is implemented by at least one task and checked by a test or a Live Scenario step. A task without a requirement is extra work or a missed requirement. A REMOVED requirement needs a task to delete the code and tests.
+
+**2. 
+…
