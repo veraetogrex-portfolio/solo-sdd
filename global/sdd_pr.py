@@ -1072,8 +1072,9 @@ def agents_hits(main, text, other, name="AGENTS.md"):
 
 
 def agents_chain(main):
-    """The paths in main its AGENTS.md leads to: each link on the way, a linked folder too, and the file at the end. A
-    path outside main is walked but left out: a change cannot edit it, though the way may come back."""
+    """The paths in main its AGENTS.md leads to: each link on the way, a linked folder too, `<folder>/..` for a
+    folder the way leaves, and the file at the end. A path outside main is walked but left out: a change cannot edit it,
+    though the way may come back."""
     root = os.path.realpath(main)
     out, at, todo = [], root, ["AGENTS.md"]
     for _ in range(1000):  # a loop of links ends here
@@ -1082,6 +1083,8 @@ def agents_chain(main):
         part = todo.pop(0)
         path = os.path.dirname(at) if part == ".." else os.path.join(at, part) if part not in ("", ".") else at
         link = part not in ("", ".", "..") and os.path.islink(path)
+        if part == ".." and at.startswith(root + os.sep):  # `docs/..`: a link in place of docs leads elsewhere
+            out.append(os.path.relpath(at, root) + "/..")
         if path.startswith(root + os.sep) and (link or not todo):
             out.append(os.path.relpath(path, root))
         if link:
