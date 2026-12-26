@@ -31,7 +31,7 @@ Wires the integration run into the process: `spec-next` and `ship` call `solo-sd
 - **THEN** the step 7a text lists the last `check` lines among what the reviewer gets and forbids rerunning them
 
 ### Requirement: Ship point
-`ship` SHALL run `solo-sdd check --point ship` before the commits when `integrations` is not empty; a `gate` FAIL SHALL stop before the commit and name the failed integration. A tree already recorded for the point SHALL be reused without a new run.
+`ship` SHALL run `solo-sdd check --point ship` before the commits when `integrations` is not empty; a `gate` FAIL SHALL stop before the commit and name the failed integration. A result recorded for the tree and the point SHALL be reused without a new run only as Record reuse of `integration-run` says.
 
 #### Scenario: A gate FAIL before the commit
 - **WHEN** `ship` runs and `check --point ship` exits 1
