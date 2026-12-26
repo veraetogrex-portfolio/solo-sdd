@@ -44,7 +44,7 @@ In a project where `project-init` creates `.gitignore`, it SHALL NOT ignore `sol
 - **THEN** the last commit holds only the files of these three paths and `.gitignore` if its solo-sdd block changed; there are no other changes of `.gitignore`, the other edit stayed uncommitted
 
 ### Requirement: Built-in worktree folder ignored
-`solo-sdd init` (after writing the tree) and `project-init` (after its process tree step) SHALL run `solo-sdd ignore --write` (Ignore command), which holds `.claude/worktrees/` while `git.ignore` names it, as by default: with no `.gitignore` rule outside the block hiding it the line goes into the solo-sdd block (no file: created); other lines do not change. A refusal of the command SHALL make `init` exit 1 with its reason, the tree kept.
+`solo-sdd init` (after writing the tree) and `project-init` (after its process tree step) SHALL run `solo-sdd ignore --write` (Ignore command), which holds `.claude/worktrees/` while `git.ignore` names it, as by default: with no `.gitignore` rule outside the block hiding it the line goes into the solo-sdd block (no file: created); other lines do not change. `init` SHALL refuse an unreadable `.gitignore` or a broken block before writing; a later refusal exits 1 with its reason, the tree kept.
 
 #### Scenario: No line
 - **WHEN** the project's `.gitignore` has no rule that hides `.claude/worktrees/`
@@ -60,7 +60,7 @@ In a project where `project-init` creates `.gitignore`, it SHALL NOT ignore `sol
 
 #### Scenario: A broken block in init
 - **WHEN** `.gitignore` has `# solo-sdd:begin` without `# solo-sdd:end`, and `solo-sdd init --yes` runs
-- **THEN** exit 1 names the `.gitignore` line, `solo-sdd/` is created, `.gitignore` keeps its bytes
+- **THEN** exit 1 names the `.gitignore` line, `solo-sdd/` is not created, `.gitignore` keeps its bytes
 
 ### Requirement: Hidden process artifacts
 If `.gitignore` already exists and git ignores (a `!` rule that shows a path again is no hiding) one of the paths `solo-sdd/`, `AGENTS.md` or `CLAUDE.md`, the `project-init` skill SHALL change nothing in `.gitignore` except the solo-sdd block by the requirement Built-in worktree folder ignored, not commit the artifacts, and write into the report the path, the `.gitignore` line that hides it, and that such artifacts reach a worktree only through `sdd-worktree.py`.
