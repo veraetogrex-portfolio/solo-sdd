@@ -2,8 +2,8 @@
 """Live scenario step 1 of change dispatch-run-decisions, without model calls.
 
 `sync.py push` lays the repository out into a temporary HOME; the stand reads the laid-out
-`~/.claude/skills/spec-dispatch/SKILL.md` and `~/.local/share/solo-sdd/templates/docs/waiting.md` and prints one
-`ok` or `FAIL` line per rule. Three scratch git repositories then run the file choice the skill names, each with an earlier run's section whose
+`~/.claude/skills/spec-dispatch/SKILL.md` with its step files (`tests/skill_text.py`) and
+`~/.local/share/solo-sdd/templates/docs/waiting.md` and prints one `ok` or `FAIL` line per rule. Three scratch git repositories then run the file choice the skill names, each with an earlier run's section whose
 key the last section must not carry: an ignored `docs/waiting.md` is created from the laid-out template; a path git
 neither tracks nor ignores, and a tracked one, send the lines to the git common folder; in all three
 `git status --porcelain --untracked-files=all` stays empty, and in the second a branch that commits `docs/waiting.md`
@@ -13,6 +13,9 @@ Run from the repository root: python3 tests/stands/run-decisions.py. The tempora
 import os, pathlib, re, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import skill_text  # noqa: E402
+
 checks = []
 
 
@@ -72,13 +75,14 @@ def scratch(t, name):
 
 with tempfile.TemporaryDirectory(prefix="run-decisions-") as t:
     home = pathlib.Path(t) / "home"
+    (home / ".claude").mkdir(parents=True)  # Claude Code is detected by its folder, whatever PATH holds
     env = {k: v for k, v in os.environ.items() if k != "HOME"}
     p = run(sys.executable, "sync.py", "push", env={**env, "HOME": str(home)})
     skill_path = home / ".claude/skills/spec-dispatch/SKILL.md"
     template = home / ".local/share/solo-sdd/templates/docs/waiting.md"
     check("sync.py push lays out the skill and the template", p.returncode == 0 and skill_path.is_file()
           and template.is_file(), "code %d %s" % (p.returncode, (p.stdout + p.stderr).strip()[-300:]))
-    skill = skill_path.read_text(encoding="utf-8") if skill_path.is_file() else ""
+    skill = skill_text.read(skill_path) if skill_path.is_file() else ""
     s0, s2, s9 = step(skill, 0, 1), step(skill, 2, 3), step(skill, 9, 10)
 
     check("answers: written before the recalculation, with the key, under the run's heading", *has(
