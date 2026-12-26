@@ -1731,7 +1731,9 @@ class PullProperty(unittest.TestCase):
         return root
 
     def test_a_setting_never_takes_the_file_off_the_disk(self):  # The same bytes; The pull fails for another reason
-        for name, config in (("autostash", ["merge.autostash", "true"]), ("sparse", ["core.sparseCheckout", "true"])):
+        for name, config in (("autostash", ["merge.autostash", "true"]),
+                             ("autostash of the branch", ["branch.main.mergeoptions", "--autostash"]),
+                             ("sparse", ["core.sparseCheckout", "true"])):
             for fails in (False, True):
                 with self.subTest(name, fails=fails):
                     root = self.pull_repo("0.u")

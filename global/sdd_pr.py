@@ -1457,7 +1457,8 @@ def pull_ff(repo, ref):
     """`merge --ff-only` of ref in the main folder over untracked files equal to the incoming ones; None or the failure
     text. An equal file goes into the index as the incoming entry, which git then keeps: the file itself is never moved
     or written, so a stop at any point loses nothing. Two settings would make git take that file off the disk, so they
-    are off for such a merge: autostash (it stashes the staged entry) and a sparse checkout that leaves the path out."""
+    are off for such a merge: autostash (it stashes the staged entry) and a sparse checkout that leaves the path out
+    (the other left-out files this merge writes appear on the disk; `git sparse-checkout reapply` takes them off)."""
     try:
         way = untracked_written(repo, ref)
         same = {path: incoming_equal(repo, ref, path) for path in way}
@@ -1468,9 +1469,9 @@ def pull_ff(repo, ref):
     other = [path for path in way if not same[path]]
     if other:
         return "untracked files in the way differ from the merged ones: " + ", ".join(map(shown, other))
-    keep = []
+    whole, still = [], []
     if way:
-        keep = ["-c", "merge.autostash=false", "-c", "core.sparseCheckout=false"]
+        whole, still = ["-c", "core.sparseCheckout=false"], ["--no-autostash"]  # branch.<name>.mergeoptions beats a -c
         # ponytail: one command line for all, so thousands of equal files stop here; --index-info has no such limit but
         # drops entries in conflict with a path, which a failed pull could not put back
         try:
@@ -1480,7 +1481,7 @@ def pull_ff(repo, ref):
             return "update-index: " + str(e)
         if p.returncode:
             return "update-index: " + brief(p.stderr or p.stdout)
-    p = sh("git", "-C", repo, *keep, "merge", "--ff-only", "-q", ref)
+    p = sh("git", "-C", repo, *whole, "merge", "--ff-only", "-q", *still, ref)
     if not p.returncode:
         return None
     why = brief(p.stderr or p.stdout)
