@@ -285,3 +285,18 @@ The hooks SHALL cut no commit message and no search pattern on a line that holds
 #### Scenario: Installed matcher
 - **WHEN** `solo-sdd install --hooks` runs on settings with the `guard` entry of the previous release, whose matcher has no `Monitor`
 - **THEN** there is one `guard` entry, its matcher holds `Monitor` once and every tool the previous release's matcher held
+
+### Requirement: Time of many heredoc markers
+The time `strip_heredocs` of `global/work_hooks.py` and `global/process-guard.py` takes SHALL grow with the length of the command, not with the product of its length and the number of its heredoc markers, on one line, on lines joined by `\` or on many. The text it returns SHALL be the text the reader of commit 38d53aac returns, for every command.
+
+#### Scenario: Many markers on one line
+- **WHEN** a command is one `cat` with 8,000 markers `<<A<n>` and bodies without a substitution, the markers on one line or on lines joined by `\`, or 8,000 lines hold a `cat` with one marker each
+- **THEN** `strip_heredocs` returns within 1 s of CPU time, and the text is the command without the bodies, the lines joined by `\` as one line
+
+#### Scenario: Many quoted markers and parts
+- **WHEN** the line holds 8,000 parts `cat <<'A<n>'` joined by `|`, or 8,000 parts `echo "<<A" ;`
+- **THEN** `strip_heredocs` returns within 1 s of CPU time; of the first the text is without the bodies, of the second it is the whole command
+
+#### Scenario: Many markers through the deployed hooks
+- **WHEN** the `guard` and `process-guard.py` entries `solo-sdd install --hooks` writes get a Bash call with 8,000 markers on stdin
+- **THEN** each answers within the `timeout` of its own entry (10 s and 5 s) with the verdict (allowed or refused) it gives the same command with one marker

@@ -50,13 +50,13 @@ def pg_entries(s):
     return [g for g in ((s or {}).get("hooks") or {}).get("PreToolUse", []) if "process-guard.py" in json.dumps(g)]
 
 
-DENY = ["Bash(%s *)" % n for n in ("pkill", "killall", "kill", "osascript", "launchctl", "shutdown")]
+DENY = ["Bash(%s *)" % n for n in ("pkill", "killall", "kill", "osascript", "launchctl", "shutdown")] + ["Read(**/.env)"]
 
 with tempfile.TemporaryDirectory(prefix="cg-home-") as home:
     # 2. A fresh home
     code, _ = cli(home, "install", "--agents", "claude", "--hooks")
     s = settings(home)
-    check("fresh home: install --hooks exit 0, one process-guard entry, six deny rules",
+    check("fresh home: install --hooks exit 0, one process-guard entry, six command deny rules and the .env one",
           code == 0 and len(pg_entries(s)) == 1 and s["permissions"]["deny"] == DENY)
     check("fresh home: doctor prints ok process guard: connected", "ok process guard: connected" in cli(home, "doctor")[1].splitlines())
     # 4. The deployed hook, run by the command settings.json names, lets a commit with such a message through
@@ -74,6 +74,22 @@ with tempfile.TemporaryDirectory(prefix="cg-home-") as home:
     r = subprocess.run(["/bin/sh", "-c", hook], input=event("pkill node", repo), capture_output=True, text=True,
                        env=dict(os.environ, HOME=home), timeout=10)
     check("deployed hook refuses pkill node", r.returncode == 2)
+    # 5. Many markers through the deployed hooks: each answers within the timeout of its entry, as with one marker
+    guard = [h for g in s["hooks"]["PreToolUse"] for h in g["hooks"] if h["command"].endswith(" guard")]
+    for name, entry, bad in (("guard", guard[0], "git worktree add /opt/wt"), ("process-guard.py", pg_entries(s)[0]["hooks"][0], "pkill node")):
+        for want, last in (("allowed", "echo ok"), ("refused", bad)):
+            verdicts = []
+            for n in (1, 8000):
+                cmd = "cat " + " ".join("<<A%d" % i for i in range(n)) + "".join("\nx\nA%d" % i for i in range(n)) + "\n" + last
+                try:
+                    r = subprocess.run(["/bin/sh", "-c", entry["command"]], input=event(cmd, repo), capture_output=True, text=True,
+                                       env=dict(os.environ, HOME=home), timeout=entry["timeout"])
+                    deny = r.returncode == 2 or '"permissionDecision": "deny"' in r.stdout  # guard refuses by its JSON answer
+                    verdicts.append("refused" if deny else "allowed" if r.returncode == 0 else "exit %d" % r.returncode)
+                except subprocess.TimeoutExpired:
+                    verdicts.append("no answer in %d s" % entry["timeout"])
+            check("Many markers through the deployed hooks: %s, 1 and 8,000 markers before `%s`: %s" % (name, last, ", ".join(verdicts)),
+                  verdicts == [want, want])
     code, _ = cli(home, "uninstall")
     s = settings(home)
     check("fresh home: uninstall leaves no entry and no deny rule",

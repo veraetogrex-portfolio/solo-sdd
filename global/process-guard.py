@@ -114,14 +114,14 @@ def first_word(seg):
     return os.path.basename(w[i].strip("'\"")) if i < len(w) else ""
 
 
-def runs_text(parts, k):
-    """Text of part k goes to a process: it, or the pipeline command after it, is not a text reader, or has <(…), >(…)."""
-    while True:
-        if first_word(parts[k]) not in TEXT_SINKS or re.search(r"[<>]\(", parts[k]):
-            return True
-        if parts[k + 1:k + 2] != ["|"]:
-            return False
-        k += 2
+def texts_run(parts):
+    """For every command part of split_cmd, whether the text it takes goes to a process: it, or a pipeline command after
+    it, is not a text reader, or has <(…), >(…). One pass from the last part to the first."""
+    runs = []
+    for k in range(len(parts) - 1, -1, -2):
+        runs.append(first_word(parts[k]) not in TEXT_SINKS or bool(re.search(r"[<>]\(", parts[k]))
+                    or parts[k + 1:k + 2] == ["|"] and runs[-1])
+    return runs[::-1]
 
 
 def strip_heredocs(cmd):
@@ -139,15 +139,22 @@ def strip_heredocs(cmd):
         if q:  # continuation of a quoted line: no heredoc here
             q = quote_end(line, q)
             continue
-        found = [m for m in HEREDOC.finditer(line) if quote_end(line[:m.start()]) is None]
-        q = quote_end(line)
+        found, at = [], 0
+        for m in HEREDOC.finditer(line):  # q is the quote open at the marker, read on from the marker before it
+            q, at = quote_end(line[at:m.start()], q), m.start()
+            if q is None:
+                found.append(m)
+        q = quote_end(line[at:], q)
         if not found:
             continue
         parts = split_cmd(line)
-        starts = [sum(len(p) for p in parts[:k]) for k in range(len(parts))]
+        runs = texts_run(parts)
+        k, end = 0, len(parts[0])  # the part the marker stands in and the offset it ends at
         for m in found:
+            while end <= m.start():
+                k, end = k + 2, end + len(parts[k + 1]) + len(parts[k + 2])
             # the body is read by the receiver of this heredoc and the pipeline commands after it
-            shell = runs_text(parts, max(k for k in range(0, len(parts), 2) if starts[k] <= m.start()))
+            shell = runs[k // 2]
             body = []
             while i < len(lines) and (lines[i].lstrip("\t") if m.group(1) else lines[i]) != m.group(3):
                 body.append(lines[i])
@@ -222,6 +229,7 @@ def strip_patterns(cmd):
     if UNCUT.search(cmd):
         return cmd
     parts = split_cmd(cmd)
+    runs = texts_run(parts)
     for k in range(0, len(parts), 2):
         w = split_words(parts[k])
         i = cmd_start(w)
@@ -234,7 +242,7 @@ def strip_patterns(cmd):
         if prog == "git" and w[i + 1:i + 2] == ["grep"]:
             i, prog = i + 1, "grep"
         sed = prog == "sed"
-        if not sed and prog not in GREPS or parts[k + 1:k + 2] == ["|"] and runs_text(parts, k + 2):
+        if not sed and prog not in GREPS or parts[k + 1:k + 2] == ["|"] and runs[k // 2 + 1]:
             continue  # search output goes to the shell: the pattern stays for checking
         # a sed script with r/w commands reads and writes files: do not cut it
         text = lambda x: not substitution(x) and not (sed and re.search(r"(?:^|[;\n{}\d$/])\s*[rRwW]\s+\S", x))
