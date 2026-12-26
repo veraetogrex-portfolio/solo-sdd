@@ -1098,8 +1098,10 @@ def agents_chain(main):
 def named_hits(main, text, files, read):
     """Hits of the files other than AGENTS.md that its readers may open: another spelling of it, always a hit when text
     (the main AGENTS.md) holds an item that gives a setting, and the agents_chain paths, compared by agents_hits with
-    read(file); a changed path that is a folder above one of them puts something else in the folder's place."""
-    twin, chain = name_form("AGENTS.md"), {name_form(x) for x in agents_chain(main)}
+    read(file); a changed path that is a folder above one of them puts something else in the folder's place. A folder the
+    way leaves by `..` must exist: a change that removes its last file or adds the first one is a hit too."""
+    ways = agents_chain(main)
+    twin, chain = name_form("AGENTS.md"), {name_form(x) for x in ways}
     above = {x[:m.start()] for x in chain for m in re.finditer("/", x)} - chain
     always, hits = owner_rule(text) or agents_items(text), []
     for f in files:
@@ -1108,6 +1110,12 @@ def named_hits(main, text, files, read):
             hits.append(shown(f))
         elif f != "AGENTS.md" and (y == twin or y in chain):
             hits += agents_hits(main, text, read(f), f)
+    for folder in sorted(x[:-3] for x in ways if x.endswith("/..")):
+        below = {name_form(f): f for f in files if name_form(f).startswith(name_form(folder) + "/")}
+        top = os.path.join(main, folder)
+        there = {name_form(os.path.relpath(os.path.join(d, n), main)) for d, _, names in os.walk(top) for n in names}
+        if below and (not os.path.isdir(top) or there <= set(below) and all(read(f) is None for f in below.values())):
+            hits += map(shown, below.values())
     return hits
 
 

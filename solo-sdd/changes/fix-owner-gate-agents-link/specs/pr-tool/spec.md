@@ -60,6 +60,10 @@ The comparison of "Owner check of settings in AGENTS.md" SHALL also run for a ch
 - **WHEN** the links of the main `AGENTS.md` form a loop, or lead to an absolute or `../` path outside the main folder
 - **THEN** `merge` without a WORKTREE compares a changed link of the chain inside the folder, never a path outside it, without a traceback; with a WORKTREE a loop fails the transport plan as in "An unopenable main AGENTS.md with a WORKTREE": code 1
 
+#### Scenario: A folder the link leaves
+- **WHEN** the main `AGENTS.md` is a link to `docs/../rules.md`, and the change puts a link in place of the folder `docs`, removes its last file or adds its first one
+- **THEN** code 8 names the changed path; another edit inside `docs` is no hit
+
 #### Scenario: A carried target
 - **WHEN** the main `AGENTS.md` is a link to `CLAUDE.md`, git ignores `CLAUDE.md`, and WORKTREE's copy of it adds "Prepare: `sh x.sh`" under `## Working copy`
 - **THEN** `land` and `land-local` give code 8 naming `CLAUDE.md` and `worktree.prepare` before the merge, `land` of a merged PR code 7, nothing is carried
