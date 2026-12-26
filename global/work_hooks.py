@@ -3083,17 +3083,24 @@ def parse_status(message):
     return fields
 
 
-EXIT_0 = r"(?i)exit\s+0(?:[\s;,)]|$)"
+EXIT_FORM = r"exit(?:ed)?(?: with)?(?: code| status)?"
+EXIT_0 = r"(?i)(?:%s)(?: ?[:=] ?| )0(?:[ ;,)]|$)"
+# a non-zero exit in any place; after a plain `exit` any signs may stand before the number: `exit (1)`
+EXIT_BAD = r"(?i)\b(?:exit\b\W*|%s\b ?[:=]? ?-?)0*[1-9]" % EXIT_FORM
 
 
 def exit_zero(value):
-    """The code after the first " -> " (without an arrow, at the start) is exit 0; notes and other commands after it
-    are allowed (`npm test -> exit 0 (250 files); npm run typecheck -> exit 0`), a non-zero exit after the arrow is not."""
-    arrows = [x.strip() for x in re.split(r"\s*->\s*", value)]
-    head = arrows[1] if len(arrows) > 1 else value.strip()
-    # a non-zero exit anywhere after the arrow: `-> exit 1`, `-> exit: 1`, `build -> failed (exit 1)`
-    bad = r"(?i)\bexit\b(?!\s+0(?:[\s;,)]|$))"
-    return bool(re.match(EXIT_0, head)) and not any(re.match(bad, a) or re.search(bad + r"\W*[1-9]", a) for a in arrows[1:])
+    """The exit after the first " -> " (without an arrow, at the start) is 0 in one of the forms of EXIT_FORM or, after an
+    arrow, `code 0`; notes and other commands after it are allowed (`npm test -> exit 0 (250 files); lint -> exit 0`), a
+    non-zero exit after the first arrow (without an arrow, anywhere) is not."""
+    value = " ".join(value.split())  # a long run of spaces would backtrack
+    arrows = [x.strip() for x in value.split("->")]
+    parts, form = (arrows[1:], EXIT_FORM + "|code") if len(arrows) > 1 else (arrows, EXIT_FORM)
+    zero = EXIT_0 % form
+    # an exit right after an arrow is a zero one: neither `-> code 1` nor `-> exit 0x` nor `-> exit failed`
+    head = r"(?i)exit\b|(?:%s)\b ?[:=]? ?-?[0-9]" % form
+    return bool(re.match(zero, parts[0])) and not any(
+        re.search(EXIT_BAD, p) or re.match(head, p) and not re.match(zero, p) for p in parts)
 
 
 def live_problems(value):
@@ -3135,12 +3142,14 @@ def archived_problems(f, cwd):
         a = nfc(os.path.realpath(os.path.join(wt, arch)))
         if not (os.path.isdir(a) and a.startswith(os.path.join(wt, tree, "changes", "archive") + "/")):
             problems.append("ARCHIVE %s is not an existing folder inside %s/changes/archive/ in %s" % (arch, tree, wt))
+        elif name and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-" + re.escape(nfc(name)), os.path.basename(a)):
+            problems.append("ARCHIVE %s is not the archive of CHANGE %s: the folder name must be <YYYY-MM-DD>-%s" % (arch, name, name))
     if name and os.path.exists(os.path.join(wt, tree, "changes", name)):
         problems.append("%s/changes/%s is still in %s: the change was not moved to the archive" % (tree, name, wt))
     main = main_checkout(wt, run=git_strict)
     if name and os.path.exists(os.path.join(main, process_root(main), "changes", name, "CLAIM")):
         problems.append("the CLAIM of change %s is still in the main folder %s: remove it" % (name, main))
-    problems += ["%s: after the first « -> » there must be «exit 0», and no « -> exit » with another code; now: %s" % (n, f[n])
+    problems += ["%s: after the first « -> » there must be «exit 0», and no non-zero exit code after it; now: %s" % (n, f[n])
                  for n in ("VALIDATE", "TESTS") if f.get(n) and not exit_zero(f[n])]
     return problems + live_problems(f.get("LIVE", ""))
 

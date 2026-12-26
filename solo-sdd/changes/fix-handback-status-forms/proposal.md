@@ -10,25 +10,28 @@ The cause: `global/work_hooks.py:3068-3069` and `:3109`: the pattern for a non-z
 
 ## What Changes
 
-- `exit <n>`, `exited <n>`, `exit code <n>`, `exit status <n>`, `exited with <n>`, `exited with code <n>`, each with an optional `:`, and `code <n>` right after an arrow count as an exit code.
-- The name of the ARCHIVE folder is `<date>-<CHANGE>`, else the hook names both fields.
+- `exit <n>`, `exited <n>`, `exit code <n>`, `exit status <n>`, `exited with <n>`, `exited with code <n>`, each with an optional `:` or `=`, and `code <n>` right after an arrow count as an exit code; without an arrow a non-zero one anywhere in the value refuses.
+- The name of the ARCHIVE folder is `<YYYY-MM-DD>-<CHANGE>`, else the hook names both fields.
+- The stand `tests/stands/handback-forms.py` shows both on the laid-out hook.
 
 ## Capabilities
 
 ### New Capabilities
 
 ### Modified Capabilities
-- `orchestrator-status`: ADDED Archive of the named change; MODIFIED Archived status exit codes.
+- `orchestrator-status`: MODIFIED Archived status archive evidence, Archived status exit codes.
 
 ## Impact
 
 - `global/work_hooks.py`
 - `tests/test_work_hooks.py`
+- `tests/stands/handback-forms.py`
 
 ## Out of Scope
 
 - `sdd-dispatch.py accept`: it runs the commands itself.
 - False refusals of the command guard.
+- The owner gate in `global/work_hooks.py`: the open change fix-owner-gate-agents-settings.
 
 ## Depends On
 
