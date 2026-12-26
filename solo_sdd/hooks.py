@@ -224,8 +224,7 @@ def _bak(p, raw):
     while True:
         dest = f"{p}.bak-{stamp}" + (f"-{n}" if n else "")
         try:
-            with open(dest, "xb") as f:
-                f.write(raw)
+            layout.new_backup(dest, raw, os.stat(p).st_mode)
             return dest
         except FileExistsError:
             n += 1
