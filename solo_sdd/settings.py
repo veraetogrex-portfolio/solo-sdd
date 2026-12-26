@@ -594,19 +594,33 @@ def _below(path, top):
         path = parent
 
 
+def _cut_off(path, last):
+    """Whether the target of the link path, which cannot be followed, lacks more than its last part: the system walks
+    each part, realpath drops a missing one before `..` as text. last: path is the written file, so a target ending in
+    a slash, a folder, is no place for it."""
+    while os.path.islink(path):
+        path = os.path.join(os.path.dirname(path), os.readlink(path))
+        if not last:
+            path = path.rstrip("/")
+        if not os.path.isdir(os.path.dirname(path)):
+            return True
+    return os.path.lexists(path)
+
+
 def link_out(folder, rel):
     """Why the file or folder rel of the project at folder is not written, or None: a link on the way to it that leads
-    out of the project's git top level (outside git, out of folder), into a .git folder, or in a loop. Links above
-    folder do not count."""
+    out of the project's git top level (outside git, out of folder), into a .git folder, in a loop, or through a
+    missing folder. Links above folder do not count."""
     parts = rel.replace(os.sep, "/").split("/")
     for i in range(1, len(parts) + 1):
         path, name = os.path.join(folder, *parts[:i]), "/".join(parts[:i])
         if not os.path.islink(path):
             continue
-        real = os.path.realpath(path)
+        real, dangling = os.path.realpath(path), False
         try:
             os.stat(path)
         except OSError as e:
+            dangling = e.errno in (errno.ENOENT, errno.ENOTDIR)
             if e.errno == errno.ELOOP:
                 return "%s is a link to %s that leads in a loop: not written" % (name, shown(os.readlink(path)))
         code, out, _ = git(folder, "rev-parse", "--show-toplevel")
@@ -617,6 +631,9 @@ def link_out(folder, rel):
         if below is None or ".git" in (n.lower() for n in below):
             return "%s is a link to %s, %s: not written" % (
                 name, shown(real), "outside the project" if below is None else "in the git folder")
+        if dangling and _cut_off(path, i == len(parts)):
+            return "%s is a link to %s that leads through a missing folder or a file: not written" % (
+                name, shown(os.readlink(path)))
     return None
 
 

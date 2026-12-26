@@ -573,6 +573,22 @@ class SkillCommandsTest(unittest.TestCase):
                       "the next heading of level one or two", "never a command", "review rules: failed (exit <code>)"):
             self.assertIn(words, step)
 
+    def test_short_copies_of_rules(self):
+        """Requirements: Review rule lines named at the handback, Title of a light path pull request, Short copies in
+        ALGORITHM.md, Gate G2 in its copies: the places of the stand `tests/stands/rule-copies.py`, read in the
+        repository; the publication Purpose, which no requirement states, is the stand's alone."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("rule_copies", REPO / "tests/stands/rule-copies.py")
+        stand = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stand)
+        read = lambda rel: (REPO / rel).read_text(encoding="utf-8") if (REPO / rel).is_file() else ""
+        rows = stand.places(read)[:4]
+        self.assertEqual([r[0] for r in rows], ["spec-next handback and report form", "ship PR title",
+                                                "ALGORITHM.md pass table", "gate G2"])
+        for name, rule, copies, ok in rows:
+            with self.subTest(name):
+                self.assertTrue(ok, "rule: %s\ncopies: %s" % (rule, "\n".join(copies)))
+
     def test_project_rules_through_config(self):
         """Requirements: Project rules in config, Project lines as the old source, Lesson from a correction or a fix:
         the rules and skills read the four keys through `solo-sdd config get`, the file value wins over the

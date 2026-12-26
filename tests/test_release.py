@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Release check (scripts/release_check.py) and the release workflow (.github/workflows/release.yml)."""
-import importlib.util, json, os, re, shutil, signal, subprocess, sys, tarfile, tempfile, textwrap, unittest, zipfile
+import importlib.util, json, os, re, shlex, shutil, signal, subprocess, sys, tarfile, tempfile, textwrap, unittest, zipfile
 import marks
 from hypothesis import example, given, settings, strategies as st
 
@@ -325,7 +325,9 @@ class Workflow(unittest.TestCase):
     def test_npm_job(self):
         block = self.jobs["npm"]
         self.assertIn("name: npm", block)
-        self.assertIn("npm install -g npm@^11.5.1", block)
+        version = re.search(r"npm install -g npm@(\d+)\.(\d+)\.(\d+) ", block)
+        self.assertTrue(version, "no exact npm version")
+        self.assertGreaterEqual(tuple(map(int, version.groups())), (11, 5, 1))
         self.assertIn('npm view "solo-sdd@$v" version', block)
         self.assertIn("already published on npm", block)
         self.assertNotIn("NPM_TOKEN", block)
@@ -597,6 +599,71 @@ def unpinned(text):
     """uses: values that do not end with @ and a full 40-digit commit hash."""
     values = re.findall(r"^\s*(?:- )?uses:\s*(\S+)", text, re.M)
     return [v for v in values if not re.search(r"@[0-9a-f]{40}$", v)]
+
+
+PIP_PIN = re.compile(r"[\w.-]+(\[[\w,.-]+\])?==\d[\w.]*(\s*;.+)?")
+NPM_PIN = re.compile(r"(@[\w.-]+/)?[\w.-]+@\d+\.\d+\.\d+")
+
+
+def unpinned_tools(text):
+    """(what the pip and npm installs of a workflow name, those of them without an exact version)."""
+    # ponytail: knows pip and npm and the option --prefix; another installer or option with a value needs its line here
+    named, bad = [], []
+    for line in text.replace("\\\n", " ").splitlines():
+        if line.lstrip().startswith("#") or not re.search(r"\b(pip[\d.]*|npm)\b.*\b(install|i)\b", line):
+            continue
+        lexer = shlex.shlex(re.sub(r"^\s*(- )?(run: )?", "", line), posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        command = []
+        for word in list(lexer) + ["&&"]:
+            if word.strip("();|&"):  # a redirection stays a word: an unquoted `a>=1` is named, not cut off
+                command.append(word)
+                continue
+            verb = next((i for i, w in enumerate(command) if w in ("install", "i")), None)
+            tool = verb and re.fullmatch(r"(?:.*/)?(pip|npm)[\d.]*", command[verb - 1])
+            if tool:
+                pin, args = PIP_PIN if tool.group(1) == "pip" else NPM_PIN, command[verb + 1:]
+                for before, arg in zip([""] + args, args):
+                    if arg.startswith("-") or before == "--prefix" or arg.endswith((".whl", ".tgz")):
+                        continue
+                    named.append(arg)
+                    if not pin.fullmatch(arg):
+                        bad.append(arg)
+            command = []
+    return named, bad
+
+
+class ToolVersions(unittest.TestCase):
+    """Requirement: Release tools have exact versions."""
+
+    def test_every_tool_has_an_exact_version(self):
+        for name, tools in (("release.yml", {"build", "twine", "hypothesis", "npm"}),
+                            ("test.yml", {"build", "hypothesis", "pyflakes"})):
+            with open(os.path.join(WORKFLOWS, name), encoding="utf-8") as f:
+                named, bad = unpinned_tools(f.read())
+            with self.subTest(name):
+                self.assertEqual({re.split("[=@]", word)[0] for word in named}, tools)
+                self.assertEqual(bad, [])
+        with self.subTest("pyproject.toml"):
+            with open(os.path.join(REPO, "pyproject.toml"), encoding="utf-8") as f:
+                requires = json.loads(re.search(r"^requires = (\[.*\])$", f.read(), re.M).group(1))
+            self.assertTrue(requires)
+            self.assertEqual([r for r in requires if not PIP_PIN.fullmatch(r)], [])
+        with self.subTest("docs/release.md"):
+            with open(os.path.join(REPO, "docs", "release.md"), encoding="utf-8") as f:
+                found = re.search(r"^The versions of the build and publishing tools.*$", f.read(), re.M)
+            self.assertTrue(found, "no paragraph about the versions")
+            for words in ("`.github/workflows/release.yml`", "`.github/workflows/test.yml`", "`pyproject.toml`",
+                          "a person raises them"):
+                self.assertIn(words, found.group(0))
+
+    def test_loose_versions_found(self):
+        text = """        run: python3 -m pip install --user a b==1.* c>=2 'd~=1.0' "e==1.2; python_version < '3.10'" || pip3 install f
+          npm install -g npm@^11.5.1 && npm i -g --prefix "$T/npm" x@11 @s/y@1.2.3 @s/z "$T"/solo-sdd-*.tgz
+          "$T/bin/pip" install dist/solo_sdd-*.whl \\
+            g
+"""
+        self.assertEqual(unpinned_tools(text)[1], ["a", "b==1.*", "c", ">", "=2", "d~=1.0", "f", "npm@^11.5.1", "x@11", "@s/z", "g"])
 
 
 class WorkflowPermissions(unittest.TestCase):

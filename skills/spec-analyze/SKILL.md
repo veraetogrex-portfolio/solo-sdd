@@ -98,6 +98,8 @@ Fix: add the earlier one to the `Depends On` of the later one by number or name 
 | MEDIUM | a vague criterion; term drift; a task without a requirement; work no What Changes item names | fix if the scope does not change |
 | LOW | style, repeats | only list |
 
+A kept finding the author does not fix, with its reason in `Decisions Without Owner`, counts as closed; an unarchived dependency never does.
+
 ## What to do with findings
 
 Ask no questions. Inside an `Analyze:`, `Attack:` or `Judge:` subagent this section does not apply: no edits, only the table. Fix CRITICAL and HIGH yourself in the artifacts: a requirement and a scenario in the spec, a decision in `design.md` or a task, waiting in `Needs`. Record every decision as a line in the `Decisions Without Owner` section of `verification.md`: "analyze: <what was unclear> → <what was decided> — <why>". No `verification.md`: into the report.

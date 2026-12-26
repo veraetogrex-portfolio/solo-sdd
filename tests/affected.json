@@ -309,6 +309,9 @@
   "tests/stands/review-principles/": [
    "tests/test_review_principles_stand.py"
   ],
+  "tests/stands/rule-copies.py": [
+   "tests/test_skill_commands.py"
+  ],
   "tests/stands/shared-duty.py": [
    "tests/test_shared_duty_stand.py"
   ],
