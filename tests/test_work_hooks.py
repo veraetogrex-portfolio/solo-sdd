@@ -2235,6 +2235,24 @@ def _result(tool_use_id, error=False):
         {"tool_use_id": tool_use_id, "type": "tool_result", "content": [{"type": "text", "text": "Important: 0"}]}]}}
 
 
+def _notice(call_id, status, head="", result="Important: 0"):
+    return ("<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>%s</tool-use-id>\n<output-file>/tmp/a1</output-file>\n"
+            "%s<status>%s</status>\n<summary>Agent finished</summary>\n<result>%s</result>\n</task-notification>"
+            % (call_id, head, status, result))
+
+
+def _host(kind, text):
+    """A transcript line that holds a notice's text: written by the host (user, attachment) or only quoting it."""
+    return {"user": {"type": "user", "origin": {"kind": "task-notification"}, "message": {"role": "user", "content": text}},
+            "attachment": {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "task-notification", "prompt": text}},
+            "typed": {"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": text}},
+            "queued": {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": text}},
+            "operation": {"type": "queue-operation", "operation": "enqueue", "content": text},
+            "said": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}},
+            "read": {"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "t9", "content": text}]}}}[kind]
+
+
 def r5_fixture():
     global R5, APP5, TASKS5, EDIT5, REVIEW5, TICK5, BASH5, REVIEWED5
     R5 = os.path.join(H, "proj5")
@@ -2338,6 +2356,69 @@ class ReviewBeforeArchive(HookCase):
     def test_review_before_archive_a_review_launched_before_the_edit(self):
         r = archive5([REVIEW5, EDIT5, _result("rv5")])
         assert r and "src/app.py" in r, "the call itself must come after the first edit: %s" % r
+
+    def test_a_review_launched_in_the_background_a_broken_notice(self):
+        launched = dict(_result("rv5"), toolUseResult={"isAsync": True, "status": "async_launched"})
+        tid, done = "<tool-use-id>rv5</tool-use-id>", "<status>completed</status>"
+        whole = _notice("rv5", "completed")
+        broken = ["<task-notification>" + tid, "<task-notification>" + tid + "<status>completed",
+                  _notice("rv5", "completed", head=tid), _notice("rv5", "completed", head="<status>failed</status>"),
+                  "<task-notification><task-id>a</task-id>%s<summary>%s</summary></task-notification>" % (done, tid),
+                  _notice("other", "completed", result=whole), "<task-notification>" + (tid + done) * 100000,
+                  "<task-notification>" + "<task-id>" * 100000, "", None, 5, {"a": whole}, [{"type": "text", "text": whole}]]
+        lines = [_host(kind, b) for b in broken for kind in ("user", "attachment")]
+        lines += [whole, [whole], None, {"type": "user", "origin": "task-notification", "message": whole},
+                  {"type": "attachment", "attachment": whole}, {"type": "assistant", "message": whole + '"tool_use"'}]
+        run5 = [EDIT5, REVIEW5, launched] + lines
+        deep = os.path.join(H, "t5-deep.jsonl")
+        with open(deep, "w") as f:
+            f.write("".join(json.dumps(l) + "\n" for l in run5) + "[" * 200000 + '"<task-notification>"\n'
+                    + json.dumps(_host("user", whole))[:-30] + "\n")
+        r = archive5(None, path=deep)
+        assert r and "src/app.py" in r and "still runs" in r and "new `Review: <id>`" in r, r
+        assert archive5(run5 + [_host("user", _notice("rv5", "completed", result=_notice("other", "failed")))]) is None
+
+    def test_a_review_launched_in_the_background_property(self):
+        """Requirement: A review launched in the background. In any order of lines the archive passes only when a call
+        `Review:` after the edit has a non-error, non-launch result or a completed notice of the host. Mutation: a
+        host_notice that reads the text of any line."""
+        calls = st.sampled_from(["r1", "r2", "l1"])
+        status = st.sampled_from(["completed", "failed", "killed", "stopped", "running", ""])
+        kinds = st.sampled_from(["user", "attachment", "typed", "queued", "operation", "said", "read"])
+        line = (st.just(("edit",)) | st.tuples(st.just("call"), calls)
+                | st.tuples(st.just("result"), calls, st.sampled_from(["ok", "error", "isAsync", "async_launched"]))
+                | st.tuples(st.just("notice"), calls, status, kinds, calls))
+
+        @settings(max_examples=200, deadline=None)
+        @given(st.lists(line, max_size=10))
+        def check(events):
+            lines, edited, live, passes = [], False, set(), False
+            for ev in events:
+                if ev[0] == "edit":
+                    lines.append(EDIT5)
+                    edited = True
+                elif ev[0] == "call":
+                    lines.append(_tool("Agent", ev[1], description="Lookup: x" if ev[1] == "l1" else "Review: x", prompt="x"))
+                    if edited and ev[1] != "l1":
+                        live.add(ev[1])
+                elif ev[0] == "result":
+                    extra = {"isAsync": {"isAsync": True}, "async_launched": {"status": "async_launched"}}.get(ev[2])
+                    lines.append(dict(_result(ev[1], error=ev[2] == "error"), **({"toolUseResult": extra} if extra else {})))
+                    passes = passes or ev[2] == "ok" and ev[1] in live
+                else:
+                    _, call_id, end, kind, quoted = ev
+                    lines.append(_host(kind, _notice(call_id, end, result=_notice(quoted, "completed"))))
+                    passes = passes or kind in ("user", "attachment") and end == "completed" and call_id in live
+            r = archive5(lines)
+            assert (r is None) == (passes or not edited), (r, events)
+
+        check()
+        # the generator reaches both outcomes of a notice, and the check sees the defect
+        quote = [("edit",), ("call", "r1"), ("result", "r1", "isAsync"), ("notice", "r1", "completed", "typed", "l1")]
+        check.hypothesis.inner_test(quote[:3] + [("notice", "r1", "completed", "user", "l1")])
+        with mock.patch.object(wh, "host_notice", lambda d: ("r1", "completed") if "<status>completed" in json.dumps(d) else None):
+            with self.assertRaises(AssertionError):
+                check.hypothesis.inner_test(quote)
 
     def test_review_before_archive_every_file_tool(self):
         for t in (_tool("Write", file_path=APP5, content="x"), _tool("MultiEdit", file_path=APP5, edits=[]),

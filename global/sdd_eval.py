@@ -733,28 +733,58 @@ def session_metrics(sid, prices):
 # A copy of a block of global/work_hooks.py (this script is deployed alone): edit it there, then run
 # python3 scripts/sync_blocks.py.
 # transcript-events:begin
+# the tags the host puts before the free text (summary, result) of a background task's notice
+NOTICE_HEAD = re.compile(r"(?:\s*<(task-id|tool-use-id|output-file|status)>[^<]*</\1>)*")
+
+
+def host_notice(d):
+    """(tool_use_id, status) of a background task's notice that the host wrote, else None. Who wrote the line is read
+    from its fields: a file, a typed message or an agent's text may quote a notice."""
+    origin, att, text = d.get("origin"), d.get("attachment"), None
+    if d.get("type") == "user" and isinstance(origin, dict) and origin.get("kind") == "task-notification":
+        text = d["message"].get("content") if isinstance(d.get("message"), dict) else None
+    elif (d.get("type") == "attachment" and isinstance(att, dict) and att.get("type") == "queued_command"
+          and att.get("commandMode") == "task-notification"):
+        text = att.get("prompt")
+    if not isinstance(text, str):
+        return None
+    head = NOTICE_HEAD.match(text.partition("<task-notification>")[2]).group()
+    ids, statuses = (re.findall("<%s>([^<]*)<" % tag, head) for tag in ("tool-use-id", "status"))
+    return (ids[0].strip(), statuses[0].strip()) if len(ids) == len(statuses) == 1 else None
+
+
 def transcript_events(f, results=False):
     """Edits and tool calls of a transcript in order: ("edit", path) for a tool or Bash edit, ("tool", name, input,
-    tool_use_id); with results also ("result", tool_use_id, is_error) for each tool result of a user line."""
+    tool_use_id); with results also ("result", tool_use_id, outcome) for each tool result of a user line, the outcome
+    "error", "launched" (only a background launch) or "completed", and for each host_notice, the outcome its status."""
     for raw in f:
-        if b'"tool_use"' not in raw and b"bashEditDiff" not in raw and not (results and b'"tool_result"' in raw):
+        if b'"tool_use"' not in raw and b"bashEditDiff" not in raw and not (
+                results and (b'"tool_result"' in raw or b"<task-notification>" in raw)):
             continue
         try:
             d = json.loads(raw)
         except Exception:
             continue
-        r = d.get("toolUseResult")
+        if not isinstance(d, dict):
+            continue
+        r, m = d.get("toolUseResult"), d.get("message")
+        content = m.get("content") if isinstance(m, dict) else None
+        content = content if isinstance(content, list) else []
         if isinstance(r, dict) and isinstance(r.get("bashEditDiff"), dict):
             for fp in r["bashEditDiff"].get("changedFiles") or []:
                 yield "edit", fp
+        notice = host_notice(d) if results else None
+        if notice:
+            yield ("result",) + notice
         if results and d.get("type") == "user":
-            content = d["message"].get("content") if isinstance(d.get("message"), dict) else None
-            for p in content if isinstance(content, list) else []:
+            launched = isinstance(r, dict) and (r.get("isAsync") is True or r.get("status") == "async_launched")
+            for p in content:
                 if isinstance(p, dict) and p.get("type") == "tool_result" and isinstance(p.get("tool_use_id"), str):
-                    yield "result", p["tool_use_id"], p.get("is_error") not in (None, False)
+                    yield "result", p["tool_use_id"], ("error" if p.get("is_error") not in (None, False) else
+                                                       "launched" if launched else "completed")
         if d.get("type") != "assistant":
             continue
-        for p in (d.get("message") or {}).get("content") or []:
+        for p in content:
             if not isinstance(p, dict) or p.get("type") != "tool_use":
                 continue
             name, ti = p.get("name", ""), p.get("input") or {}
