@@ -1,7 +1,7 @@
 # publication Specification
 
 ## Purpose
-solo-sdd lies in an open GitHub repository without the previous history and without `solo-sdd/` in any commit, every change is checked in CI, and installation by the README works on a clean machine.
+solo-sdd lies in an open GitHub repository without the previous history and without the change archive `solo-sdd/changes/archive/` (the specs and open changes are tracked), every change is checked in CI, and installation by the README works on a clean machine.
 
 ## Requirements
 
