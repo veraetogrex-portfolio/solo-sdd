@@ -4,7 +4,7 @@ import contextlib, io, os, select, shutil, subprocess, sys, tempfile, time, unit
 import marks
 from unittest import mock
 
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
@@ -669,6 +669,41 @@ class ProjectFilesStayInTheProject(unittest.TestCase):
                 self.assertIn(os.path.basename(target), printed)
                 self.assertEqual(self.state(e, out), before)
 
+    def test_a_link_through_a_missing_folder(self):
+        """Requirement: A link through a missing folder is refused."""
+        for target in ("a/../b", "a/x", "f/../b", "new/"):
+            for command in ("init", "ignore"):
+                with self.subTest(target=target, command=command), Env() as e:
+                    e.write("f", "keep\n")
+                    os.symlink("nowhere", os.path.join(e.proj, "a"))
+                    out = self.linked(e, ".gitignore", target)
+                    before = self.state(e, out)
+                    if command == "init":
+                        code, printed = e.init("--yes")
+                    else:
+                        with contextlib.redirect_stdout(io.StringIO()) as buf:
+                            code = cli.ignore(e.proj, write=True)
+                        printed = buf.getvalue()
+                    self.assertEqual((code, self.state(e, out), self.read(e.proj, "f")), (1, before, "keep\n"), printed)
+                    self.assertIn(".gitignore is a link to %s that" % target, printed)
+
+    def test_a_link_to_a_new_file_or_folder(self):
+        """Requirement: A link to a new file or folder is written through."""
+        with Env() as e:
+            os.mkdir(os.path.join(e.proj, "docs"))
+            os.symlink("docs/new.md", os.path.join(e.proj, "c"))
+            os.symlink("c", os.path.join(e.proj, ".gitignore"))
+            code, printed = e.init("--yes")
+            self.assertEqual(code, 0, printed)
+            self.assertIn("solo-sdd", self.read(e.proj, "docs/new.md"))
+            self.assertEqual(os.readlink(os.path.join(e.proj, ".gitignore")), "c")
+        for target in ("area", "area/"):
+            with self.subTest(target=target), Env() as e:
+                os.symlink(target, os.path.join(e.proj, "docs"))
+                code, printed = e.init("--yes")
+                self.assertEqual(code, 0, printed)
+                self.assertEqual(self.read(e.proj, "area/waiting.md"), self.read(e.proj, "docs/waiting.md"))
+
     def test_reconfigure_names_a_loop(self):
         for rel in ("solo-sdd/config", "AGENTS.md"):
             with self.subTest(rel), Env() as e:
@@ -715,13 +750,17 @@ class ProjectFilesStayInTheProject(unittest.TestCase):
             return f.read()
 
     TARGETS = ("DIR", "a", "b", "c", "../a", "../b", "b/c", "a/../b", ".", "..", "../..", "../out", "../../out", "OUT",
-               "OUT/f", "OUT/none", ".git", ".git/config", "../.git/config", ".GIT/config", "PROJ/b", "none")
+               "OUT/f", "OUT/none", ".git", ".git/config", "../.git/config", ".GIT/config", "PROJ/b", "none",
+               "none/", "b/", "a/none", "none/../b")
 
     @given(tops=st.tuples(*[st.sampled_from(TARGETS)] * 3), subs=st.tuples(*[st.sampled_from(TARGETS)] * 2),
            rel=st.lists(st.sampled_from("abc"), min_size=1, max_size=3).map("/".join))
+    @example(tops=("none", "none", "a/../b"), subs=("DIR", "DIR"), rel="c")
     @settings(max_examples=300, deadline=None)
     def test_project_files_stay_in_the_project_property(self, tops, subs, rel):
-        """A write changes nothing outside the project or in its .git, and one it refuses changes nothing at all."""
+        """A write changes nothing outside the project or in its .git, and one it refuses changes nothing at all.
+        A link through a missing folder is refused; A link to a new file or folder is written through: a refused path
+        inside the project is one the system cannot open for a write either."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp = os.path.realpath(tmp)
             proj, out = os.path.join(tmp, "proj"), os.path.join(tmp, "out")
@@ -761,6 +800,9 @@ class ProjectFilesStayInTheProject(unittest.TestCase):
                 self.assertEqual(self.read(proj, rel), "new\n")
             elif wrote is False:
                 self.assertEqual(state(tmp), whole)
+                if os.path.join(real, "").startswith(proj + os.sep) and ".git" not in real.lower():
+                    with self.assertRaises(OSError):
+                        open(os.path.join(proj, rel), "a").close()
             else:
                 self.assertTrue(real.startswith(proj), "an outside path is refused by the check, not by the system")
 
