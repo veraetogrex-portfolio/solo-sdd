@@ -7,7 +7,7 @@ from hypothesis import given, settings, strategies as st
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-from solo_sdd import process_cli as pc  # noqa: E402
+from solo_sdd import process_cli as pc, process_format as pf  # noqa: E402
 
 PROPOSAL = """# Proposal
 
@@ -448,6 +448,16 @@ class ArchiveKeepsMainSpecComments(Base):
                 self.main(*parts)
                 out = self.refused({"export": delta}, item)
                 self.assertRegex(out, "spec.md: delta: .*%s" % item)  # validate's error, which archive prints
+
+    def test_an_unclosed_fence_of_the_main_spec(self):
+        """Requirement An unclosed code fence is refused: a main spec the delta updates."""
+        self.main(req("A") + "\n```\ncode")
+        line = "solo-sdd/specs/export/spec.md: unclosed code fence: line %d\n" % (self.spec().split("\n").index("```") + 1)
+        self.assertIn(line, self.refused({"export": ADD_C}, "C"))
+        self.assertIn(line, self.refused({"export": MODIFY_A}, "code fence"))
+        self.change("second", {"export": MODIFY_A})
+        errs = pf.validate(self.tree)
+        self.assertEqual([e[0] for e in errs if e[1] == "unclosed code fence"], ["solo-sdd/specs/export/spec.md"], errs)
 
 
 COMMENTS = st.sampled_from(["", "<!-- %s -->", "<!-- %s\n\n\n\nend -->", "<!--\n### Requirement: %s\n\n\n```\n-->",

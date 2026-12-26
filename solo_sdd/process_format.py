@@ -110,21 +110,26 @@ def read_doc(path):
     return blank_comments(read_lines(path))
 
 
-def fence_mask(lines):
-    """True for lines inside code blocks and for the fences themselves."""
-    mask, ch, n = [], None, 0
-    for line in lines:
+def read_fences(lines):
+    """(True for lines inside code blocks and for the fences themselves, the number of the line that opens a block
+    never closed or None)."""
+    mask, ch, n, start = [], None, 0, None
+    for i, line in enumerate(lines, 1):
         if ch is None:
             m = FENCE_OPEN.match(line)
             if m:
-                ch, n = m.group(1)[0], len(m.group(1))
+                ch, n, start = m.group(1)[0], len(m.group(1)), i
             mask.append(bool(m))
         else:
             mask.append(True)
             m = FENCE_CLOSE.match(line)
             if m and m.group(1)[0] == ch and len(m.group(1)) >= n:
-                ch = None
-    return mask
+                ch = start = None
+    return mask, start
+
+
+def fence_mask(lines):
+    return read_fences(lines)[0]
 
 
 def sections(lines, mask):
@@ -144,6 +149,12 @@ def sections(lines, mask):
 
 def empty(body):
     return not "\n".join(body).strip()  # read_doc has blanked the comments
+
+
+def open_fence(lines, rel):
+    """The error of a code fence that is never closed: the reader takes every line after it as code."""
+    line = read_fences(lines)[1]
+    return [(rel, "unclosed code fence", "line %d" % line)] if line else []
 
 
 def req_length(lines, mask, name):
@@ -217,7 +228,7 @@ def check_spec(path, rel, is_delta, skip=frozenset(), max_len=None):
     max_len = max_len or limit(LENGTH_KEY)
     lines = read_doc(path)
     mask = fence_mask(lines)
-    errs = []
+    errs = open_fence(lines, rel)
     blocks = delta_blocks(lines, mask) if is_delta else main_blocks(lines, mask)
     for name, a, b in blocks:
         if name not in skip:
@@ -261,7 +272,7 @@ def check_spec(path, rel, is_delta, skip=frozenset(), max_len=None):
 def check_sections(path, rel, names):
     lines = read_doc(path)
     found = {name: body for name, body, _ in sections(lines, fence_mask(lines))}
-    errs = []
+    errs = open_fence(lines, rel)
     for n in names:
         if n not in found:
             errs.append((rel, "missing section", n))
@@ -275,7 +286,9 @@ def check_tasks(path, rel, max_tasks=None):
     lines = read_doc(path)
     mask = fence_mask(lines)
     count = sum(1 for l, m in zip(lines, mask) if not m and TASK.match(l))
-    errs = [(rel, "too many tasks", "%d > %d (%s)" % (count, max_tasks[0], max_tasks[1]))] if count > max_tasks[0] else []
+    errs = open_fence(lines, rel)
+    if count > max_tasks[0]:
+        errs.append((rel, "too many tasks", "%d > %d (%s)" % (count, max_tasks[0], max_tasks[1])))
     groups = [name for name, _, _ in sections(lines, mask)]
     last = groups[-1] if groups else ""
     if re.sub(r"^\d+(\.\d+)*\.?\s*", "", last) != "Acceptance":
@@ -356,7 +369,8 @@ def dependencies(change, tree, seen=None):
 
 
 def dry_run(delta, tree, deps):
-    """`delta` errors: what archive would refuse on applying this delta after the deltas of `deps`; writes nothing."""
+    """What archive would refuse on applying this delta after the deltas of `deps`: `delta` errors and an unclosed code
+    fence of the main spec; writes nothing."""
     from solo_sdd import process_cli as pc  # process_cli imports this module
     root, cap = tree.parent, delta.parent.name
     main = tree / "specs" / cap / "spec.md"
@@ -364,6 +378,7 @@ def dry_run(delta, tree, deps):
         text = pc.read(main) if _is_file(main) else None
     except (OSError, UnicodeDecodeError) as e:
         return [(main.relative_to(root).as_posix(), "unreadable", type(e).__name__)]
+    errs = open_fence(blank_comments(text.split("\n")), main.relative_to(root).as_posix()) if text else []
     for dep in deps:
         try:
             text = pc.apply(text, pc.read_delta(dep / "specs" / cap / "spec.md"), cap) \
@@ -373,10 +388,10 @@ def dry_run(delta, tree, deps):
     try:
         pc.apply(text, pc.read_delta(delta), cap)
     except pc.Refused as e:
-        return [(delta.relative_to(root).as_posix(), "delta", "%s: %s" % (main.relative_to(root).as_posix(), e))]
+        errs.append((delta.relative_to(root).as_posix(), "delta", "%s: %s" % (main.relative_to(root).as_posix(), e)))
     except (OSError, UnicodeDecodeError):
         pass  # check_spec has reported the delta unreadable
-    return []
+    return errs
 
 
 def check_purpose(path, rel):
@@ -457,7 +472,7 @@ def validate(tree, change_id=None):
                  tree / "specs")
     for c in changes:
         errs += safe(lambda: check_change(c, tree, limits), c)
-    return errs
+    return list(dict.fromkeys(errs))  # an error of a main spec comes once, not again from each change that updates it
 
 
 def run(args, cwd="."):
