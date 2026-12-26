@@ -1960,6 +1960,17 @@ class LandOwnerPaths(ShipLand):
                 self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
                 self.assertEqual((self.main / "docs/settings").read_text(), text)
 
+    def test_land_config_that_cannot_be_opened(self):
+        """Requirement: Owner-only paths gate: an ignored WORKTREE copy that is a folder, with no other hit, merges nothing."""
+        self.put(self.main, ".git/info/exclude", "solo-sdd/\n")
+        self.put(self.main, "solo-sdd/config", "dispatch.limit: 2\n")
+        self.put(self.wt, "solo-sdd/config/x", "")
+        e = self.mk(files_json=[frow("feature.txt")])
+        r = self.land(e)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("not merged: ", r.stderr)
+        self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
+
     def test_land_owner_path(self):
         e = self.mk(files_json=[frow(".github/workflows/ci.yml")])
         r = self.land(e)

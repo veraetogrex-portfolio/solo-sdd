@@ -1263,7 +1263,7 @@ def owner_paths(main, files, wt, head, plan, touched=False):
     try:
         if wt is not None and SETTINGS_FILE not in hits and carried_config(main, wt):  # also in a tree the plan leaves out
             hits.append(SETTINGS_FILE)
-    except OSError:  # a change that puts a folder or a loop on the way of a linked file: its paths are already named
+    except OSError:  # as when the change puts a folder or a loop on the way of a link: the owner is asked by the paths found
         if not hits:
             raise
     if OWNER in found:  # the old item is not read, but its paths are not opened silently either: the owner decides
