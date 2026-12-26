@@ -22,3 +22,12 @@ none needed.
 
 <!-- Filled during apply: choices made without asking, and new changes created for out-of-scope work. -->
 - The gate asks the owner for any difference of a setting in `AGENTS.md`, since `solo-sdd/config` already asks for the same keys; the cost is one question for a change that edits such an item.
+- analyze (3 `Attack:` and `Judge:`, 2026-12-26; 16 findings, kept 9): the clause on another spelling of `AGENTS.md`, the widened transfer and the path below a protected name had no task -> named in 1.1 and 1.2, with a scenario for a main file that holds only "Prepare:".
+- analyze: a main `AGENTS.md` that is not UTF-8 skipped the comparison while the settings reader still takes its items -> it is compared with its broken bytes replaced, as the reader reads it; rejected: the skip, since one bad byte in a lesson would open the gate for every later "Prepare:".
+- analyze: an absent main `AGENTS.md` was not decided -> it gives no settings, so a PR that adds one with items asks; an unopenable one is the same, since the reader takes nothing from it either.
+- analyze: the text of Owner check right before the transfer named only the "Owner only:" item -> the settings of `AGENTS.md`, with a scenario for a merged PR, where it is the only check.
+- analyze: no property test for "any spelling" of a path below -> added to 1.1 with its mutation.
+- analyze: "code 8 or 1" for the hostile rows -> code 8, the "Prepare:" item is always read.
+- analyze: whether `checklist.<name>.paths` follows the path below -> it does, one function and one rule, as for the folders above.
+- analyze (repeat `Analyze:`, 2026-12-26): the scenario of an unreadable main file contradicted the settings check and the main requirement Owner-only paths gate -> both reworded, the gate requirement MODIFIED; `tests/stands/owner-paths.py` expected the old result of a widened "Paths:" -> in task 1.3.
+- analyze: a branch cut before the main folder's item changed asks the owner when it edits `AGENTS.md` at all -> kept, "Owner only:" behaves so today and refreshing the branch from main ends it.
