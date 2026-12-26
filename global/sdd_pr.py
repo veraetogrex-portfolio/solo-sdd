@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import time
+import unicodedata
 from urllib.parse import quote
 
 USAGE = """usage:
@@ -945,12 +946,11 @@ def gate_patterns(pats):
 def settings_hits(main, files):
     """Files matching CI_PATTERN or delivery.owner-only of the main folder's settings (its old source the «Owner only:»
     items of the main AGENTS.md), never of the PR or the worktree, plus the settings file itself. Broken settings raise
-    SettingsError (OSError): the gate never falls back to fewer paths."""
+    SettingsError (OSError): the gate never falls back to fewer paths. Each is named as the change spells it, a
+    character that cannot be printed as its `\\` escape."""
     value = read_settings(main)["delivery.owner-only"][0] if main else ""
-    hits = owner_hits(files, gate_patterns(x.strip() for x in value.split(",")))
-    if SETTINGS_FILE in files and SETTINGS_FILE not in hits:
-        hits.append(SETTINGS_FILE)
-    return hits
+    hits = owner_hits(files, [SETTINGS_FILE, *gate_patterns(x.strip() for x in value.split(","))])
+    return ["".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in f) for f in hits]
 
 
 def carried_config(main, wt):
@@ -986,9 +986,25 @@ def glob_re(pat):
     return re.compile("".join(out))
 
 
+def name_form(name):
+    """One form for the names a case-insensitive disk takes as one: the change is checked here and pulled elsewhere.
+    NFD first: folding marks in another order gives another name. NFD last: `cafe*` keeps the names with a mark on `e`."""
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
+
+
 def owner_hits(files, patterns):
-    res = [glob_re(x) for x in patterns]
-    return sorted({f for f in files if any(r.fullmatch(f) for r in res)})
+    """Files a pattern matches in name_form or as written (sorting marks can move one across a `*`), or
+    that are a folder above a pattern, up to its first part with `*`: a diff names a folder only as a link, a submodule
+    or a file in its place."""
+    above = {x[:m.start()] for x in patterns for m in re.finditer("/", x) if "*" not in x[:m.start()]}
+    res, forms = [glob_re(x) for x in patterns], [glob_re(name_form(x)) for x in {*patterns, *above}]
+    return sorted({f for f in files for y in [name_form(f)]
+                   if any(r.fullmatch(f) for r in res) or any(r.fullmatch(y) for r in forms)})
+
+
+def agents_twins(text, files):
+    """Files that are AGENTS.md in another spelling, when text (the main AGENTS.md) holds the «Owner only:» item."""
+    return [f for f in files if f != "AGENTS.md" and name_form(f) == name_form("AGENTS.md")] if owner_rule(text) else []
 
 
 def read_text(path):
@@ -1070,7 +1086,7 @@ def transfer_hits(main, wt, plan):
     if "AGENTS.md" in carried:
         if text is not None and owner_rule(read_text(os.path.join(wt, "AGENTS.md"))) != owner_rule(text):
             hits.append(f"AGENTS.md («{OWNER}»)")
-    return hits
+    return hits + [f for f in agents_twins(text, carried) if f not in hits]
 
 
 def plan_run(main, wt):
@@ -1106,7 +1122,7 @@ def owner_paths(main, files, wt, head, plan, touched=False):
         if (touched or "AGENTS.md" in files and owner_rule(head()) != rule
                 or wt is not None and owner_rule(read_text(os.path.join(wt, "AGENTS.md"))) != rule):
             hits.append(f"AGENTS.md («{OWNER}»)")
-    return hits
+    return hits + [f for f in agents_twins(text, dict.fromkeys([*files, *carried])) if f not in hits]
 
 
 def head_agents(repo, sha):
