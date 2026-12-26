@@ -1073,36 +1073,22 @@ def agents_hits(main, text, other, name="AGENTS.md"):
 
 def agents_chain(main):
     """The paths in main its AGENTS.md leads to: each link on the way, a linked folder too, and the file at the end. A
-    path outside main is left out: a change cannot edit it."""
-    roots = {os.path.abspath(main), os.path.realpath(main)}
-    out, at, todo = [], [], ["AGENTS.md"]
+    path outside main is walked but left out: a change cannot edit it, though the way may come back."""
+    root = os.path.realpath(main)
+    out, at, todo = [], root, ["AGENTS.md"]
     for _ in range(1000):  # a loop of links ends here
         if not todo:
-            out.append("/".join(at))
             break
         part = todo.pop(0)
-        if part in ("", "."):
-            continue
-        if part == "..":
-            if not at:
-                break
-            at.pop()
-            continue
-        path = os.path.join(main, *at, part)
-        if not os.path.islink(path):
-            at.append(part)
-            continue
-        out.append("/".join([*at, part]))
-        target = os.readlink(path)
-        if os.path.isabs(target):
-            root = next((r for r in roots if os.path.normpath(target).startswith(r + os.sep)), None)
-            if root is None:
-                break
-            at, target = [], os.path.relpath(target, root)
-        todo = target.split("/") + todo
-    end = os.path.relpath(os.path.realpath(os.path.join(main, "AGENTS.md")), os.path.realpath(main))
-    if not end.startswith(".."):  # a way that leaves main and comes back
-        out.append(end)
+        path = os.path.dirname(at) if part == ".." else os.path.join(at, part) if part not in ("", ".") else at
+        link = part not in ("", ".", "..") and os.path.islink(path)
+        if path.startswith(root + os.sep) and (link or not todo):
+            out.append(os.path.relpath(path, root))
+        if link:
+            target = os.readlink(path)
+            at, todo = os.sep if os.path.isabs(target) else at, target.split("/") + todo
+        else:  # main under another spelling or mount of its path is main
+            at = root if os.path.isdir(path) and os.path.samefile(path, root) else path
     return {os.fsencode(x).decode("utf-8", "replace") for x in out}  # as the lists of changed files are read
 
 
