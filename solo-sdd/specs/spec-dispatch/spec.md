@@ -747,7 +747,7 @@ In `pr` mode with a remote `origin`, `sdd-dispatch-plan.py` SHALL NOT issue a ch
 - **THEN** the change is issued
 
 #### Scenario: The remote is ahead
-- **WHEN** `origin/main` holds a newer commit of the folder, and local `main` has no commit of its own on it
+- **WHEN** `origin/main` holds a newer commit of the folder and still has the folder, and local `main` has no commit of its own on it
 - **THEN** the change is issued
 
 #### Scenario: A delivery base
@@ -772,7 +772,7 @@ In `pr` mode with a remote `origin`, `sdd-dispatch-plan.py` SHALL NOT issue a ch
 
 #### Scenario: What the dispatcher tells the owner
 - **WHEN** a change still waits as `not pushed` at the end of the run
-- **THEN** the dispatcher's report asks to push the change folder to the main branch of `origin`, or, when the remote has a newer version of it, to update the local branch
+- **THEN** the dispatcher's report asks to push the change folder to the main branch of `origin`, or, when the remote has a newer version of it or has removed it, to update the local branch
 
 #### Scenario: Refs before the plan
 - **WHEN** the dispatcher recalculates the plan in `pr` mode
@@ -800,3 +800,30 @@ When a git call `sdd-dispatch-plan.py` makes fails, a change whose state it was 
 #### Scenario: What the dispatcher tells the owner about git
 - **WHEN** a change still waits as `git failed: git status` at the end of the run
 - **THEN** the dispatcher's report names the command and asks to fix the repository
+
+### Requirement: Change closed on the remote
+In `pr` mode with a remote `origin`, `sdd-dispatch-plan.py` SHALL NOT issue a change whose folder the local commit has, `origin/<main>` lacks, and no local commit absent there touched: it SHALL print it in `waiting:` with the reason `closed on origin/<main>: update the local branch`, right after `not pushed`. `<main>` is that of Unpushed change artifacts. The dispatcher's report SHALL ask to pull it.
+
+#### Scenario: Archived and merged, not pulled
+- **WHEN** `origin/main` archived `add-x` and removed its folder, and the main folder has only fetched
+- **THEN** `add-x` is in `waiting:` with that reason; after the pull it is in neither list
+
+#### Scenario: An archive outside git
+- **WHEN** the same, and git ignores `solo-sdd/changes/archive/`
+- **THEN** the same reason: the removed folder decides, not the archive
+
+#### Scenario: A dependant
+- **WHEN** `add-y` depends on `add-x` of the first scenario
+- **THEN** `add-y` waits with `depends on add-x`
+
+#### Scenario: Edited here after the removal
+- **WHEN** `origin/main` removed the folder, and the local branch has a commit on it that `origin/main` lacks: a new one, or its own copy of one squash-merged there
+- **THEN** the reason is `not pushed`
+
+#### Scenario: Local mode or an ignored tree
+- **WHEN** `delivery.mode` is `local`, there is no `origin`, or git ignores `solo-sdd/`
+- **THEN** the change is issued as before
+
+#### Scenario: What the report asks
+- **WHEN** a change still waits with this reason at the end of the run
+- **THEN** the dispatcher's report asks to pull `<main>` in the main folder

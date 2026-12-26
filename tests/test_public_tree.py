@@ -20,6 +20,8 @@ CLONE_SCOPE = ("skills/", "global/", "integrations/", "templates/", "scripts/")
 CLONE_FILES = ("ALGORITHM.md", "README.md")
 SKIP_PREFIXES = ("solo-sdd/",)
 SPECS = "solo-sdd/specs/"  # main specs: only the local list (history under solo-sdd/changes/ stays unchecked)
+# SKILL.md and the step files next to it; deeper folders are references or pinned copies
+SKILL_TEXT_RE = re.compile(r"skills/[^/]+/[^/]+\.md")
 # a skill named in backquotes: `/name`, `plugin:name` or a hyphenated `name`, each maybe with arguments
 REF_RE = re.compile(r"`(/?)([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(:[a-z0-9-]+)?(?: [^`]*)?`")
 REF_TEXTS = ("ALGORITHM.md", "global/AGENTS.md")
@@ -111,7 +113,7 @@ def skill_refs(root):
     tracked = git(root, "ls-files", "skills").split("\n")
     shipped = {p.split("/")[1] for p in tracked if p.count("/") >= 2}
     known = shipped | optional_tools(root)
-    texts = [p for p in tracked if re.fullmatch(r"skills/[^/]+/SKILL\.md", p)]
+    texts = [p for p in tracked if SKILL_TEXT_RE.fullmatch(p)]
     texts += [p for p in REF_TEXTS if git(root, "ls-files", p).strip()]
     found = []
     for rel in texts:
@@ -135,7 +137,7 @@ def refs_in(rel, text, known):
 def unsourced_citations(root):
     """`rel:line` for each line of the rules and skills that cites a dated work without an http address."""
     root = str(root)
-    texts = [p for p in git(root, "ls-files", "skills").split("\n") if re.fullmatch(r"skills/[^/]+/SKILL\.md", p)]
+    texts = [p for p in git(root, "ls-files", "skills").split("\n") if SKILL_TEXT_RE.fullmatch(p)]
     texts += [p for p in CITE_TEXTS if git(root, "ls-files", p).strip()]
     found = []
     for rel in sorted(texts):
@@ -291,6 +293,10 @@ class TestUnsourcedCitations(TempRepo):
         self.put("docs/x.md", "an article of 22.10.2026\n")
         self.assertEqual(unsourced_citations(self.root), ["README.md:1", "global/AGENTS.md:1"])
 
+    def test_dated_article_in_step_file(self):
+        self.put("skills/spec-next/closing.md", "x\nan article of 22.10.2026 calls it so\n")
+        self.assertEqual(unsourced_citations(self.root), ["skills/spec-next/closing.md:2"])
+
 
 class TestArchiveOutsideGit(TempRepo):
     """Change archive outside git: a branch cut before the ignore line commits its archived folder."""
@@ -316,6 +322,11 @@ class TestSkillRefs(TempRepo):
     def test_unshipped_skill_named(self):
         self.put("ALGORITHM.md", "x\n| a disputed decision | `my-skill` |\n`/demo-brief topic`, `/debug-profile map`\n")
         self.assertEqual(skill_refs(self.root), ["ALGORITHM.md:2: my-skill", "ALGORITHM.md:3: /demo-brief"])
+
+    def test_step_file_named(self):
+        self.put("skills/spec-next/closing.md", "x\nthen `/my-skill`\n")
+        self.put("skills/spec-next/security/method.md", "a pinned copy: `/other-skill`\n")
+        self.assertEqual(skill_refs(self.root), ["skills/spec-next/closing.md:2: /my-skill"])
 
     def test_skill_only_on_disk(self):
         os.makedirs(os.path.join(self.root, "skills", "my-skill"))

@@ -129,6 +129,10 @@ A check of a pointer (a table row that names the file holding a rule) reads the 
 
 Line in `AGENTS.md` until 2026-12-25 (fix-stop-list-and-hidden-check): A check of printed output or a document matches by prefix and by whole item with whitespace collapsed, never by position or physical line. ([full text](LESSONS.md#output-checks-by-prefix))
 
+A check that picks its files by name follows a text when it is split: the skill name and citation checks read `skills/*/SKILL.md` alone after the bodies of long steps had moved to 11 step files, so a wrong name there passed (`fix-step-file-references`, 2026-12-27).
+
+Line in `AGENTS.md` until 2026-12-27 (fix-step-file-references): A check of printed output or a document matches by prefix and by whole item with whitespace collapsed, never by position or physical line, and a check of a pointer to a text reads the text at its target, not only that the target exists. ([full text](LESSONS.md#output-checks-by-prefix))
+
 ### judgement-stands
 
 A stand that grades a judgement call expects one answer only for an input where every correct reading gives it; otherwise it grades what all correct answers share.
@@ -256,6 +260,10 @@ Refined 2026-12-26 by fix-integration-record-reuse: `solo-sdd check` reused a re
 Line in `AGENTS.md` until 2026-12-26 (fix-owner-gate-agents-link): A gate reads the outcome at its source: a run's result, never its launch, reused only by a key of all it read; what each route leaves in main or history, not a diff's text; a person's marks from a record the agent cannot make; a grade by a source older than the work, at a pointer it cannot edit.
 
 Refined 2026-12-26 by fix-owner-gate-agents-link: the owner check compared the settings of `AGENTS.md` only when the diff named that file, so an edit of the file it links to, a new `agents.md` and a text merge that gave an item neither side had each brought a `Prepare:` command past the owner. Three review rounds then found one more step of the link's way each: a way that leaves the folder and comes back, a folder before `..` replaced by a link, that folder emptied. The check walks every step the reader's path takes, and the state after the merge is compared with the state before it.
+
+Line in `AGENTS.md` until 2026-12-27 (fix-planner-closed-on-remote): A gate reads the outcome at its source: a run's result, never its launch, reused only by a key of all it read; what each route or link leaves in main or history, not a diff; a person's marks from a record the agent cannot make; a grade by a source older than the work, at a pointer it cannot edit.
+
+Refined 2026-12-27 by fix-planner-closed-on-remote: the dispatcher's planner asked origin only whether the main folder had commits it lacked and read the closed changes from the local disk, so a change archived and merged on origin was issued again until the main folder pulled. The state a gate decides on is read on origin in both directions: what is missing there and what was removed there.
 
 ### shell-guards
 

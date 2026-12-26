@@ -559,7 +559,7 @@ exec "%s" "$@"
 
 
 class UnpushedAndUnreadableGit(Base):
-    """Requirements: Unpushed change artifacts; Unreadable git state."""
+    """Requirements: Unpushed change artifacts; Change closed on the remote; Unreadable git state."""
 
     def remote_project(self, config="delivery.mode: pr\n", ignored=False):
         """A project in pr mode with a bare origin that holds its first commit; origin/HEAD is not set."""
@@ -625,6 +625,48 @@ class UnpushedAndUnreadableGit(Base):
         git(p.main, "reset", "-q", "--hard", "HEAD~1")
         self.issued(p)
 
+    def closed_on_remote(self, config="delivery.mode: pr\n", ignored=""):
+        """origin/main archived `add-x` and removed its folder; the main folder has fetched and not pulled."""
+        p = self.remote_project(config)
+        if ignored:
+            put(p.main, ".gitignore", ignored)
+        p.change("add-x")
+        old = git(p.main, "rev-parse", "HEAD").strip()
+        shutil.rmtree(pathlib.Path(p.main, "solo-sdd/changes/add-x"))
+        p.archive("add-x")
+        p.commit()
+        git(p.main, "push", "-q", "origin", "main")
+        git(p.main, "reset", "-q", "--hard", old)
+        shutil.rmtree(pathlib.Path(p.main, "solo-sdd/changes/archive"), ignore_errors=True)
+        return p
+
+    CLOSED = "closed on origin/main: update the local branch"
+
+    def test_change_closed_on_the_remote(self):
+        p = self.closed_on_remote()
+        self.waits(p, "add-x", self.CLOSED)
+        with self.failing("ls-tree"):
+            self.waits(p, "add-x", "git failed: git ls-tree")
+
+    def test_change_closed_on_the_remote_archive_outside_git(self):
+        p = self.closed_on_remote(ignored="solo-sdd/changes/archive/\n")
+        self.assertNotIn("archive", git(p.main, "ls-tree", "-r", "--name-only", "origin/main"))
+        self.waits(p, "add-x", self.CLOSED)
+
+    def test_change_closed_on_the_remote_edited_here(self):
+        p = self.closed_on_remote()
+        put(p.main, "solo-sdd/changes/add-x/tasks.md", "- [ ] 1\n")
+        p.commit()
+        self.waits(p, "add-x", "not pushed")
+
+    def test_change_closed_on_the_remote_own_copy_of_a_squash(self):
+        p = self.closed_on_remote()
+        git(p.main, "commit", "-q", "--amend", "-m", "the same folder in a commit origin lacks")
+        self.waits(p, "add-x", "not pushed")
+
+    def test_change_closed_on_the_remote_local_mode(self):
+        self.issued(self.closed_on_remote("delivery.mode: local\n"), "add-x")
+
     def test_which_main_branch(self):
         p = self.remote_project("delivery.mode: pr\ndelivery.base: develop\n")
         git(p.main, "push", "-q", "origin", "main:develop")
@@ -689,6 +731,8 @@ class UnpushedAndUnreadableGit(Base):
     def test_skill_names_the_reasons(self):
         text = " ".join(skill_text.skill("spec-dispatch").split())
         for part in ("`not pushed`", "`git failed: git <subcommand>`", "push the change folder", "to update the local branch",
+                     "`closed on origin/<main>`", "or has removed it, to update the local branch",
+                     "`closed on origin/<main>: update the local branch` comes with a request to pull `<main>` in `<MAIN>`",
                      "fix the repository", "`git -C <MAIN> fetch -q origin` before every plan",
                      "A failed fetch before a plan goes into \"Needs from you\" with its error"):
             self.assertIn(part, text)
@@ -1155,15 +1199,16 @@ class Property(unittest.TestCase):
         self.assertEqual(out.splitlines()[0], "limit: %d, running: %d, waiting for merge: %d" % (limit, nrun, nwait))
 
     @settings(max_examples=300, deadline=None)
-    @given(st.lists(st.sets(st.sampled_from(["git", "branch", "claim", "waiting", "uncommitted", "unpushed", "deps"])),
+    @given(st.lists(st.sets(st.sampled_from(["git", "branch", "claim", "waiting", "uncommitted", "unpushed", "closed", "deps"])),
                     min_size=1, max_size=4), st.sets(st.integers(0, 3)), st.sets(st.integers(0, 3)))
-    def test_unreadable_git_state_and_unpushed_change_artifacts_property(self, states, running, waiting):
+    def test_unreadable_git_state_unpushed_change_artifacts_and_change_closed_on_the_remote_property(self, states, running, waiting):
         """The first of the reasons in the documented order is printed, and none of them lets a change out."""
         order = [("git", "git failed: git status"), ("branch", "not merged: branch change/"), ("claim", "CLAIM"),
                  ("waiting", "WAITING"), ("uncommitted", "not committed"), ("unpushed", "not pushed"),
+                 ("closed", "closed on origin/main: update the local branch"),
                  ("deps", "unknown dependency: x")]
         changes = {"c%d" % i: dict(claim="claim" in s, waiting="waiting" in s, branch="branch" in s,
-                                   uncommitted="uncommitted" in s, unpushed="unpushed" in s,
+                                   uncommitted="uncommitted" in s, unpushed=next((r for key, r in order if key in s & {"unpushed", "closed"}), ""),
                                    git_failed="git failed: git status" if "git" in s else "",
                                    deps=["x"] if "deps" in s else [], reqs=set(), files=set(), shared=set())
                    for i, s in enumerate(states)}
