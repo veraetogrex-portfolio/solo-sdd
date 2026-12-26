@@ -11,7 +11,7 @@ import unittest
 import marks
 import shared_repo
 
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "global/sdd_eval.py"
@@ -533,6 +533,9 @@ class LaterHistoryTests(unittest.TestCase):
     @settings(max_examples=marks.examples(15), deadline=None)
     @given(SHAPE, SHAPE, st.sampled_from(["full", "shallow at the base", "shallow below it", "partial"]),
            st.sampled_from(["sha1", "sha256"]))
+    @example(["commit"], ["commit"], "partial", "sha1")
+    @example(["merge"], ["commit"], "shallow at the base", "sha1")
+    @example(["merge"], ["commit"], "shallow below it", "sha1")
     def test_replay_copy_without_the_later_history(self, before, after, kind, fmt):
         """Requirement: Replay copy without the later history: whatever the shape of main, a copy holds the objects, refs
         and reflog of the base only, and the whole history of the base."""
