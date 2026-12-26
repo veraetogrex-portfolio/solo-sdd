@@ -175,7 +175,7 @@ def run(tmp):
 
     # 1. push failure
     change("a", "a.txt", "a\n", "feat a")
-    change("b", "b.txt", "b\n", "feat b")
+    change("b", "b.txt", "b\n", "own commit of b")
     g(main, "config", "remote.origin.pushurl", "/no/such/path")
     p, _ = ship("a")
     g(main, "config", "--unset-all", "remote.origin.pushurl")
@@ -196,7 +196,7 @@ def run(tmp):
             and "CI: green" in pa.stdout + pb.stdout + pb2.stdout and lb.returncode == 5 and open_b
             and merge_head and ub2 == ub and title.startswith("feat b (#"))
     check("falling behind", good, "ship a and b green; land a 0; land b 5, PR b open; ship b green with a merge commit; "
-          "land b 0, the main title is b's own commit with (#N)",
+          "land b 0, the main title is the PR title with (#N)",
           f"{[x.returncode for x in (pa, pb, la, lb, pb2, lb2)]} open_b={open_b} merge_head={merge_head} "
           f"title={title!r} {la.stderr!r} {lb2.stderr!r}")
 
