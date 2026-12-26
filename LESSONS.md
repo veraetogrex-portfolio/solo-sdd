@@ -289,6 +289,8 @@ A test's bound that guards against super-linear work (a backtracking parse, a qu
 
 ### exact-tool-versions
 
-Every tool a workflow or a build backend takes from a registry has an exact version that installs on every interpreter the workflow runs on. 2026-12-26, fix-release-tool-pins: the actions were pinned by commit, while `build`, `twine`, `hypothesis`, `hatchling` and `npm` came in the newest version of that minute.
+Every tool `release.yml`, `test.yml` or the build backend takes from a registry has an exact version. 2026-12-26, fix-release-tool-pins: the actions were pinned by commit, while `build`, `twine`, `hypothesis`, `hatchling` and `npm` came in the newest version of that minute.
 
 Held by: `tests/test_release.py` (`ToolVersions`) — `tests/run.py` in `.github/workflows/test.yml`, on every push to main and every PR.
+
+Not held: that the version installs on every interpreter a workflow runs on. Only a manual run of `test`, or a tag, shows it for the Python 3.9 of macOS.
