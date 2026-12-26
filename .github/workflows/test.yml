@@ -27,7 +27,10 @@ jobs:
       # actions/checkout v4.4.0
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Install Hypothesis, build and pyflakes
-        run: /usr/bin/python3 -m pip install --user --break-system-packages hypothesis build pyflakes==3.4.0 || /usr/bin/python3 -m pip install --user hypothesis build pyflakes==3.4.0
+        # Two versions of a tool: the Python of macOS is 3.9, where the newer one does not install. A person raises them
+        # (docs/release.md).
+        run: |
+          /usr/bin/python3 -m pip install --user --break-system-packages "hypothesis==6.141.1; python_version < '3.11'" "hypothesis==6.179.0; python_version >= '3.11'" "build==1.4.4; python_version < '3.10'" "build==1.6.1; python_version >= '3.10'" pyflakes==3.4.0 || /usr/bin/python3 -m pip install --user "hypothesis==6.141.1; python_version < '3.11'" "hypothesis==6.179.0; python_version >= '3.11'" "build==1.4.4; python_version < '3.10'" "build==1.6.1; python_version >= '3.10'" pyflakes==3.4.0
       - name: Lint
         run: /usr/bin/python3 -m pyflakes solo_sdd global scripts sync.py
       - name: Run tests

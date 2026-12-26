@@ -50,6 +50,8 @@ Then check: `git ls-remote origin` names only `refs/heads/main`, a clone of it h
 4. `gh run watch` on the `release` run; with a required reviewer, approve the `pypi` and `npm` deployments.
 5. Check from a clean environment: `pipx run --spec solo-sdd==<v> solo-sdd --version` and `npx -y solo-sdd@<v> --version` print `<v>`.
 
+The versions of the build and publishing tools are exact and stand in three places: `.github/workflows/release.yml` (`build`, `twine`, `hypothesis`, `npm`), `.github/workflows/test.yml` (`build`, `hypothesis`, `pyflakes`; `build` and `hypothesis` twice, for the Python 3.9 of macOS and for a newer Python) and `pyproject.toml` (`hatchling`, a version that installs on Python 3.9). Nothing updates them by itself: a person raises them by a change, and a manual run of the workflow `test` shows that they install.
+
 ## CI and delivery
 
 `.github/workflows/test.yml` runs the `slow` tier of `tests/run.py` on Ubuntu for every push and PR, the `release` tier on macOS only for a `v*` tag (macOS minutes cost more; `release.yml` runs the Ubuntu tests of a tag) and both on a manual run (Actions → test → Run workflow). A newer run of the same ref cancels the older one, a run on `main` included.

@@ -10,7 +10,7 @@ The cause: only the actions were pinned.
 
 ## What Changes
 
-- `build`, `twine`, `hypothesis` and `npm` in `release.yml`, `build` and `hypothesis` in `test.yml` and the build backend of `pyproject.toml` have exact versions, the ones the release 0.4.1 used where its log names them.
+- `build`, `twine`, `hypothesis` and `npm` in `release.yml`, `build` and `hypothesis` in `test.yml` and the build backend of `pyproject.toml` have exact versions, the ones the release 0.4.1 used where its log names them; `test.yml` also runs on Python 3.9 of macOS, where those `build` and `hypothesis` do not install, so it names a second version of each by a Python version marker.
 - `docs/release.md` says where the versions stand and that a person raises them.
 
 ## Capabilities
@@ -18,7 +18,7 @@ The cause: only the actions were pinned.
 ### New Capabilities
 
 ### Modified Capabilities
-- `registry-release`: ADDED Release tools have exact versions.
+- `registry-release`: ADDED Release tools have exact versions; MODIFIED Registry publishing (one exact npm version instead of any from 11.5.1).
 
 ## Impact
 
@@ -32,6 +32,8 @@ The cause: only the actions were pinned.
 
 - Hashes of the packages (`--require-hashes`) and pins of what these tools depend on.
 - An automatic update of the versions.
+- The commands a person runs on their own computer (`AGENTS.md`, `CONTRIBUTING.md`, `docs/development.md`, `docs/release.md`, the hint of `scripts/release_check.py`).
+- The other changes of the same plan, `fix-stale-stands` and `fix-rule-texts-against-specs` among them.
 
 ## Depends On
 
