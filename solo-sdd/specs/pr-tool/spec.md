@@ -216,7 +216,7 @@ For the methods `squash` and `merge` the commit title of `sdd-pr.py merge` SHALL
 - **THEN** the commit in the main branch is named "Add stats (#7)"
 
 ### Requirement: Owner-only paths gate
-Before the merge request `sdd-pr.py merge` and `land` SHALL check the PR files, old names of renamed ones too, against `.github/workflows/**` and the `delivery.owner-only` patterns of the main folder, never of the PR or WORKTREE (`*` within a name, `**` across folders). A match, an edit of the "Owner only:" item or of `solo-sdd/config` gives code 8 "waits for the owner: <paths>", no merge request, the PR open. Broken settings give code 1; unreadable `AGENTS.md` drops only its item.
+Before the merge request `sdd-pr.py merge` and `land` SHALL check the PR files, old names of renamed ones too, against `.github/workflows/**` and the `delivery.owner-only` patterns of the main folder, never of the PR or WORKTREE (`*` within a name, `**` across folders). A match, an edit of the "Owner only:" item or of `solo-sdd/config` gives code 8 "waits for the owner: <paths>", no merge request, the PR open. Broken settings give code 1; an `AGENTS.md` that cannot be opened gives no items.
 
 #### Scenario: A CI edit
 - **WHEN** a green PR changes `.github/workflows/ci.yml`
@@ -433,7 +433,7 @@ One function of `global/sdd_pr.py` SHALL hold the owner check of `merge`, `land`
 
 #### Scenario: The main AGENTS.md is unreadable
 - **WHEN** the main folder's `AGENTS.md` is not UTF-8, or cannot be opened while `merge` runs without a WORKTREE, and the PR changes `AGENTS.md`
-- **THEN** the item comparison is skipped (the main item is dropped), the other paths are still checked: a green PR without other owner paths merges
+- **THEN** the first is compared with its broken bytes replaced, a green PR that changes no item merges; the second counts as one without items: a head whose items give a setting gives code 8, one without them merges
 
 #### Scenario: A head AGENTS.md that is not UTF-8
 - **WHEN** the main folder's `AGENTS.md` sets "Owner only:", and the head's `AGENTS.md` holds bytes that are not UTF-8 in that item
@@ -456,11 +456,11 @@ One function of `global/sdd_pr.py` SHALL hold the owner check of `merge`, `land`
 - **THEN** the transport plan fails: code 1 naming `AGENTS.md`, no merge request, nothing is merged or carried
 
 ### Requirement: Owner check right before the transfer
-After the merge and before `sdd-worktree.py transport`, `land` and `land-local` SHALL check the files the transfer would now carry or conflict on against the owner-only patterns, `solo-sdd/config` and the "Owner only:" item. A match or a failed check carries nothing: `land` gives code 7 "merged, not finished: transport", `land-local` undoes the merge and gives code 8, or 1 for a failed check. `land --after-merge`, the step a person runs after merging, carries the files and names them.
+After the merge and before `sdd-worktree.py transport`, `land` and `land-local` SHALL check the files the transfer would now carry or conflict on against the owner-only patterns, `solo-sdd/config` and the settings of `AGENTS.md`. A match or a failed check carries nothing: `land` gives code 7 "merged, not finished: transport", `land-local` undoes the merge and gives code 8, or 1 for a failed check. `land --after-merge`, the step a person runs after merging, carries the files and names them.
 
 #### Scenario: The change widens the transfer
 - **WHEN** `delivery.owner-only` names `notes/**`, `notes/` is ignored, the branch adds "Paths: `notes`" to "Working copy" of a tracked `AGENTS.md`, and WORKTREE holds `notes/new.md`
-- **THEN** `land-local` gives code 8 naming `notes/new.md`, the main branch on its previous commit; `land` gives code 7 naming it; the main folder has no `notes/new.md`
+- **THEN** `land` and `land-local` give code 8 naming `AGENTS.md` and `worktree.paths` before the merge; nothing is merged or carried, the main folder has no `notes/new.md`
 
 #### Scenario: The settings file ignored on one side only
 - **WHEN** main holds no `solo-sdd/config` and does not ignore it, and WORKTREE ignores its own `solo-sdd/config`
@@ -473,6 +473,10 @@ After the merge and before `sdd-worktree.py transport`, `land` and `land-local` 
 #### Scenario: land of a merged PR
 - **WHEN** the PR is already merged, and WORKTREE changed the ignored `notes/plan.md` under `delivery.owner-only: notes/**`
 - **THEN** `land` with a merge method gives code 7 "transport waits for the owner: notes/plan.md", nothing is carried; `land --after-merge` gives code 0, carries the file and prints "transport carries owner paths: notes/plan.md"
+
+#### Scenario: A carried AGENTS.md of a merged PR
+- **WHEN** the PR is already merged, git ignores `AGENTS.md`, and WORKTREE's copy adds "Prepare: `sh x.sh`" under `## Working copy`
+- **THEN** `land` with a merge method gives code 7 naming `AGENTS.md` and `worktree.prepare`, nothing is carried
 
 ### Requirement: Worktree script messages
 When `sdd-worktree.py refresh`, run by `sdd-pr.py ship`, or `transport` or `remove`, run by `land`, ends with code 0, `sdd-pr.py` SHALL print the script's stderr to its own stderr, where the caller of `ship` and `land` reads it.
@@ -560,7 +564,7 @@ Wherever `sdd-pr.py` decides by the files of a pull request (the owner check of 
 - **THEN** a longer list than the count does not refuse, and the check of the head commit decides as before
 
 ### Requirement: Owner check of other path spellings
-The owner check of `merge`, `land` and `land-local` and the `checklist.<name>.paths` match SHALL compare paths and patterns by one form on every system: NFD of `str.casefold` of the NFD name, never a compatibility form. A path a pattern matches as written SHALL stay a match. The report SHALL name the path as the change spells it. When the main folder's `AGENTS.md` holds the "Owner only:" item, a changed path of the form of `AGENTS.md` in another spelling SHALL be a hit.
+The owner check of `merge`, `land` and `land-local` and the `checklist.<name>.paths` match SHALL compare paths and patterns by one form everywhere: NFD of `str.casefold` of the NFD name, never a compatibility form. A path a pattern matches as written SHALL stay a match. The report SHALL name the path as the change spells it. When the main folder's `AGENTS.md` holds the "Owner only:" item or any item that gives a setting, `AGENTS.md` in another spelling SHALL be a hit.
 
 #### Scenario: Another letter case
 - **WHEN** `delivery.owner-only` names `notes/private/**`, and a green PR adds `notes/Private/new.md`
@@ -584,7 +588,7 @@ The owner check of `merge`, `land` and `land-local` and the `checklist.<name>.pa
 
 #### Scenario: Another spelling of AGENTS.md
 - **WHEN** the main folder's `AGENTS.md` has "Owner only: `global/*.py`" under `## Delivery`, and the PR adds `agents.md`
-- **THEN** code 8 names `agents.md`; without the item in the main folder's `AGENTS.md` it gives no hit
+- **THEN** code 8 names `agents.md`, also when the main file holds only "Prepare: `sh x.sh`" under `## Working copy`; an item `solo-sdd/config` overrides counts too; without any item that gives a setting in the main folder's `AGENTS.md` it gives no hit
 
 #### Scenario: A checklist path in another letter case
 - **WHEN** `checklist.db.paths` is `migrations/**`, and the PR changes `Migrations/1.sql`
@@ -616,3 +620,53 @@ A changed path that equals a folder above an owner path SHALL be a hit of the ow
 #### Scenario: A pattern that starts with a wildcard
 - **WHEN** `delivery.owner-only` names `**/secret.md`, and the PR changes `README.md` and `docs`
 - **THEN** no hit
+
+### Requirement: Owner check of settings in AGENTS.md
+When the changed or carried files name `AGENTS.md`, `merge`, `land` and `land-local` SHALL compare the settings its items give (`## Delivery`, `## Working copy`, `Loopback:` of `## Commands`) of the head or WORKTREE with the main folder's. A difference SHALL give code 8 naming `AGENTS.md` and the setting keys. An item a key of the main `solo-sdd/config` overrides SHALL not count, except "Owner only:". The settings reader SHALL read both: broken bytes replaced, an unopenable file gives none.
+
+#### Scenario: A new copied path
+- **WHEN** the main `AGENTS.md` has "Paths: `notes`" under `## Working copy`, and the PR makes it "Paths: `notes`, `secret`"
+- **THEN** `merge` gives code 8 naming `AGENTS.md` and `worktree.paths`, no merge request
+
+#### Scenario: A new command
+- **WHEN** the PR adds "Prepare: `sh x.sh`" under `## Working copy`
+- **THEN** code 8 names `AGENTS.md` and `worktree.prepare`
+
+#### Scenario: An overridden item
+- **WHEN** the main folder's `solo-sdd/config` sets `delivery.merge`, and the PR edits only the "Merge:" item
+- **THEN** no hit
+
+#### Scenario: The owner item stays
+- **WHEN** the main folder's `solo-sdd/config` sets `delivery.owner-only`, and the PR edits only the "Owner only:" item
+- **THEN** code 8 names `AGENTS.md` by the label of that item, `AGENTS.md («Owner only:»)`, not by the key
+
+#### Scenario: A main AGENTS.md that is not UTF-8
+- **WHEN** the main `AGENTS.md` holds a byte that is not UTF-8 in `## Lessons`, and the PR adds "Prepare: `sh x.sh`"
+- **THEN** code 8 names `AGENTS.md` and `worktree.prepare`
+
+#### Scenario: No main AGENTS.md
+- **WHEN** the main folder has no `AGENTS.md`, and the PR adds one with "Prepare: `sh x.sh`" under `## Working copy`
+- **THEN** code 8 names `AGENTS.md` and `worktree.prepare`; one whose items give no setting is no hit
+
+#### Scenario: A link in place of AGENTS.md
+- **WHEN** the main `AGENTS.md` gives no setting, and the change makes `AGENTS.md` a link to `docs/rules.md`, which holds "Prepare: `sh x.sh`" under `## Working copy`
+- **THEN** code 8 names `AGENTS.md` as not a regular file, whatever the target holds, nothing is merged; a head whose file kind cannot be read gives code 1
+
+#### Scenario: Other text
+- **WHEN** the PR adds a line to `## Lessons` and moves `## Commands` above `## Delivery` with the same items
+- **THEN** no hit
+
+### Requirement: Owner check of a folder in place of a protected file
+A changed path below a path that a pattern without `*` names SHALL be a hit of the owner check, in any spelling of that name. The `checklist.<name>.paths` match SHALL follow the same rule.
+
+#### Scenario: A folder in place of the file
+- **WHEN** `delivery.owner-only` names `secret.md`, and the PR adds `Secret.md/x`
+- **THEN** code 8 names `Secret.md/x`
+
+#### Scenario: A neighbour
+- **WHEN** the PR adds `secret.md.bak` and `docs/secret.md`
+- **THEN** no hit
+
+#### Scenario: A path below a checklist path
+- **WHEN** `checklist.db.paths` is `schema.sql`, and the PR adds `schema.sql/x`
+- **THEN** `open` adds the section `## Checklist: db`

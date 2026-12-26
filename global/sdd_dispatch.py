@@ -365,6 +365,8 @@ def owner_wait(pr, main, wt, branch):
         r = git(main, "ls-tree", "-z", branch, "--", "AGENTS.md")
         if r.returncode == 0 and not r.stdout:  # the branch has none
             return None
+        if r.returncode == 0 and not r.stdout.startswith("100"):
+            return pr.NOT_A_FILE
         r = r if r.returncode else git(main, "show", branch + ":AGENTS.md")
         if r.returncode:
             raise ValueError("head AGENTS.md: " + r.stderr.strip())

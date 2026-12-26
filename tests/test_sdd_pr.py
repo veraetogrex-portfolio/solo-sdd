@@ -116,6 +116,9 @@ elif a[:1] == ["api"]:
         f = f if os.path.exists(f) else d + "/main/AGENTS.md"
         sys.stdout.buffer.write(open(f, "rb").read() if os.path.exists(f) else b"")
         sys.exit(0)
+    if "/git/trees/" in a[1]:  # the mode of the head AGENTS.md
+        print(open(d + "/mode.txt").read() if os.path.exists(d + "/mode.txt") else "100644")
+        sys.exit(0)
     if "/code-scanning/" in a[1]:
         cf = sc("alertsfail.json")
         if cf:  # like gh api: the response body in stdout, "gh: <text> (HTTP <code>)" in stderr
@@ -778,6 +781,8 @@ class OwnerOnlyPaths(Base):
                     (e.d / "head.txt").write_bytes(whole.encode().replace(b"docs/**", b"docs/\xff**", 1))
                 (e.d / "main").mkdir()
                 (e.d / "main/AGENTS.md").write_text(whole)
+                (e.d / "main/solo-sdd").mkdir()  # overrides the «Mode:» item, so a head without it differs in one item
+                (e.d / "main/solo-sdd/config").write_text("delivery.mode: pr\n")
                 self.waits(e, e.run("merge", URL, "squash", "abc123"), "AGENTS.md («Owner only:»)")
                 self.assertEqual(e.calls("gh", "api")[2][2], "repos/o/r/contents/AGENTS.md?ref=abc123")
 
@@ -897,8 +902,8 @@ class OwnerOnlyPaths(Base):
         self.no_merge(e)
 
     def test_other_spellings_and_folders_above(self):
-        """Requirements: Owner check of other path spellings, Owner check of folders above an owner path: a row per
-        scenario, named after it (the stand owner-gate-names.py proves the link with land-local)."""
+        """Requirements: Owner check of other path spellings, Owner check of folders above an owner path, Owner check of
+        a folder in place of a protected file: a row per scenario, named after it (the stand owner-gate-names.py proves the link with land-local)."""
         notes, long = "notes/private/**", "notes/PRIVATE/" + "x" * 100_000
         for name, owner, paths, hits in (
                 ("Another letter case", notes, ["notes/Private/new.md"], ["notes/Private/new.md"]),
@@ -918,6 +923,9 @@ class OwnerOnlyPaths(Base):
                 ("Folders above an owner path", notes + ", secret.md",
                  ["notes", "Notes", "notes/private", "notes/other.md", "notes2", "README.md"],
                  ["Notes", "notes", "notes/private"]),
+                ("A folder in place of the file", "secret.md", ["Secret.md/x"], ["Secret.md/x"]),
+                ("A neighbour", "secret.md", ["secret.md.bak", "docs/secret.md"], []),
+                ("A folder in place of the settings file", "", ["Solo-SDD/config/x"], ["Solo-SDD/config/x"]),
                 ("A pattern that starts with a wildcard", "**/secret.md", ["README.md", "docs"], [])):
             with self.subTest(name):
                 e, r = self.gate_config([frow(p) for p in paths], f"delivery.owner-only: {owner}\n" if owner else "", None)
@@ -933,6 +941,65 @@ class OwnerOnlyPaths(Base):
         self.waits(e, r, "agents.md")
         e, r = self.gate([frow("agents.md")], None)
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_settings_in_agents(self):
+        """Requirement: Owner check of settings in AGENTS.md; Requirement: Owner check of the head item and carried
+        files, scenario The main AGENTS.md is unreadable; Requirement: Owner check of other path spellings, scenario
+        Another spelling of AGENTS.md: a row per scenario, then a hostile head next to a new «Prepare:» item."""
+        work, prep, limit = "\n## Working copy\n\n- Paths: `notes`\n", "- Prepare: `sh x.sh`\n", "- Orchestrators: "
+        whole, only = agents("Merge: squash", RULE) + work, "## Working copy\n\n" + prep
+        cmds = "\n## Commands\n\n- Loopback: needed\n"
+        bad = whole.encode() + b"\n## Lessons\n- \xff\n"
+        paths, new, merge = (f"AGENTS.md ({k})" for k in ("worktree.paths", "worktree.prepare", "delivery.merge"))
+        squashed, owner = whole.replace("Merge: squash", "Merge: merge"), whole.replace(", `docs/**`", "")
+        tab = whole.replace("- Owner", "- \tOwner")  # the settings reader takes it, owner_rule does not
+        for name, main, head, config, hit in (
+                ("A new copied path", whole, whole.replace("`notes`", "`notes`, `secret`"), "", paths),
+                ("A new command", whole, whole + prep, "", new),
+                ("Two items, one hit", whole, squashed + prep, "", "AGENTS.md (delivery.merge, worktree.prepare)"),
+                ("A new loopback", whole, whole + cmds, "", "AGENTS.md (dispatch.loopback)"),
+                ("An edited Merge item", whole, squashed, "", merge),
+                ("An overridden item", whole, squashed, "delivery.merge: squash\n", None),
+                ("The owner item stays", whole, owner, "delivery.owner-only: x\n", "AGENTS.md («Owner only:»)"),
+                ("The owner item after a tab", tab, tab.replace(", `docs/**`", ""), "", "AGENTS.md («Owner only:»)"),
+                ("Other text", whole + cmds, cmds + whole + "\n## Lessons\n- one\n", "", None),
+                ("Not UTF-8 main, a new command", bad, whole + prep, "", new),
+                ("Not UTF-8 main, a lesson", bad, whole + "\n## Lessons\n- one\n", "", None),
+                ("No main AGENTS.md", None, only, "", new),
+                ("No main AGENTS.md, no items", None, "# p\n", "", None),
+                ("Unopenable main", "link", only, "", new),
+                ("Unopenable main, no items", "link", "# p\n", "", None),
+                ("Hostile: not UTF-8", whole, whole.encode() + prep.encode() + b"- After refresh: `\xff`\n", "",
+                 "AGENTS.md (worktree.after-refresh, worktree.prepare)"),
+                ("Hostile: 5,000 digits", whole, whole + limit + "9" * 5000 + "\n" + prep, "", new),
+                ("Hostile: a line of 1 MB", whole, whole + "- Paths: " + "`" * 1_000_001 + "\n" + prep, "", new),
+                ("Hostile: an unclosed backquote", whole, whole + "- Shared: `\n" + prep, "", new)):
+            with self.subTest(name):
+                e = self.env(files_json=[frow("AGENTS.md", "@@ -1 +1 @@\n-a\n+b\n")], checks_json=GREEN)
+                (e.d / "head.txt").write_bytes(head if isinstance(head, bytes) else head.encode())
+                (e.d / "main/solo-sdd").mkdir(parents=True)
+                (e.d / "main/solo-sdd/config").write_text(config)
+                if main == "link":
+                    (e.d / "main/AGENTS.md").symlink_to("AGENTS.md")  # a loop: it exists and cannot be opened
+                elif main is not None:
+                    (e.d / "main/AGENTS.md").write_bytes(main if isinstance(main, bytes) else main.encode())
+                r = e.run("merge", URL, "squash", "abc123")
+                if hit:
+                    self.waits(e, r, hit)
+                else:
+                    self.assertEqual((r.returncode, len(self.puts(e))), (0, 1), r.stdout + r.stderr)
+        for mode, code, out in (("120000", 8, "waits for the owner: AGENTS.md (not a regular file)"), ("", 1, "head AGENTS.md: mode: no answer")):
+            with self.subTest("A link in place of AGENTS.md", mode=mode):
+                e, r = self.gate([frow("AGENTS.md", "@@ -1 +1 @@\n-a\n+b\n")], None, head_txt="docs/rules.md", mode_txt=mode)
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                self.assertIn(out, r.stdout + r.stderr)
+                self.no_merge(e)
+        for text, config, hits in ((only, "", ["agents.md"]), (only, "worktree.prepare: true\n", ["agents.md"]), ("# p\n", "", [])):
+            with self.subTest("Another spelling of AGENTS.md", text=text, config=config), tempfile.TemporaryDirectory() as d:
+                pathlib.Path(d, "AGENTS.md").write_text(text)
+                pathlib.Path(d, "solo-sdd").mkdir()
+                pathlib.Path(d, "solo-sdd/config").write_text(config)
+                self.assertEqual(sp.owner_paths(d, ["agents.md"], None, None, None), hits)
 
     def test_carried_other_spelling_of_agents(self):
         """Requirement: Owner check of other path spellings: a carried file asks before the merge and before the transfer."""
@@ -1001,6 +1068,14 @@ class OwnerGateProperty(unittest.TestCase):
         self.assertEqual(sp.owner_hits([other + "2"], [path, path + "/**"]), [])
         written = path + mid + "\u0301"
         self.assertEqual(sp.owner_hits([written], [path + "*\u0301"]), [written])  # `*` before a combining mark
+
+    @settings(max_examples=200, deadline=None)
+    @given(NAMES, st.sampled_from(RESPELL), NAMES)
+    def test_owner_check_of_a_folder_in_place_of_a_protected_file_property(self, parts, how, rest):
+        path = "/".join(parts)
+        below = how(path) + "/" + "/".join(rest)
+        self.assertEqual(sp.owner_hits([below], [path]), [below])
+        self.assertEqual(sp.owner_hits([how(path) + "2/" + "/".join(rest), "2/" + below], [path]), [])
 
     @settings(max_examples=200, deadline=None)
     @given(NAMES, st.sampled_from(RESPELL), st.sampled_from(["/**", "/*.md", "/a*/b", "/x"]))
@@ -1487,6 +1562,34 @@ class LandOwnerPaths(ShipLand):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(len(e.calls("gh", "api", "-X", "PUT")), 1)
 
+    def test_land_agents_settings(self):
+        """Requirement: Owner check right before the transfer, scenarios The change widens the transfer and A carried
+        AGENTS.md of a merged PR."""
+        with self.subTest("The change widens the transfer"):
+            self.put(self.main, ".git/info/exclude", "notes/\nsolo-sdd/\n")
+            self.put(self.main, "solo-sdd/config", "delivery.owner-only: notes/**\n")
+            self.put(self.main, "AGENTS.md", "# p\n")
+            self.put(self.wt, "notes/new.md", "agent\n")
+            e = self.mk(files_json=[frow("AGENTS.md", "@@ -1 +1 @@\n-a\n+b\n")], head_txt="## Working copy\n\n- Paths: `notes`\n")
+            r = self.land(e)
+            self.assertEqual(r.returncode, 8, r.stdout + r.stderr)
+            self.assertIn("waits for the owner: AGENTS.md (worktree.paths)", r.stdout)
+            self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
+            self.assertFalse((self.main / "notes").exists())
+        with self.subTest("A carried AGENTS.md of a merged PR"):
+            self.put(self.main, ".git/info/exclude", "AGENTS.md\nnotes/\nsolo-sdd/\n")
+            self.put(self.wt, "AGENTS.md", "# p\n\n## Working copy\n\n- Prepare: `sh x.sh`\n")
+            e = self.mk(files_json=[frow("feature.txt")])  # still open: the same copy asks before the merge
+            r = self.land(e)
+            self.assertEqual(r.returncode, 8, r.stdout + r.stderr)
+            self.assertIn("waits for the owner: AGENTS.md (worktree.prepare)", r.stdout)
+            self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
+            e = self.mk(view_json=[dict(OPEN, headRefOid=self.head(), state="MERGED")])
+            r = self.land(e)
+            self.assertEqual(r.returncode, 7, r.stdout + r.stderr)
+            self.assertIn("transport waits for the owner: AGENTS.md (worktree.prepare)", r.stderr)
+            self.assertEqual((self.main / "AGENTS.md").read_text(), "# p\n")
+
     def test_land_owner_path(self):
         e = self.mk(files_json=[frow(".github/workflows/ci.yml")])
         r = self.land(e)
@@ -1841,9 +1944,10 @@ class PathChecklists(Base):
 
     def test_open_by_another_spelling_and_a_folder_above(self):
         """Requirement: Owner check of other path spellings, scenario A checklist path in another letter case;
-        Requirement: Owner check of folders above an owner path, scenario A folder above a checklist path."""
-        config = CONFIG.replace("checklist.money-safety", "checklist.db").replace("billing", "migrations")
-        for path in ("Migrations/1.sql", "migrations"):
+        Requirement: Owner check of folders above an owner path, scenario A folder above a checklist path; Requirement:
+        Owner check of a folder in place of a protected file, scenario A path below a checklist path."""
+        config = CONFIG.replace("checklist.money-safety", "checklist.db").replace("billing/**", "migrations/**, schema.sql")
+        for path in ("Migrations/1.sql", "migrations", "schema.sql/x"):
             with self.subTest(path):
                 e = self.project(config, files_json=[frow(path)])
                 self.assertEqual(e.run("open", str(e.d), "main", "T").returncode, 0)

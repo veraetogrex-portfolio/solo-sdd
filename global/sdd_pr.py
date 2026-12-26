@@ -464,18 +464,27 @@ def project_lines(root, registry=REGISTRY):
     return out, bad
 
 
-def agents_delivery(root, registry=REGISTRY):
-    """{key: value} of the old sources at root: the project_lines values, and the «## Delivery» section of AGENTS.md:
-    the first allowed «Mode:» and «Merge:» items, the first non-empty «PR title:» and «Deploy:» texts trimmed and as
-    written, and the backquoted patterns of every «Owner only:» item; the working_items values; a file that cannot be
-    opened adds nothing."""
-    out, inside = dict(project_lines(root, registry)[0], **working_items(root, registry)[0]), False
+def agents_text(root):
+    """The text of AGENTS.md at root, bytes that are not UTF-8 replaced (other readers own the encoding); "" for a file
+    that cannot be opened: it gives no item."""
     try:
-        with open(os.path.join(root, "AGENTS.md"), encoding="utf-8", errors="replace") as f:  # other readers own the encoding
-            lines = f.read().splitlines()
+        with open(os.path.join(root, "AGENTS.md"), encoding="utf-8", errors="replace") as f:
+            return f.read()
     except OSError:
-        return out
-    for ln in lines:
+        return ""
+
+
+def agents_delivery(root, registry=REGISTRY):
+    """{key: value} of the old sources at root: the project_lines values and the agents_items of AGENTS.md."""
+    return dict(project_lines(root, registry)[0], **agents_items(agents_text(root), registry))
+
+
+def agents_items(text, registry=REGISTRY):
+    """{key: value} of an AGENTS.md text: in the «## Delivery» section the first allowed «Mode:» and «Merge:» items, the
+    first non-empty «PR title:» and «Deploy:» texts trimmed and as written, and the backquoted patterns of every «Owner
+    only:» item; the working_items values."""
+    out, inside = working_items(text, registry)[0], False
+    for ln in text.splitlines():
         if ln.startswith("## "):
             inside = ln.strip() == "## Delivery"
             continue
@@ -495,20 +504,15 @@ def agents_delivery(root, registry=REGISTRY):
     return out
 
 
-def working_items(root, registry=REGISTRY):
-    """({key: value}, [line left out]) of AGENTS.md at root, the old source of the WORKING_ITEMS keys and of
+def working_items(text, registry=REGISTRY):
+    """({key: value}, [line left out]) of an AGENTS.md text, the old source of the WORKING_ITEMS keys and of
     dispatch.loopback. In «## Working copy»: the backquoted values of every «Paths:» and «Shared:» item (a leading / of
     a shared path dropped), the first backquoted value of the first «Prepare:» and «After refresh:» item, as written,
     and the first number of the first «Orchestrators:» item; a list item «Loopback: needed» of «## Working copy» or
     «## Commands» is `on`. A path or number check_value refuses is left out and named as AGENTS.md:<line> with the
-    reason; a file that cannot be opened: ({}, [])."""
-    try:
-        with open(os.path.join(root, "AGENTS.md"), encoding="utf-8", errors="replace") as f:
-            lines = f.read().splitlines()
-    except OSError:
-        return {}, []
+    reason."""
     out, bad, section = {}, [], ""
-    for n, ln in enumerate(lines, 1):
+    for n, ln in enumerate(text.splitlines(), 1):
         if ln.startswith("## "):
             section = ln.strip()
             continue
@@ -1023,16 +1027,33 @@ def name_form(name):
 def owner_hits(files, patterns):
     """Files a pattern matches in name_form or as written (sorting marks can move one across a `*`), or
     that are a folder above a pattern, up to its first part with `*`: a diff names a folder only as a link, a submodule
-    or a file in its place."""
+    or a file in its place; or that are below a pattern without `*`: a folder in place of the file it names."""
     above = {x[:m.start()] for x in patterns for m in re.finditer("/", x) if "*" not in x[:m.start()]}
-    res, forms = [glob_re(x) for x in patterns], [glob_re(name_form(x)) for x in {*patterns, *above}]
+    below = {x + "/**" for x in patterns if "*" not in x}
+    res, forms = [glob_re(x) for x in patterns], [glob_re(name_form(x)) for x in {*patterns, *above, *below}]
     return sorted({f for f in files for y in [name_form(f)]
                    if any(r.fullmatch(f) for r in res) or any(r.fullmatch(y) for r in forms)})
 
 
 def agents_twins(text, files):
-    """Files that are AGENTS.md in another spelling, when text (the main AGENTS.md) holds the «Owner only:» item."""
-    return [f for f in files if f != "AGENTS.md" and name_form(f) == name_form("AGENTS.md")] if owner_rule(text) else []
+    """Files that are AGENTS.md in another spelling, when text (the main AGENTS.md) holds an item that gives a setting."""
+    twins = [f for f in files if f != "AGENTS.md" and name_form(f) == name_form("AGENTS.md")]
+    return twins if twins and (owner_rule(text) or agents_items(text)) else []
+
+
+NOT_A_FILE = object()  # a head AGENTS.md that is a link, a submodule or a folder: what it leads to is not in its own text
+
+
+def agents_hits(main, text, other):
+    """Hits of the AGENTS.md text a change brings (None: absent) against text, the main one: the «Owner only:» item by
+    its label, any other item by the keys whose value differs, except those the main settings file overrides."""
+    if other is NOT_A_FILE:
+        return ["AGENTS.md (not a regular file)"]
+    old, new = agents_items(text), agents_items(other or "")
+    keys = {k for k in {*old, *new} if old.get(k) != new.get(k)}
+    owner = "delivery.owner-only" in keys or owner_rule(other) != owner_rule(text)  # an edit without a new path too
+    keys = sorted(keys - {"delivery.owner-only", *parse_settings(read_settings_text(main))})
+    return ([f"AGENTS.md («{OWNER}»)"] if owner else []) + (["AGENTS.md (%s)" % ", ".join(keys)] if keys else [])
 
 
 def read_text(path):
@@ -1108,12 +1129,11 @@ def transfer_hits(main, wt, plan):
     item of AGENTS.md), and land of a merged PR never asked owner_paths. Raises as owner_paths does."""
     carried = carried_files(plan)
     hits = settings_hits(main, carried)
-    text = read_text(os.path.join(main, "AGENTS.md"))
-    if carried and OWNER in migrate_agents(text or "")[1]:
+    text = agents_text(main)
+    if carried and OWNER in migrate_agents(text)[1]:
         hits.append(OLD_OWNER_HIT)
     if "AGENTS.md" in carried:
-        if text is not None and owner_rule(read_text(os.path.join(wt, "AGENTS.md"))) != owner_rule(text):
-            hits.append(f"AGENTS.md («{OWNER}»)")
+        hits += agents_hits(main, text, agents_text(wt))
     return hits + [f for f in agents_twins(text, carried) if f not in hits]
 
 
@@ -1126,11 +1146,12 @@ def plan_run(main, wt):
 
 def owner_paths(main, files, wt, head, plan, touched=False):
     """The owner check of merge, land and land-local: the paths that wait for the owner; empty means merge is allowed.
-    files: the changed paths, old names too. head() gives the AGENTS.md text of the head commit (None: absent), asked only
+    files: the changed paths, old names too. head() gives the AGENTS.md text of the head commit (None: absent, NOT_A_FILE), asked only
     when files name AGENTS.md. plan() runs `sdd-worktree.py plan`, asked only with wt. touched: the diff itself shows an
-    edit of the item. An unsafe path, broken settings, a failed head or plan raise ValueError or OSError: nothing merges."""
-    text = read_text(os.path.join(main, "AGENTS.md")) if main else None
-    found = migrate_agents(text or "")[1]
+    edit of the «Owner only:» item. An unsafe path, broken settings, a failed head or plan raise ValueError or OSError:
+    nothing merges."""
+    text = agents_text(main) if main else ""
+    found = migrate_agents(text)[1]
     if found:
         print(migrate_hint(os.path.join(main, "AGENTS.md"), found), file=sys.stderr)
     safe_paths(files)
@@ -1145,21 +1166,30 @@ def owner_paths(main, files, wt, head, plan, touched=False):
         hits.append(SETTINGS_FILE)
     if OWNER in found:  # the old item is not read, but its paths are not opened silently either: the owner decides
         hits.append(OLD_OWNER_HIT)
-    if text is not None:
-        rule = owner_rule(text)
-        if (touched or "AGENTS.md" in files and owner_rule(head()) != rule
-                or wt is not None and owner_rule(read_text(os.path.join(wt, "AGENTS.md"))) != rule):
+    if main:
+        if text and touched or wt is not None and owner_rule(agents_text(wt)) != owner_rule(text):
             hits.append(f"AGENTS.md («{OWNER}»)")
+        if "AGENTS.md" in files:
+            hits += agents_hits(main, text, head())
+        if "AGENTS.md" in carried:
+            hits += agents_hits(main, text, agents_text(wt))
+    hits = list(dict.fromkeys(hits))
     return hits + [f for f in agents_twins(text, dict.fromkeys([*files, *carried])) if f not in hits]
 
 
 def head_agents(repo, sha):
-    """AGENTS.md of the PR head, None when the head has none; bytes that are not UTF-8 are replaced."""
+    """AGENTS.md of the PR head, None when the head has none; bytes that are not UTF-8 are replaced. The contents answer
+    does not tell a link, the tree does."""
     p = sh("gh", "api", f"repos/{repo}/contents/AGENTS.md?ref={sha}", "-H", "Accept: application/vnd.github.raw",
            encoding="utf-8", errors="replace")
     if p.returncode and "HTTP 404" not in p.stderr:
         raise ValueError("head AGENTS.md: " + ((p.stderr or p.stdout).strip() or f"code {p.returncode}"))
-    return None if p.returncode else p.stdout
+    if p.returncode:
+        return None
+    t = sh("gh", "api", f"repos/{repo}/git/trees/{sha}", "--jq", '.tree[] | select(.path == "AGENTS.md") | .mode')
+    if t.returncode or not t.stdout.strip():
+        raise ValueError("head AGENTS.md: mode: " + (t.stderr.strip() or "no answer"))
+    return p.stdout if t.stdout.startswith("100") else NOT_A_FILE
 
 
 def owner_gate(repo, n, main, wt, sha):

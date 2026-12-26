@@ -474,18 +474,27 @@ def project_lines(root, registry=REGISTRY):
     return out, bad
 
 
-def agents_delivery(root, registry=REGISTRY):
-    """{key: value} of the old sources at root: the project_lines values, and the «## Delivery» section of AGENTS.md:
-    the first allowed «Mode:» and «Merge:» items, the first non-empty «PR title:» and «Deploy:» texts trimmed and as
-    written, and the backquoted patterns of every «Owner only:» item; the working_items values; a file that cannot be
-    opened adds nothing."""
-    out, inside = dict(project_lines(root, registry)[0], **working_items(root, registry)[0]), False
+def agents_text(root):
+    """The text of AGENTS.md at root, bytes that are not UTF-8 replaced (other readers own the encoding); "" for a file
+    that cannot be opened: it gives no item."""
     try:
-        with open(os.path.join(root, "AGENTS.md"), encoding="utf-8", errors="replace") as f:  # other readers own the encoding
-            lines = f.read().splitlines()
+        with open(os.path.join(root, "AGENTS.md"), encoding="utf-8", errors="replace") as f:
+            return f.read()
     except OSError:
-        return out
-    for ln in lines:
+        return ""
+
+
+def agents_delivery(root, registry=REGISTRY):
+    """{key: value} of the old sources at root: the project_lines values and the agents_items of AGENTS.md."""
+    return dict(project_lines(root, registry)[0], **agents_items(agents_text(root), registry))
+
+
+def agents_items(text, registry=REGISTRY):
+    """{key: value} of an AGENTS.md text: in the «## Delivery» section the first allowed «Mode:» and «Merge:» items, the
+    first non-empty «PR title:» and «Deploy:» texts trimmed and as written, and the backquoted patterns of every «Owner
+    only:» item; the working_items values."""
+    out, inside = working_items(text, registry)[0], False
+    for ln in text.splitlines():
         if ln.startswith("## "):
             inside = ln.strip() == "## Delivery"
             continue
@@ -505,20 +514,15 @@ def agents_delivery(root, registry=REGISTRY):
     return out
 
 
-def working_items(root, registry=REGISTRY):
-    """({key: value}, [line left out]) of AGENTS.md at root, the old source of the WORKING_ITEMS keys and of
+def working_items(text, registry=REGISTRY):
+    """({key: value}, [line left out]) of an AGENTS.md text, the old source of the WORKING_ITEMS keys and of
     dispatch.loopback. In «## Working copy»: the backquoted values of every «Paths:» and «Shared:» item (a leading / of
     a shared path dropped), the first backquoted value of the first «Prepare:» and «After refresh:» item, as written,
     and the first number of the first «Orchestrators:» item; a list item «Loopback: needed» of «## Working copy» or
     «## Commands» is `on`. A path or number check_value refuses is left out and named as AGENTS.md:<line> with the
-    reason; a file that cannot be opened: ({}, [])."""
-    try:
-        with open(os.path.join(root, "AGENTS.md"), encoding="utf-8", errors="replace") as f:
-            lines = f.read().splitlines()
-    except OSError:
-        return {}, []
+    reason."""
     out, bad, section = {}, [], ""
-    for n, ln in enumerate(lines, 1):
+    for n, ln in enumerate(text.splitlines(), 1):
         if ln.startswith("## "):
             section = ln.strip()
             continue
@@ -637,7 +641,7 @@ def section(main):
             raise BrokenSettings("settings: AGENTS.md cannot be opened: %s" % e)
         found = []
     try:
-        values, bad = read_settings(main), working_items(main)[1]
+        values, bad = read_settings(main), working_items(agents_text(main))[1]
     except (OSError, ValueError) as e:
         raise BrokenSettings("settings: %s" % e)
     if agents not in WARNED:
