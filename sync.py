@@ -2,7 +2,9 @@
 import os, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [here, os.path.dirname(os.path.dirname(here))]
+# The wheel holds this file as solo_sdd/data/sync.py: its own package is two folders above; a clone has it next to it.
+packaged = here.endswith(os.path.join(os.sep, "solo_sdd", "data"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(here)) if packaged else here)
 from solo_sdd import layout
 
 if __name__ == "__main__":
