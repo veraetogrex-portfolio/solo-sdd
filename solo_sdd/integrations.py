@@ -258,16 +258,22 @@ RULES_FILE = "rules.md"
 RULES_MAX_BYTES = 8192
 
 
-def rules_sections(entries, names):
+def absent(name):
+    """The error of a listed name with no folder in any source."""
+    return "%s: listed in %s of %s, %s" % (refused(name), LISTED, settings.SETTINGS_FILE, NOWHERE)
+
+
+def rules_sections(entries, names, stale=False):
     """[(name, text)] of the rules.md of each name, in name order, entries from find_integrations; a name with no
-    folder, no rules.md or a blank one gives none. IntegrationError for a name with a broken description, for one not
-    found while a source cannot be listed, and for a rules.md integration_text refuses or that holds a line the block
-    parser reads as a solo-sdd marker: a section is never dropped because its integration could not be read."""
+    rules.md or a blank one gives none. IntegrationError for a name with a broken description, for one with no folder
+    (with stale only while a source cannot be listed, else it gives none), and for a rules.md integration_text refuses
+    or that holds a line the block parser reads as a solo-sdd marker: a section is never dropped because its
+    integration could not be read."""
     used = {e["name"]: e for e in entries if e["name"] and not e["shadowed"]}
     closed = next((e["error"] for e in entries if not e["name"]), None)
     out = []
     for name in sorted(set(names)):
-        error = used[name]["error"] if name in used else closed
+        error = used[name]["error"] if name in used else closed or (None if stale else absent(name))
         if error:
             raise IntegrationError(error)
         if name not in used:
@@ -318,15 +324,18 @@ def run(args, cwd=".", home=None):
                                        ", ".join(e["fields"]["points"]), e["fields"]["about"]))
     for name in listed:
         if name not in used:
-            print("%s: listed in %s of %s, %s" % (name, LISTED, settings.SETTINGS_FILE, NOWHERE))
+            print(absent(name))
             code = 1
     return code
 
 
+def not_found(name, used):
+    return "%s: %s; found: %s" % (name, NOWHERE, ", ".join(sorted(used)) or "none")
+
+
 def toggle(root, action, name, home=None):
-    """`integrations enable|disable <name>` in the project at root, the one path the command and the settings screen
-    take: the settings line and the AGENTS.md rules block change together or not at all; prints what it did and
-    returns the exit code."""
+    """`integrations enable|disable <name>` in the project at root, for the command and the settings screen; the exit
+    code of write_names."""
     try:
         text = settings.read_settings_text(root)
         found = settings.parse_settings(text)
@@ -340,7 +349,7 @@ def toggle(root, action, name, home=None):
     key, names = (OFF, off) if name in used and used[name]["source"] == "bundled" else (LISTED, listed)
     if action == "enable":
         if name not in used:
-            print("%s: %s; found: %s" % (name, NOWHERE, ", ".join(sorted(used)) or "none"))
+            print(not_found(name, used))
             return 1
         if used[name]["error"]:
             print(used[name]["error"])
@@ -353,9 +362,40 @@ def toggle(root, action, name, home=None):
     else:
         print("%s: not in %s of %s and %s" % (name, LISTED, settings.SETTINGS_FILE, NOWHERE))
         return 1
+    return write_names(root, text, entries, key, names, new, new if key == LISTED else listed, action == "disable")
+
+
+def set_list(root, names, home=None):
+    """`config set integrations` (names: the new list) and `config unset integrations` ([]) in the project at root;
+    the exit code of write_names."""
+    try:
+        text = settings.read_settings_text(root)
+        old = listed_names(settings.parse_settings(text).get(LISTED, ""))
+    except (OSError, ValueError) as e:
+        print(settings.read_error(root, e))
+        return 1
+    entries = find_integrations(root, home if home is not None else os.path.expanduser("~"), all_sources())
+    used = {e["name"]: e for e in entries if e["name"] and not e["shadowed"]}
+    closed = [e["error"] for e in entries if not e["name"]]
+    for name in names:
+        why = None
+        if name not in used:
+            why = "%s: not found; %s" % (name, closed[0]) if closed else not_found(name, used)
+        elif used[name]["source"] == "bundled":
+            why = "%s: bundled, on unless %s names it: solo-sdd integrations enable|disable %s" % (name, OFF, name)
+        if why:
+            print("%s; nothing changed" % why)
+            return 1
+    return write_names(root, text, entries, LISTED, old if names else None, names, names)  # None: an empty line goes too
+
+
+def write_names(root, text, entries, key, names, new, listed, stale=False):
+    """The one writer of the settings line key (LISTED or OFF) from names to new, text the settings file as read,
+    listed the value of LISTED after the call: the line and the AGENTS.md rules block change together or not at all;
+    stale: a listed name with no folder is named, not refused. Prints what it did and returns the exit code."""
     from solo_sdd import init  # init reads the rules of this module: imported here, not at the top
     try:
-        sections = rules_sections(entries, new if key == LISTED else listed)
+        sections = rules_sections(entries, listed, stale)
         scope = settings.read_settings(root)["rules.scope"][0]
     except (OSError, ValueError) as e:  # IntegrationError is a ValueError
         print("%s; nothing changed" % e)
@@ -377,6 +417,10 @@ def toggle(root, action, name, home=None):
         except settings.SettingsError as e:
             print(e)
             return 1
+    found = {e["name"] for e in entries}
+    for name in listed:
+        if name not in found:  # only with stale: its section went with this call
+            print(absent(name))
     print("%s: %s" % (key, ", ".join(new) or "none"))
     return 0
 
