@@ -692,9 +692,9 @@ class SyncTest(unittest.TestCase):
         path = self.home_path(".local/share/solo-sdd/state.json")
         return json.loads(self.text(path)) if os.path.exists(path) else None
 
-    def close(self, rel):
+    def close(self, rel, mode=0):
         folder = self.home_path(rel)
-        os.chmod(folder, 0)
+        os.chmod(folder, mode)
         self.addCleanup(lambda: os.path.isdir(folder) and os.chmod(folder, 0o755))
         return lambda: os.chmod(folder, 0o755)
 
@@ -865,6 +865,25 @@ class SyncTest(unittest.TestCase):
                 self.assertFalse(os.path.lexists(self.home_path(RETIRED)))
                 self.assertNotIn("~/" + RETIRED, self.state())
                 os.rmdir(self.home_path(".local/bin"))
+
+    # Requirement: A retired copy that cannot be deleted
+    @CLOSED
+    def test_retired_copy_that_cannot_be_deleted(self):
+        self.plant_retired()
+        reopen = self.close(".local/bin", 0o555)
+        os.remove(self.home_path(".codex/skills/alpha/SKILL.md"))
+        code, out = self.run_sync("push")
+        self.assertEqual(code, 1, out)
+        line = self.named(out, "kept", RETIRED)
+        self.assertIn("not deleted: Permission denied", line)
+        self.assertNotIn("not readable", line)
+        self.assertIn("~/" + RETIRED, self.state())
+        self.assertTrue(os.path.exists(self.home_path(".codex/skills/alpha/SKILL.md")), out)
+        reopen()
+        code, out = self.run_sync("push")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.lexists(self.home_path(RETIRED)))
+        self.assertNotIn("~/" + RETIRED, self.state())
 
     @CLOSED
     def test_retired_path_without_a_record(self):

@@ -467,10 +467,10 @@ def gone(path):
 
 def retire(state, laid):
     """Removes a retired copy equal to its last layout and its state entry; an edited one is kept and named.
-    Returns the number of recorded copies it could not reach: each is named and its entry stays.
+    Returns the number of recorded copies it could not reach or delete: each is named and its entry stays.
     A path the current targets still lay out (laid) is not retired. The launchd job of the old version is only
     named: system jobs are the user's to unload."""
-    unreached = 0
+    left = 0
     for key in RETIRED:
         target = expand(key)
         if key in laid:
@@ -485,8 +485,8 @@ def retire(state, laid):
                 os.remove(target)
         except (OSError, UnicodeDecodeError) as e:
             if key in state or os.path.lexists(target):  # a closed folder without a record says nothing of a copy
-                print(f"kept       {key} — no longer laid out, not readable: {getattr(e, 'strerror', None) or 'not UTF-8'}")
-            unreached += key in state and same is None and isinstance(e, OSError)  # a failed delete is not counted
+                print(f"kept       {key} — no longer laid out, not {'deleted' if same else 'readable'}: {getattr(e, 'strerror', None) or 'not UTF-8'}")
+            left += key in state and isinstance(e, OSError)
             continue
         if same:
             state.pop(key, None)
@@ -502,7 +502,7 @@ def retire(state, laid):
             print(f"kept       {key} — not laid out by solo-sdd, no longer used; delete it yourself")
     if os.path.lexists(expand(OLD_JOB)):
         print(f"old job    {OLD_JOB} — runs the removed openspec-after-update.py; unload and delete it yourself")
-    return unreached
+    return left
 
 
 def push(force=False, quiet=False, agents=None, rules=False, replace_foreign=False):

@@ -319,8 +319,21 @@ class BrokenAndSafeDisplay(Base):
         s = settings_ui.Screen.load(d)
         self.assertEqual((s.mode, s.handle("enter"), s.handle("q")), ("broken", None, "exit"))
 
+    def test_not_utf8_at_the_save(self):
+        s = self.open("mode: solo\n")
+        s.set("3", "dispatch.limit")
+        path = os.path.join(s.root, settings.SETTINGS_FILE)
+        with open(path, "wb") as f:
+            f.write(b"mode: \xff\xfe\n")
+        self.assertFalse(s.save())
+        self.assertIn("solo-sdd/config: not UTF-8; nothing written", s.message)
+        with open(path, "rb") as f:
+            self.assertEqual((s.edits, f.read()), ({"dispatch.limit": "3"}, b"mode: \xff\xfe\n"))
+
     def test_bell_escaped(self):
-        s = self.open("delivery.base: main\x07\n")
+        s = self.open("", agents_md="## Delivery\n\n- PR title: main\x07\n")
+        self.assertEqual(s.mode, "list")
+        select(s, "delivery.pr-title")
         text = "\n".join(s.draw(160, 40)[0])
         self.assertIn("main\\x07", text)
         self.assertFalse(any(ord(c) < 32 and c != "\n" for c in text))

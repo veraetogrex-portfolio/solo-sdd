@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import resource
 import shutil
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hypothesis import given, settings as hsettings, strategies as st
+from hypothesis import Phase, given, settings as hsettings, strategies as st
 
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
@@ -1058,11 +1059,13 @@ class SettingsFileWrites(ConfigDir):
         self.assertEqual(sorted(os.listdir(os.path.dirname(self.cfg))), names)
 
 
+FOUND = (Phase.generate,)  # a mutant needs one failing example, not its shortest form
 ODD = st.characters(blacklist_categories=("Cs",)) | st.sampled_from("\n\r\x00\x07\x0b\x1b\x7f\x85\x9b\u200b\u2028\u202e\U000e0001\\")
 
 
 def check_escaped_output(value, line):
-    """No `config` call prints a character that is not printable, the line ends aside; list --json gives the value back."""
+    """No `config` call prints a character that is not printable, the line ends aside; list --json gives the value back.
+    The value is a `PR title:` item, read as written, and a file value, refused when it is not printable."""
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, "solo-sdd", "changes"))
 
@@ -1074,17 +1077,20 @@ def check_escaped_output(value, line):
                 assert all(c.isprintable() or c == "\n" for c in text), (args, text)
             return code, out.getvalue()
 
-        def write(text):
-            with open(os.path.join(d, settings.SETTINGS_FILE), "w", encoding="utf-8", newline="") as f:
+        def write(text, rel=settings.SETTINGS_FILE):
+            with open(os.path.join(d, rel), "w", encoding="utf-8", newline="") as f:
                 f.write(text)
 
-        write("delivery.base: %s\n" % value)
-        for args in (("list",), ("get", "delivery.base"), ("describe", "delivery.base"), ("describe",)):
-            run(*args)
-        code, out = run("list", "--json")
-        if code == 0:
-            held = settings.parse_settings("delivery.base: %s\n" % value)["delivery.base"]
-            assert [r["value"] for r in json.loads(out) if r["key"] == "delivery.base"] == [held], out
+        for key, text, rel in (("delivery.pr-title", "## Delivery\n\n- PR title: %s\n" % value, "AGENTS.md"),
+                               ("delivery.base", "delivery.base: %s\n" % value, settings.SETTINGS_FILE)):
+            write(text, rel)
+            for args in (("list",), ("get", key), ("describe", key), ("describe",)) if rel == "AGENTS.md" else (("list",),):
+                run(*args)
+            code, out = run("list", "--json")
+            assert code == 0 or key == "delivery.base", out
+            if code == 0:
+                held = settings.read_settings(d)[key][0]
+                assert [r["value"] for r in json.loads(out) if r["key"] == key] == [held], out
         assert run("get", line)[1].count("\n") == 1, line  # a line break in an argument is data, not a line end
         write("")
         for key in ("delivery.base", "delivery.mode"):
@@ -1105,7 +1111,7 @@ class EscapedSettingOutputProperty(unittest.TestCase):
 
     def test_raw_output_fails_the_property(self):
         for name in ("shown", "json_shown"):
-            @hsettings(max_examples=150, deadline=None, database=None, report_multiple_bugs=False)
+            @hsettings(max_examples=150, deadline=None, database=None, report_multiple_bugs=False, phases=FOUND)
             @given(*self.ARGS)
             def mutant(value, line):
                 check_escaped_output(value, line)
@@ -1116,10 +1122,11 @@ class EscapedSettingOutputProperty(unittest.TestCase):
     def test_escape_forms(self):
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "solo-sdd", "changes"))
-            with open(os.path.join(d, settings.SETTINGS_FILE), "w", encoding="utf-8") as f:
-                f.write("delivery.base: main\x1bx\n")
-            for args, form in ((["list"], "delivery.base main\\x1bx file\n"), (["get", "delivery.base"], "main\\x1bx\n"),
-                               (["describe", "delivery.base"], "  value: main\\x1bx (file)\n"),
+            with open(os.path.join(d, "AGENTS.md"), "w", encoding="utf-8") as f:
+                f.write("## Delivery\n\n- PR title: main\x1bx\n")
+            for args, form in ((["list"], "delivery.pr-title main\\x1bx AGENTS.md\n"),
+                               (["get", "delivery.pr-title"], "main\\x1bx\n"),
+                               (["describe", "delivery.pr-title"], "  value: main\\x1bx (AGENTS.md)\n"),
                                (["list", "--json"], '"value": "main\\u001bx"')):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
@@ -1182,9 +1189,13 @@ class RefusedText(ConfigDir):
     def test_two_values_of_one_key_of_init(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
+            code = cli.main(["init", self.dir, "--yes", "--set", "delivery.base=m" + "z" * 40000, "--set", "delivery.base=b"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("delivery.base given twice: m" + "z" * 199 + "... and b\n", out.getvalue())
+        with contextlib.redirect_stdout(out):  # one that is not printable is refused by itself
             code = cli.main(["init", self.dir, "--yes", "--set", "delivery.base=m\x1b" + "z" * 40000, "--set", "delivery.base=b"])
         self.assertNotEqual(code, 0)
-        self.assertIn("delivery.base given twice: m\\x1b" + "z" * 198 + "... and b\n", out.getvalue())
+        self.assertIn("not 'm\\x1b" + "z" * 198 + "...'\n", out.getvalue())
 
     def test_agents_md_not_utf8(self):
         path = os.path.join(self.dir, "AGENTS.md")
@@ -1198,6 +1209,185 @@ class RefusedText(ConfigDir):
             self.assertIn("AGENTS.md: not UTF-8", out.getvalue())
         with open(path, "rb") as f:
             self.assertEqual(f.read(), b"# p\n\xff\n")
+
+
+NAMES = st.sampled_from(["delivery.base", "delivery.promote", "delivery.branch-prefix", "delivery.owner-only", "git.ignore",
+                         "worktree.paths", "checklist.x.file", "checklist.x.paths"])
+UNPRINTABLE = st.characters().filter(lambda c: not c.isprintable())
+
+
+def check_unprintable(key, c):
+    try:
+        settings.check_value(key, "a%sb" % c)
+    except settings.SettingsError as e:
+        assert str(e).startswith(key) and str(e).endswith("not 'a%sb'" % settings.shown(c)), str(e)
+    else:
+        raise AssertionError("%s takes %r" % (key, c))
+
+
+class UnprintableInNamesAndPaths(ConfigDir):
+    """Requirement: Unprintable characters in names and paths."""
+
+    def test_unprintable_characters_in_names_and_paths(self):
+        for text, shown in (("delivery.base: ma\0in", "ma\\x00in"), ("checklist.x.file: a\0b.md", "a\\x00b.md"),
+                            ("git.ignore: build\x1b[31mx", "build\\x1b[31mx")):
+            with self.assertRaises(settings.SettingsError) as e:
+                settings.parse_settings(text + "\n")
+            self.assertTrue(str(e.exception).startswith("solo-sdd/config:1: %s takes " % text.partition(":")[0]), str(e.exception))
+            self.assertTrue(str(e.exception).endswith("not '%s'" % shown), str(e.exception))
+        self.write("# c\n")
+        code, out = self.cli("set", "delivery.base", "main\x1bx")
+        self.assertEqual((code, "not 'main\\x1bx'" in out, self.read()), (1, True, "# c\n"), out)
+
+    @hsettings(max_examples=200, deadline=None)
+    @given(NAMES, UNPRINTABLE)
+    def test_unprintable_characters_in_names_and_paths_property(self, key, c):
+        check_unprintable(key, c)
+
+    def test_two_characters_only_fail_the_property(self):
+        def two(v):
+            return "\0" in v or "\x1b" in v
+
+        @hsettings(max_examples=200, deadline=None, database=None, report_multiple_bugs=False, phases=FOUND)
+        @given(NAMES, UNPRINTABLE)
+        def mutant(key, c):
+            check_unprintable(key, c)
+        with mock.patch.object(settings, "bad_name", two), mock.patch.object(settings, "bad_path", two), \
+                self.assertRaises(AssertionError):
+            mutant()
+
+
+# the process paths with a name in place of each placeholder
+TREE = tuple(p.replace("<capability>", "cap").replace("<change>", "chg").replace("<top>", "top").replace("<...>", "n/m")
+             for p in settings.KEPT)
+PART = st.one_of(st.sampled_from(["**", "**", "*", "***", "solo-sdd", "changes", "specs", "chg", "AGENTS.md", "x"]),
+                 st.lists(st.one_of(st.sampled_from(["*", "**", "*" * 40, "?", ".", "s", "a", "md"]),
+                                    st.text("*?.adegmnopsx", min_size=1, max_size=3)), min_size=1, max_size=6).map("".join))
+# at most one run of 40 `**` parts: git itself takes seconds for two of them
+LOOSE = st.builds(lambda head, run, tail, end: "/".join(head + run + tail) + end, st.lists(PART, max_size=2),
+                 st.sampled_from([[], ["**"] * 40, ["*?" * 20]]), st.lists(PART, min_size=1, max_size=2) | st.just([]),
+                 st.sampled_from(["", "/"])).filter(lambda i: i.strip("/") and not settings.bad_path(i))
+
+
+@st.composite
+def near(draw):
+    """A process path with some of its first parts as one run of `**` and others with asterisks in them: it hides much."""
+    parts = draw(st.sampled_from(TREE)).strip("/").split("/")
+    cut = draw(st.integers(0, len(parts) - 1))
+    tail = [draw(st.sampled_from([p, p, "*", "*" * 40 + p[-1], p[0] + "*" * 40])) for p in parts[cut:]]
+    return "/".join(["**"] * draw(st.sampled_from([1, 2, 40])) + tail) + draw(st.sampled_from(["", "/", "/**"]))
+
+
+ITEM = near() | LOOSE
+
+
+def collapsed(item):
+    """The item with each run of asterisks inside a name as one and consecutive `**` parts as one."""
+    folder, out = item.endswith("/"), []
+    for part in item[:-1].split("/") if folder else item.split("/"):
+        part = "**" if len(part) > 1 and set(part) == {"*"} else re.sub(r"\*+", "*", part)
+        if part != "**" or out[-1:] != ["**"]:
+            out.append(part)
+    return "/".join(out) + ("/" if folder else "")
+
+
+def check_ignore_item(root, item):
+    """The item hides what its collapsed form hides, and no process path git hides by it is missed."""
+    short = collapsed(item)
+    if ("/" in item[:-1]) == ("/" in short[:-1]):  # `**/**` as `**` has no slash left, so git anchors it no more
+        assert settings.ignore_hides(short) == settings.ignore_hides(item), (item, short)
+    with open(os.path.join(root, ".gitignore"), "w") as f:
+        f.write(item + "\n")
+    # a folder without its last slash: `x/**` matches the text `x/`, not the folder x
+    r = subprocess.run(["git", "-C", root, "check-ignore", "--no-index", "--stdin"], input="".join(p.rstrip("/") + "\n" for p in TREE),
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode in (0, 1), r.stderr
+    for path in TREE:
+        if path.rstrip("/") not in r.stdout.splitlines():
+            continue
+        above = [path[:m.end()] for m in re.finditer("/", path)]  # git names a path under a hidden folder too
+        assert settings.ignore_hides(item, above + [path]), (item, path)
+
+
+class LongAsteriskRuns(ConfigDir):
+    """Requirement: Long runs of asterisks in the ignore list."""
+
+    def tree(self):
+        subprocess.run(["git", "init", "-q", self.dir], check=True, stdin=subprocess.DEVNULL)
+        for path in TREE:
+            full = os.path.join(self.dir, path)
+            os.makedirs(full if path.endswith("/") else os.path.dirname(full), exist_ok=True)
+            if not path.endswith("/"):
+                open(full, "a").close()
+        return self.dir
+
+    def test_long_runs_of_asterisks_in_the_ignore_list(self):
+        def cpu(item, *args):
+            self.write("" if args else "git.ignore: %s\n" % item)
+            before = resource.getrusage(resource.RUSAGE_CHILDREN)
+            code, out = self.cli(*args or ("get", "git.ignore"))
+            self.assertEqual((code, item in out), (0, True), out)
+            after = resource.getrusage(resource.RUSAGE_CHILDREN)
+            return after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+        short = cpu("*x")
+        for item in ("*" * 40 + "x", "**/" * 40 + "x"):
+            self.assertLess(cpu(item), short + 1, item)
+        os.makedirs(os.path.join(self.dir, "solo-sdd", "changes", "n" * 40))
+        item = "*?" * 10 + "x"
+        self.assertLess(cpu(item, "set", "git.ignore", item), short + 1)
+
+    @marks.slow
+    def test_long_runs_of_asterisks_in_the_ignore_list_property(self):
+        root = self.tree()
+
+        @hsettings(max_examples=marks.examples(60), deadline=None)
+        @given(ITEM)
+        def holds(item):
+            check_ignore_item(root, item)
+        holds()
+
+    @marks.slow
+    def test_a_dropped_part_fails_the_property(self):
+        root, real = self.tree(), settings.ignore_hits
+
+        @hsettings(max_examples=marks.examples(300, 150), deadline=None, database=None, report_multiple_bugs=False, phases=FOUND)
+        @given(ITEM)
+        def mutant(item):
+            check_ignore_item(root, item)
+        with mock.patch.object(settings, "ignore_hits", lambda parts, names, named: real(
+                [p for p in parts if p != "**"] or parts, names, named)), self.assertRaises(AssertionError):
+            mutant()
+
+
+class ConfigNotUtf8(ConfigDir):
+    """Requirement: A settings file that is not UTF-8. The stand tests/stands/config-broken-values.py runs the scripts."""
+    BAD = b"delivery.base: \xff\xfe\n"
+
+    def files(self):
+        out = {}
+        for d, dirs, names in os.walk(self.dir):
+            dirs[:] = [n for n in dirs if n != ".git"]
+            for n in dirs + names:
+                path = os.path.join(d, n)
+                with open(path, "rb") if n in names else io.BytesIO() as f:
+                    out[os.path.relpath(path, self.dir)] = f.read()
+        return out
+
+    def test_a_settings_file_that_is_not_utf8(self):
+        for args in (("init", "-q"), ("commit", "-q", "--allow-empty", "-m", "x")):
+            subprocess.run([*GIT, "-C", self.dir, *args], check=True, stdin=subprocess.DEVNULL)
+        with open(self.cfg, "wb") as f:
+            f.write(self.BAD)
+        before = self.files()
+        for args in (("config", "list"), ("config", "get", "delivery.base"), ("config", "set", "mode", "team"),
+                     ("ignore", "--write"), ("validate", "--all"), ("init", "--yes"), ("review-rules",)):
+            r = subprocess.run([sys.executable, "-m", "solo_sdd", *args], cwd=self.dir, capture_output=True, text=True,
+                               env=dict(os.environ, PYTHONPATH=REPO), stdin=subprocess.DEVNULL, timeout=60)
+            out = r.stdout + r.stderr
+            self.assertEqual(r.returncode, 1, (args, out))
+            self.assertRegex(out, r"solo-sdd/config\b.*not UTF-8", args)
+            self.assertNotIn("codec", out, args)
+            self.assertEqual(self.files(), before, args)
 
 
 def check_refused(key, value):

@@ -25,6 +25,20 @@ _spec.loader.exec_module(run_mod)
 PASS = "print('PASS-OUT')\n"
 FAIL = "print('FAIL-OUT'); raise SystemExit(1)\n"
 SLOW = "import time; time.sleep(2)\n"
+# A file that writes its start and end and in between waits for the start of the other, at most the given seconds.
+# time.time(): time.monotonic() of macOS's Python 3.9 counts from the start of each process.
+MEETING = """import os, time
+me, other, wait = %r, %r, %r
+def note(part):
+    now = repr(time.time())
+    with open(me + part, "w") as f:
+        f.write(now)
+note(".start")
+end = time.monotonic() + wait
+while not os.path.exists(other + ".start") and time.monotonic() < end:
+    time.sleep(0.01)
+note(".end")
+"""
 
 
 class Tree:
@@ -87,13 +101,15 @@ class OneTestCommand(unittest.TestCase):
 
     @marks.slow
     def test_files_run_in_parallel_up_to_jobs(self):
-        t = Tree(self, {"test_s1.py": SLOW, "test_s2.py": SLOW})
-        start = time.monotonic()
-        self.assertEqual(t.run("--jobs", "2")[0], 0)
-        self.assertLess(time.monotonic() - start, 3.6)  # two 2 s files side by side, with room for a loaded machine
-        start = time.monotonic()
-        self.assertEqual(t.run("--jobs", "1")[0], 0)
-        self.assertGreaterEqual(time.monotonic() - start, 4.0)
+        # Requirement: Parallel runs proven by overlap
+        for jobs, wait, side_by_side in (("2", 60, True), ("1", 2, False)):
+            with self.subTest(jobs=jobs):
+                t = Tree(self, {"test_s1.py": MEETING % ("s1", "s2", wait), "test_s2.py": MEETING % ("s2", "s1", wait)})
+                code, out, _ = t.run("--jobs", jobs)
+                self.assertEqual(code, 0, out)
+                (start1, end1), (start2, end2) = (
+                    [float((t.root / (name + part)).read_text()) for part in (".start", ".end")] for name in ("s1", "s2"))
+                self.assertEqual(max(start1, start2) <= min(end1, end2), side_by_side, (start1, end1, start2, end2))
 
     def test_stdin_is_closed(self):
         t = Tree(self, {"test_in.py": "import sys; assert sys.stdin.read() == ''\n"})

@@ -20,6 +20,7 @@ from solo_sdd import hooks as sh_hooks  # noqa: E402
 
 HOOK = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "global", "work_hooks.py")
 PY = "/usr/bin/python3"
+HANG = 120  # wall seconds that end a hung hook call; the CPU bound beside it (at most a tenth of this) judges the work
 # Requirement: Hook self-check is location independent. Projects for the write checks are outside the working copy and outside the hook's TMP_ROOTS:
 # in a worktree from $TMPDIR everything inside tests/ is allowed anyway. HOME is real: it is replaced only in ENV.
 OUTSIDE = os.path.expanduser("~")
@@ -2664,7 +2665,7 @@ class SecretFiles(HookCase):
             with self.subTest(c[:40]):
                 inp = {"session_id": "S1", "cwd": REPO, "tool_name": "Bash", "tool_input": {"command": c}}
                 t = cpu()
-                r = subprocess.run([PY, HOOK, "guard"], input=json.dumps(inp), capture_output=True, text=True, env=ENV, timeout=60)
+                r = subprocess.run([PY, HOOK, "guard"], input=json.dumps(inp), capture_output=True, text=True, env=ENV, timeout=HANG)
                 self.assertLess(cpu() - t, 5)
                 self.assertNotIn("errors.log", r.stdout)
 
@@ -2678,7 +2679,7 @@ class SecretFiles(HookCase):
             with self.subTest(c[:12] + "..." + c[-12:]):
                 inp = {"session_id": "S1", "cwd": REPO, "tool_name": "Bash", "tool_input": {"command": c}}
                 t = cpu()
-                r = subprocess.run([PY, HOOK, "guard"], input=json.dumps(inp), capture_output=True, text=True, env=ENV, timeout=60)
+                r = subprocess.run([PY, HOOK, "guard"], input=json.dumps(inp), capture_output=True, text=True, env=ENV, timeout=HANG)
                 took, out = cpu() - t, r.stdout.strip()
                 why = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else ""
                 self.assertLess(took, 8)
