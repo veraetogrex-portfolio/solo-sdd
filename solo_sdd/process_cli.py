@@ -281,11 +281,12 @@ def new(tree, cid):
         print("archived change exists: %s" % old[0].relative_to(root).as_posix())
         return 1
     texts = {n: (TEMPLATES / n).read_text(encoding="utf-8").replace("<id>", cid) for n in pf.ARTIFACTS}
-    why = settings.link_out(str(root), change.relative_to(root).as_posix())
+    why = settings.link_out(str(root), change.relative_to(root).as_posix()) or settings.folder_refusal(
+        str(root), change.parent.relative_to(root).as_posix())
     if why:
         print(why)
         return 1
-    change.mkdir(parents=True)
+    os.makedirs(os.path.realpath(change))  # a link to a new folder: the system makes no folder through it
     for n, t in texts.items():
         settings.write_file(str(root), (change / n).relative_to(root).as_posix(), t)
         print((change / n).relative_to(root).as_posix())
