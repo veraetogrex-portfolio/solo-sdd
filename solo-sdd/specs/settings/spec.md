@@ -581,7 +581,7 @@ A command about to change `solo-sdd/config` (`config set` and `unset`, `integrat
 - **THEN** the write is refused naming `solo-sdd/config is a symlink`, the link and its target are as before, a dangling target is not created, `AGENTS.md` is unchanged
 
 #### Scenario: A symlink and nothing to change
-- **WHEN** `solo-sdd/config` is a symlink to a valid file, and `init --yes` runs without `--reconfigure`, or `config set` gives the value the file has
+- **WHEN** `solo-sdd/config` is a symlink to a valid file that is no other file `init` lays out or changes, and `init --yes` runs without `--reconfigure`, or it is a symlink to any valid file and `config set` gives the value the file has
 - **THEN** exit 0, the link and its target are as before
 
 #### Scenario: A failed write
@@ -692,7 +692,7 @@ Every reader of `solo-sdd/config` SHALL refuse a file that is not UTF-8 with the
 
 #### Scenario: A project without its tree
 - **WHEN** the same config is the only file of `solo-sdd/`, and `init --yes` runs
-- **THEN** it exits 1 with that message before the first write: no other file or folder appears
+- **THEN** it exits 1 with one line, that message and `nothing written`, before the first write: no other file or folder appears
 
 #### Scenario: The settings screen
 - **WHEN** the settings screen opens on the same config
