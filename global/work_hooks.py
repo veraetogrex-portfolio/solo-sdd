@@ -3106,24 +3106,37 @@ def parse_status(message):
     return fields
 
 
-EXIT_FORM = r"exit(?:ed)?(?: with)?(?: code| status)?"
-EXIT_0 = r"(?i)(?:%s)(?: ?[:=] ?| )0(?:[ ;,)]|$)"
-# a non-zero exit in any place; after a plain `exit` any signs may stand before the number: `exit (1)`
-EXIT_BAD = r"(?i)\b(?:exit\b\W*|%s\b ?[:=]? ?-?)0*[1-9]" % EXIT_FORM
+EXIT_FORM = r"exit(?:s|ed)?(?: with)?(?: code| status)?|return ?code|rc"
+EXIT_OPEN = r"[(\[{\"'`]"  # one may stand before the number: `exited (1)`
+EXIT_0 = r"(?i)(?:%s)(?: ?[:=] ?| |(?=" + EXIT_OPEN + "))" + EXIT_OPEN + r"?0(?:[ ;,)\]}\"'`]|$)"
+# a non-zero exit in any place; after a plain `exit` any signs may stand before the number: `exit ** 1`
+EXIT_BAD = r"(?i)\b(?:exit\b\W*|(?:%s)\b ?[:=]? ?" + EXIT_OPEN + r"?-?)0*[1-9][0-9]*"
+
+
+def exit_parts(value):
+    """(the texts the exits are looked for in, the words of an exit there): what follows each " -> ", where `code` at the start
+    is an exit too; without an arrow the whole value."""
+    value = " ".join(value.split())  # a long run of spaces would backtrack
+    arrows = [x.strip() for x in value.split("->")]
+    return (arrows[1:], EXIT_FORM + "|^code") if len(arrows) > 1 else (arrows, EXIT_FORM)
+
+
+def exit_failure(value):
+    """The words of the first non-zero exit after the first arrow (without an arrow, anywhere), else ""."""
+    parts, form = exit_parts(value)
+    return next((m.group() for m in (re.search(EXIT_BAD % form, p) for p in parts) if m), "")
 
 
 def exit_zero(value):
     """The exit after the first " -> " (without an arrow, at the start) is 0 in one of the forms of EXIT_FORM or, after an
     arrow, `code 0`; notes and other commands after it are allowed (`npm test -> exit 0 (250 files); lint -> exit 0`), a
     non-zero exit after the first arrow (without an arrow, anywhere) is not."""
-    value = " ".join(value.split())  # a long run of spaces would backtrack
-    arrows = [x.strip() for x in value.split("->")]
-    parts, form = (arrows[1:], EXIT_FORM + "|code") if len(arrows) > 1 else (arrows, EXIT_FORM)
+    parts, form = exit_parts(value)
     zero = EXIT_0 % form
     # an exit right after an arrow is a zero one: neither `-> code 1` nor `-> exit 0x` nor `-> exit failed`
-    head = r"(?i)exit\b|(?:%s)\b ?[:=]? ?-?[0-9]" % form
-    return bool(re.match(zero, parts[0])) and not any(
-        re.search(EXIT_BAD, p) or re.match(head, p) and not re.match(zero, p) for p in parts)
+    head = r"(?i)exit\b|(?:%s)\b ?[:=]? ?%s?-?[0-9]" % (form, EXIT_OPEN)
+    return bool(re.match(zero, parts[0])) and not exit_failure(value) and not any(
+        re.match(head, p) and not re.match(zero, p) for p in parts)
 
 
 def live_problems(value):
@@ -3172,8 +3185,11 @@ def archived_problems(f, cwd):
     main = main_checkout(wt, run=git_strict)
     if name and os.path.exists(os.path.join(main, process_root(main), "changes", name, "CLAIM")):
         problems.append("the CLAIM of change %s is still in the main folder %s: remove it" % (name, main))
-    problems += ["%s: after the first « -> » there must be «exit 0», and no non-zero exit code after it; now: %s" % (n, f[n])
-                 for n in ("VALIDATE", "TESTS") if f.get(n) and not exit_zero(f[n])]
+    for n in ("VALIDATE", "TESTS"):
+        if f.get(n) and not exit_zero(f[n]):
+            words = exit_failure(f[n])
+            problems.append("%s: after the first « -> » there must be «exit 0», and no non-zero exit code after it; %snow: %s"
+                            % (n, "read as a non-zero exit: «%s»; " % words if words else "", f[n]))
     return problems + live_problems(f.get("LIVE", ""))
 
 

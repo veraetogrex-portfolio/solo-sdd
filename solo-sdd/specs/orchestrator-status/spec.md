@@ -81,14 +81,14 @@ For `STATUS: archived` the check SHALL require: `WORKTREE` is the root of a git 
 - **THEN** the check refuses
 
 ### Requirement: Archived status exit codes
-In the `VALIDATE` and `TESTS` values of an `archived` status, after the first ` -> ` (without it, at the start) there SHALL be a zero exit and then the line end, a space, `;`, `,` or `)`, and no non-zero exit SHALL stand after the first ` -> ` (without it, anywhere). An exit is `exit`, `exited`, `exit code`, `exit status`, `exited with`, `exited with code`, or `code` right after an arrow, an optional `:` or `=` and the number. `exit 01`, `exit 0x`, `exit 0(x)` SHALL NOT be accepted.
+In the `VALIDATE` and `TESTS` values of an `archived` status, after the first ` -> ` (without it, at the start) there SHALL be a zero exit and then the line end, a space, `;`, `,`, or a closing bracket, quote or backquote, and no non-zero exit SHALL stand after the first ` -> ` (without it, anywhere). The words of an exit are those of "Words of an exit". `exit 01`, `exit 0x`, `exit 0(x)` SHALL NOT be accepted.
 
 #### Scenario: A code without an arrow
 - **WHEN** `VALIDATE: exit 0`
 - **THEN** the field is accepted: without ` -> ` the code is looked for at the start of the value
 
 #### Scenario: Codes that look like zero
-- **WHEN** after ` -> ` there is `exit 01`, `exit 0x` or `exit 0(x)`
+- **WHEN** after ` -> ` there is `exit 01`, `exit 0x`, `exit 0(x)`, `exit != 0` or `exit > 0`
 - **THEN** the field is not accepted
 
 #### Scenario: Another code in another entry
@@ -133,3 +133,29 @@ For `STATUS: archived` the check SHALL require: the `ARCHIVE` folder (a path rel
 #### Scenario: Its own archive
 - **WHEN** CHANGE is `add-b`, and ARCHIVE is the existing folder `solo-sdd/changes/archive/2026-12-01-add-b`
 - **THEN** the field passes: of the date only its digits and hyphens are checked
+
+### Requirement: Words of an exit
+In "Archived status exit codes" an exit SHALL be, in any letter case, (a) `exit`, `exits` or `exited`, alone or with `code`, `status`, `with`, `with code` or `with status`; (b) `return code`, `returncode` or `rc`; (c) `code` right after an arrow; then an optional `:` or `=`, an optional opening bracket, quote or backquote and the number; before a non-zero number also a minus and, after `exit` alone, any signs. These letters inside another word (`src 1`, `arc=1`, `exitcodes.py 1`) are none.
+
+#### Scenario: More words of a failure
+- **WHEN** `TESTS` is `a -> exit 0; b exits 1`, `a -> exit 0 (rc=1)`, `a -> exit 0; b return code 1`, `a -> exit 0; b returncode: 1`, `a -> exit 0; b exited (1)`, `a -> exit 0; b exited with status 1`, `a -> exit 0; b exit "1"`, `a -> exit 0; b exit ** 1` or `a -> exit 0; b exited with -1`
+- **THEN** the hook refuses the handback and names TESTS
+
+#### Scenario: More words of a zero
+- **WHEN** `TESTS` is `a -> rc=0`, `a -> return code 0 (250 files)`, `a -> exits 0; b exited (0)` or `a -> exit "0"`
+- **THEN** the field is accepted
+
+#### Scenario: Letters inside another word
+- **WHEN** `TESTS` is `a -> exit 0 (src 1 file, arc=1, 3 returned 1 row)` or `a -> exit 0 (no exits, 1 warning)`
+- **THEN** the field is accepted
+
+#### Scenario: A count after the word
+- **WHEN** `TESTS` is `a -> exit 0 (exited 3 workers)`
+- **THEN** the hook refuses: a count reads as a code, and the note is reworded
+
+### Requirement: The refusal quotes the exit
+When a non-zero exit is the reason of a refusal, the message SHALL name the field and hold `read as a non-zero exit: «<words>»` with the words the hook read as that exit.
+
+#### Scenario: The words in the message
+- **WHEN** `TESTS` is `a -> exit 0 (exited 3 workers)`
+- **THEN** the message names TESTS and holds `read as a non-zero exit: «exited 3»`

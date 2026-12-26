@@ -1806,24 +1806,39 @@ class Handback(HookCase):
     def test_archived_status_exit_forms(self):
         for good in ("a -> exited 0 (b exit code 0, 250 files)", "a -> exit code: 0", "a -> exit status 0", "a -> exited with 0",
                      "a -> exited with code 0", "a -> code 0; b -> exit=0", "exited 0", "a exited 1 -> exit 0",
-                     "a -> exit 0 (exit codes 2 and 3 handled; server exited, 250 files)", "a -> exit 0 (error code 5 is tested)"):
+                     "a -> exit 0 (exit codes 2 and 3 handled; server exited, 250 files)", "a -> exit 0 (error code 5 is tested)",
+                     "a -> rc=0", "a -> return code 0 (250 files)", "a -> exits 0; b exited (0)", 'a -> exit "0"', "a -> exited(0)",
+                     "a -> exit 0 (src 1 file, arc=1, 3 returned 1 row)", "a -> exit 0 (no exits, 1 warning)"):
             assert wh.exit_zero(good), good
         for bad in ("a -> exit 0; b -> code 1", "a -> exit 0, exit code 1", "a -> exit 0; b -> exited 1", "a -> exit 0 (b exited 1)",
                     "exit 0, exit code 1", "exit 0; solo-sdd validate exited 1", "a -> exit 0; b -> exited 0x",
                     "a -> exited0", "code 0", "a -> exit code 01", "a -> exit 0; b exit 01", "a -> exit 0 -> EXIT 1", "a -> exit 0 -> exit\t1",
-                    "a -> exit 0 -> exit=1", "a -> exit 0; b exited with -1", "a -> exit 0; b exited with code: 137"):
+                    "a -> exit 0 -> exit=1", "a -> exit 0; b exited with -1", "a -> exit 0; b exited with code: 137",
+                    "a -> exit 0; b exits 1", "a -> exit 0 (rc=1)", "a -> exit 0; b return code 1", "a -> exit 0; b returncode: 1",
+                    "a -> exit 0; b exited (1)", "a -> exit 0; b exited with status 1", 'a -> exit 0; b exit "1"', "a -> exit 0; b exit ** 1",
+                    "a -> exit 0 (exited 3 workers)", "a -> exit != 0", "a -> exit > 0", "a -> rc=0 -> rc=0x"):
             assert not wh.exit_zero(bad), bad
         for name in ("VALIDATE", "TESTS"):  # one row of each field through the hook itself
             r = handback(status_msg(**{name: "a -> exit 0, exit code 1"}))
             assert r and name + ": after the first" in r and r.count("after the first") == 1, r
+            assert "read as a non-zero exit: «exit code 1»" in r, r
+        r = handback(status_msg(TESTS="a -> exit 0 (exited 3 workers)"))
+        assert r and "TESTS: after the first" in r and "read as a non-zero exit: «exited 3»" in r, r
+        r = handback(status_msg(TESTS="a -> exit 0x"))
+        assert r and "read as a non-zero exit" not in r, r
         start = time.process_time()
         assert not wh.exit_zero("a -> exit 0 exit" + " " * 200000 + "x -> exit 1"), "a long run of spaces"
         assert time.process_time() - start < 5, "a long run of spaces is read in linear time"
+        for word in ("exit", "exited", "rc"):
+            start = time.process_time()
+            assert wh.exit_zero("a -> exit 0 " + word + "(" * 200000 + "x"), "a long run of brackets"
+            assert time.process_time() - start < 5, "a long run of brackets is read in linear time"
 
     def test_archived_status_exit_codes_property(self):
         # Requirement: Archived status exit codes. Fails when a form is taken out of EXIT_FORM (each one is sampled).
-        forms = st.sampled_from(["exit", "exited", "exit code", "exit status", "exited with", "exited with code", "code"])
-        sep = st.sampled_from([" ", ": ", ":", " : ", "=", "\t", "  "])
+        forms = st.sampled_from(["exit", "exited", "exit code", "exit status", "exited with", "exited with code", "code",
+                                 "exits", "exits with status", "return code", "returncode", "rc"])
+        sep = st.sampled_from([" ", ": ", ":", " : ", "=", "\t", "  ", " (", "(", '="', " `"])
         # (text, right after an arrow, is a failure): `code <n>` is an exit only right after an arrow
         entry = st.tuples(forms, sep, st.sampled_from([0, 0, 0, 1, 2, 10, 137]), st.booleans(), st.booleans()).map(
             lambda e: ((e[0].upper() if e[4] else e[0]) + e[1] + str(e[2]), e[3] or e[0] == "code", e[2] != 0))
