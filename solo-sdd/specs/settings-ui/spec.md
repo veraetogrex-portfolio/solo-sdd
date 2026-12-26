@@ -102,3 +102,10 @@ Text read from the config or the registry SHALL be shown with control characters
 #### Scenario: An emoji with a presentation selector
 - **WHEN** a value holds U+2764 U+FE0F three times, and the line has six free columns
 - **THEN** the line keeps all six characters and takes no more than six columns, as U+FE0F still counts one column
+
+### Requirement: Items of AGENTS.md on the screen are escaped
+The settings screen SHALL show an item of `AGENTS.md` through the same escape as a value of the settings file.
+
+#### Scenario: A NUL in an item
+- **WHEN** the `PR title:` item of `AGENTS.md` holds a NUL character, and `solo-sdd/config` sets `delivery.pr-title`
+- **THEN** the screen draws the row and the detail with `\x00` as text and stays open

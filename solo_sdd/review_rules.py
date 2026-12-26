@@ -123,7 +123,7 @@ def base_ref(top):
             if base is not None:
                 return base.decode().strip(), ref, value, confirmed
             remote = b""  # the branch is there, HEAD has no commit in common with it
-    raise Refused("no base branch" + (": origin has no %s" % value if value and remote else ""))
+    raise Refused("no base branch" + (": origin has no %s" % settings.refused(value) if value and remote else ""))
 
 
 def found(top, *args):

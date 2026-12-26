@@ -9,9 +9,10 @@ import stat
 import unicodedata
 
 from solo_sdd import process_format as pf, resources, rules_block, settings
+from solo_sdd.settings import refused
 
 # integration-reader:begin
-# needs: import os, stat, unicodedata
+# needs: import os, stat, unicodedata; refused of the settings block
 # An integration is a folder <name>/ holding a file `integration` of `key: value` lines (# starts a comment), found in
 # the project's solo-sdd/integrations/ and the owner's ~/.local/share/solo-sdd/integrations/; the project one wins.
 INTEGRATION_FILE = "integration"
@@ -231,7 +232,7 @@ def integration_errors(entries, listed, settings_file):
     used = {e["name"] for e in entries if e["name"] and not e["shadowed"]}
     out = [(e["name"], e["error"]) for e in entries if e["error"] and not e["shadowed"] and (
         e["source"] == "project" or e["name"] in listed or (not e["name"] and any(n not in project for n in listed)))]
-    return out + [(n, "%s: listed in %s of %s, %s" % (n, LISTED, settings_file, NOWHERE)) for n in listed
+    return out + [(n, "%s: listed in %s of %s, %s" % (refused(n), LISTED, settings_file, NOWHERE)) for n in listed
                   if n not in used]
 # integration-reader:end
 

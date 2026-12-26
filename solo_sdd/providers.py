@@ -72,7 +72,8 @@ def parse(text):
     names = [n.strip() for n in text.split(",") if n.strip()]
     bad = [n for n in names if n not in PROVIDERS]
     if bad or not names:
-        raise ValueError("unknown agent %s; known: %s" % (", ".join(bad) or repr(text), ", ".join(ALL)))
+        from solo_sdd.settings import refused  # settings imports this module
+        raise ValueError("unknown agent %s; known: %s" % (refused(", ".join(bad)) or "'%s'" % refused(text), ", ".join(ALL)))
     return [n for n in ALL if n in names or PROVIDERS[n]["detect"] is None]
 
 
