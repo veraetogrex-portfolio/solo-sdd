@@ -1416,16 +1416,21 @@ def inside(repo, path, n):
     return False
 
 
+def git_names(repo, *args):
+    """The NUL-separated items git prints, read as bytes: a name may hold a carriage return or no valid UTF-8. A failed
+    git step ends the command."""
+    p = subprocess.run(["git", "--literal-pathspecs", "-C", repo, *args], capture_output=True, stdin=subprocess.DEVNULL)
+    if p.returncode:
+        die(f"{args[0]}: " + (brief(os.fsdecode(p.stderr or p.stdout)) or f"code {p.returncode}"))
+    return [os.fsdecode(x) for x in p.stdout.split(b"\0") if x]
+
+
 def untracked_written(wt, ref):
     """Untracked entries of WORKTREE that merging ref deletes (the paths it writes: from the merge base to ref): a merge
     takes an ignored file as expendable and overwrites it."""
-    def out(*args):
-        p = sh("git", "-C", wt, *args, errors="surrogateescape")  # a name that is not UTF-8 stays a name
-        if p.returncode:
-            die(f"{args[0]}: " + (brief(p.stderr or p.stdout) or f"code {p.returncode}"))
-        return [f for f in p.stdout.split("\0") if f]
-    diff = out("diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", "".join(out("merge-base", "HEAD", ref)).strip(), ref)
-    return written_over(wt, diff, out("ls-files", "-z", "--others"), os.path.lexists(os.path.join(wt, ".GIT")))
+    base = "".join(git_names(wt, "merge-base", "HEAD", ref)).strip()
+    diff = git_names(wt, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", base, ref)
+    return written_over(wt, diff, git_names(wt, "ls-files", "-z", "--others"), os.path.lexists(os.path.join(wt, ".GIT")))
 
 
 def incoming_equal(repo, ref, path):
@@ -1434,8 +1439,7 @@ def incoming_equal(repo, ref, path):
     full = os.path.join(repo, path)
     if os.path.islink(full) or not os.path.isfile(full):
         return None
-    row = sh("git", "-C", repo, "ls-tree", "-z", "--full-tree", ref, "--", path, errors="surrogateescape").stdout
-    head, _, name = row.rstrip("\0").partition("\t")
+    head, _, name = "".join(git_names(repo, "ls-tree", "-z", "--full-tree", ref, "--", path)[:1]).partition("\t")
     if name != path or not head.startswith("100"):
         return None
     mode, _, blob = head.split()
@@ -1452,24 +1456,31 @@ def incoming_equal(repo, ref, path):
 def pull_ff(repo, ref):
     """`merge --ff-only` of ref in the main folder over untracked files equal to the incoming ones; None or the failure
     text. An equal file goes into the index as the incoming entry, which git then keeps: the file itself is never moved
-    or written, so a stop at any point loses nothing."""
+    or written, so a stop at any point loses nothing. Two settings would make git take that file off the disk, so they
+    are off for such a merge: autostash (it stashes the staged entry) and a sparse checkout that leaves the path out."""
     try:
         way = untracked_written(repo, ref)
+        same = {path: incoming_equal(repo, ref, path) for path in way}
     except SystemExit:  # die() already printed the reason
         return "the untracked files in the way not read"
-    try:
-        same = {path: incoming_equal(repo, ref, path) for path in way}
     except OSError as e:
         return "an untracked file in the way not read: " + shown(str(e))
     other = [path for path in way if not same[path]]
     if other:
         return "untracked files in the way differ from the merged ones: " + ", ".join(map(shown, other))
+    keep = []
     if way:
-        p = sh("git", "-C", repo, "update-index", "--add",
-               *(x for path in way for x in ("--cacheinfo", ",".join((*same[path], path)))))
+        keep = ["-c", "merge.autostash=false", "-c", "core.sparseCheckout=false"]
+        # ponytail: one command line for all, so thousands of equal files stop here; --index-info has no such limit but
+        # drops entries in conflict with a path, which a failed pull could not put back
+        try:
+            p = sh("git", "-C", repo, "update-index", "--add",
+                   *(x for path in way for x in ("--cacheinfo", ",".join((*same[path], path)))))
+        except OSError as e:
+            return "update-index: " + str(e)
         if p.returncode:
             return "update-index: " + brief(p.stderr or p.stdout)
-    p = sh("git", "-C", repo, "merge", "--ff-only", "-q", ref)
+    p = sh("git", "-C", repo, *keep, "merge", "--ff-only", "-q", ref)
     if not p.returncode:
         return None
     why = brief(p.stderr or p.stdout)

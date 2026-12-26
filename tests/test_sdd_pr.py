@@ -1716,6 +1716,46 @@ class PullProperty(unittest.TestCase):
     def test_an_identical_untracked_file_in_the_pull_property(self, kinds, ignored):
         check_pull(kinds, ignored)
 
+    def pull_repo(self, *names):
+        """A copy of the main folder with the files of PULLED untracked, and `incoming` adding the names as well."""
+        root = shared_repo.copy(shared_repo.template("PullProperty", build_pull)[0])
+        self.addCleanup(shutil.rmtree, root, True)
+        g(root, "checkout", "-q", "incoming")
+        for rel in names:
+            (root / rel).write_bytes(BYTES)
+        g(root, "add", "-A")
+        g(root, "commit", "-q", "--allow-empty", "-m", "names")
+        g(root, "checkout", "-q", "main")
+        for rel in PULLED:
+            put_untracked(root, rel, "equal")
+        return root
+
+    def test_a_setting_never_takes_the_file_off_the_disk(self):  # The same bytes; The pull fails for another reason
+        for name, config in (("autostash", ["merge.autostash", "true"]), ("sparse", ["core.sparseCheckout", "true"])):
+            for fails in (False, True):
+                with self.subTest(name, fails=fails):
+                    root = self.pull_repo("0.u")
+                    g(root, "config", *config)
+                    (root / ".git/info/sparse-checkout").write_text("/*\n!/d/\n")
+                    if fails:  # a required filter fails while git writes 0.u, the first file: after the check, in the merge itself
+                        (root / ".git/info/attributes").write_text("*.u filter=no\n")
+                        g(root, "config", "filter.no.smudge", "false")
+                        g(root, "config", "filter.no.required", "true")
+                    before = disk(root)
+                    why = sp.pull_ff(str(root), "incoming")
+                    self.assertEqual(bool(why), fails, why)
+                    after = disk(root)
+                    self.assertEqual({k: after.get(k) for k in before}, before)
+                    self.assertEqual(g(root, "ls-files", *PULLED).split(), [] if fails else sorted(PULLED))
+
+    def test_names_git_reads_specially(self):  # The same bytes
+        names = [":x", ":(top)y", ":!z", "Icon\r", "a,b", "*", " s "]
+        root = self.pull_repo(*names)
+        for rel in names:
+            (root / rel).write_bytes(BYTES)
+        self.assertIsNone(sp.pull_ff(str(root), "incoming"))
+        self.assertEqual(g(root, "status", "--porcelain"), "")
+
     def test_no_mode_comparison_mutant_fails(self):
         real = sp.incoming_equal
 
