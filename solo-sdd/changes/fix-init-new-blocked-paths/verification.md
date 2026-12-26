@@ -30,3 +30,7 @@ none needed.
 - Review round 1: a folder link through a file (`f/`) or in a loop passed → `folder_refusal` reads the error of the system, not only `exists`.
 - Review Nit: the test that removes the folder check stays: it is the mutation proof task 1.1 asks for, in the form of `test_init_that_asks_nothing_fails_the_property`.
 - Review Nit: `integrations enable` and `doctor` also read an `AGENTS.md` link to a new file as absent → kept, one reader for all; both say that the file has no block.
+- Review round 2: `solo-sdd/specs -> ../CLAUDE.md/x` passed the first `init` and failed the second → a folder link of the layout follows the rules of a write through it, so one through a missing folder or outside is refused before the first write, also for `solo-sdd/specs` and `solo-sdd/changes`, which 866ff28 left alone; `new` could write nothing through such a link.
+- Review round 2: `CLAUDE.md -> docs` was accepted → refused; under `rules.scope: global` an `AGENTS.md` link to a file of the layout stays, since `init` does not write it.
+- Review Nit: two paths are compared without case on every file system → kept: on a case-sensitive disk a link that differs from a path of the layout only by case is refused, which loses nothing.
+- Pre-existing, left: `.gitignore` and `solo-sdd/config` linked to each other, and a linked `solo-sdd/config` or `solo-sdd/rules-block`, are named after the tree is laid out.

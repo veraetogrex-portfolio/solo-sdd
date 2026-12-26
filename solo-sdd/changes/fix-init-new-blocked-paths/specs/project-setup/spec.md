@@ -1,18 +1,18 @@
 ## ADDED Requirements
 
 ### Requirement: A path blocked by a file
-Before its first write `init` SHALL refuse a project in which a folder it lays out or needs for a planned file is there as something else than a folder, itself or through a link: exit 1, one line with the path of that folder and `not a folder`, nothing created. A link that "Project files stay in the project" or "A link through a missing folder is refused" refuses keeps its own message.
+Before its first write `init` SHALL refuse a project in which a folder it lays out or needs for a planned file is there as something else than a folder, itself or through a link: exit 1, one line with the path of that folder and `not a folder`, nothing created. A link in place of such a folder that "Project files stay in the project" or "A link through a missing folder is refused" lets no file be written through SHALL be refused with its own message.
 
 #### Scenario: A link to a file in place of docs
 - **WHEN** `docs -> f`, where `f` is a file, and `init --yes` runs
 - **THEN** exit 1, the line names `docs` and `not a folder`, there is no `solo-sdd/`, no `AGENTS.md` and no `.gitignore`, `f` keeps its bytes
 
 #### Scenario: A file in place of a folder
-- **WHEN** `docs`, `solo-sdd`, `solo-sdd/specs` or `solo-sdd/changes` is a file, or a link that leads through a file (`f/`) or in a loop, and `init --yes` runs
+- **WHEN** `docs`, `solo-sdd`, `solo-sdd/specs` or `solo-sdd/changes` is a file, or a link that leads through a file (`f/`), through a missing folder (`none/x`, `../CLAUDE.md/x`) or in a loop, and `init --yes` runs
 - **THEN** exit 1 naming that path, no file is created or changed
 
 #### Scenario: A link to a new folder in place of changes
-- **WHEN** `solo-sdd/specs` or `solo-sdd/changes` is a link to a missing folder of the project `init` does not lay out, and `init --yes` runs
+- **WHEN** `solo-sdd/specs` or `solo-sdd/changes` is a link to a folder of the project that lacks only its last part and that `init` does not lay out, and `init --yes` runs
 - **THEN** exit 0, the link stays and its target is not created
 
 #### Scenario: A finished project
@@ -35,12 +35,12 @@ Before its first write `init` SHALL refuse a project in which a folder it lays o
 - **THEN** exit 1 naming `AGENTS.md`, nothing is created
 
 ### Requirement: A link to a path init lays out
-Before its first write `init` SHALL refuse a link whose missing target is a path `init` lays out itself, when one of the two stands for a folder and the other for a file, and an `AGENTS.md` link to any such path but `CLAUDE.md`: exit 1, one line with the link and its target, nothing created.
+Before its first write `init` SHALL refuse a link whose missing target is a path `init` lays out itself, when one of the two stands for a folder and the other for a file, and an `AGENTS.md` link it writes the rules through to any such path but `CLAUDE.md`: exit 1, one line with the link and its target, nothing created.
 
 #### Scenario: AGENTS.md leads to a path init lays out
 - **WHEN** `AGENTS.md` leads to `docs`, `solo-sdd`, `docs/waiting.md`, `solo-sdd/config` or `.gitignore`, also through another link, the target does not exist and its folder does, and `init --yes` runs
 - **THEN** exit 1 naming `AGENTS.md` and its target, nothing is created
 
-#### Scenario: A folder link leads to a file init writes
-- **WHEN** `solo-sdd/specs -> ../CLAUDE.md`, `solo-sdd/changes -> project.md` or `docs -> .gitignore`, the target does not exist, and `init --yes` runs
+#### Scenario: A folder link leads to a file init writes, or the reverse
+- **WHEN** `solo-sdd/specs -> ../CLAUDE.md`, `solo-sdd/changes -> project.md`, `docs -> .gitignore` or `CLAUDE.md -> docs`, the target does not exist, and `init --yes` runs
 - **THEN** exit 1 naming the link and its target, nothing is created

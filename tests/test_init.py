@@ -842,9 +842,10 @@ class BlockedPaths(unittest.TestCase):
                     self.assertEqual(e.init("--yes"), (1, "%s is not a folder: not written; nothing written\n" % rel))
                     self.assertEqual(whole(e.proj), before)
 
-    def test_a_folder_link_through_a_file_or_in_a_loop(self):
+    def test_a_folder_link_through_a_file_a_missing_folder_or_in_a_loop(self):
         for rel in init.FOLDERS:
-            for target, why in (("f/", "through a missing folder or a file"), ("f/x", "through a missing folder or a file"),
+            missing = "through a missing folder or a file"
+            for target, why in (("f/", missing), ("f/x", missing), ("none/x", missing), ("CLAUDE.md/x", missing),
                                 (os.path.basename(rel), "in a loop")):
                 with self.subTest(rel=rel, target=target), Env() as e:
                     target = target if "loop" in why else "../" * rel.count("/") + target
@@ -888,7 +889,8 @@ class BlockedPaths(unittest.TestCase):
 
     def test_a_link_to_a_path_init_lays_out(self):
         rows = [("solo-sdd/specs", "../CLAUDE.md"), ("solo-sdd/changes", "../AGENTS.md"), ("solo-sdd/changes", "project.md"),
-                ("solo-sdd/specs", "config"), ("docs", ".gitignore"), (".gitignore", "docs")]
+                ("solo-sdd/specs", "config"), ("docs", ".gitignore"), (".gitignore", "docs"),
+                ("CLAUDE.md", "docs"), ("CLAUDE.md", "solo-sdd")]
         for rel, target in rows:
             with self.subTest(rel=rel, target=target), Env() as e:
                 self.project(e, {rel: target})
@@ -918,7 +920,8 @@ class BlockedPaths(unittest.TestCase):
 
     # absent, there (a folder, for AGENTS.md and CLAUDE.md a file), a file, or a link to one of these paths
     KIND = st.sampled_from(["absent", "there", "file", "f", "f/", "new", "new2", "docs", "CLAUDE.md", "AGENTS.md",
-                            ".gitignore", "solo-sdd/project.md", "../out", "../none"])
+                            ".gitignore", "solo-sdd/project.md", "CLAUDE.md/x",
+                            "CLAUDE.md/../new", "new/x", "../out", "../none"])
 
     def check(self, kinds):
         with Env() as e:
@@ -953,6 +956,7 @@ class BlockedPaths(unittest.TestCase):
     @example(("absent", "f") + ("absent",) * 5)
     @example(("absent",) * 4 + ("CLAUDE.md", "absent", "absent"))
     @example(("there", "absent", "CLAUDE.md") + ("absent",) * 4)
+    @example(("there", "absent", "CLAUDE.md/x") + ("absent",) * 4)
     @example(("there", "absent", "absent", "CLAUDE.md") + ("absent",) * 3)
     def test_blocked_paths_property(self, kinds):
         """A path blocked by a file; Rules through a link to a new file; A link to a path init lays out:
