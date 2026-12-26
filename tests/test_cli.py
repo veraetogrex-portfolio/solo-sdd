@@ -2215,7 +2215,7 @@ class ClaudeConfigDir(unittest.TestCase):
 
     @settings(max_examples=50, deadline=None)
     @given(st.sampled_from(["unset", "empty", "tilde", "absolute", "relative", "slash", "link", "elink", "missing", "control", "relclaude"]),
-           st.text(st.characters(blacklist_characters="\x00"), max_size=8),
+           st.text(st.characters(blacklist_characters="\x00", blacklist_categories=("Cs",)), max_size=8),  # no variable holds a surrogate
            st.text(st.characters(whitelist_categories=("Cc", "Zl", "Zp"), blacklist_characters="\x00"), min_size=1, max_size=4),
            st.booleans())
     def test_doctor_claude_config_dir_property(self, kind, tail, control, hooks_on):

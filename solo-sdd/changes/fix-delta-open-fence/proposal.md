@@ -30,6 +30,7 @@ The cause: `solo_sdd/process_format.py:113-127` (line 123 masks every later line
 - `solo_sdd/import_openspec.py`
 - `tests/test_process_format.py`
 - `tests/test_import_openspec.py`
+- `tests/test_cli.py`
 - `tests/test_process_cli.py`
 - `tests/stands/open-fence.py`
 
