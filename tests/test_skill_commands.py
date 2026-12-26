@@ -816,6 +816,24 @@ class SkillCommandsTest(unittest.TestCase):
         for rel in ("skills/relay/SKILL.md", "global/AGENTS.md", "skills/debug-profile/SKILL.md"):
             self.assertEqual([m.group() for m in plugin.finditer(read(rel)) if m.group(1) != "file"], [], rel)
 
+    def test_own_diagnosis_steps(self):
+        """debug-profile diagnoses a service by its own numbered steps, not by a plugin skill."""
+        text = skill_text.read(REPO / "skills/debug-profile/SKILL.md")
+        steps = text.split("\n## 2. Diagnosis\n", 1)[1].split("\n## ", 1)[0]
+        self.assertGreaterEqual(len(re.findall(r"(?m)^\d\. \*\*", steps)), 3)
+
+    def test_copy_check_other_languages(self):
+        """Requirement: Rules by language: the facts audit always, a style skill only if the agent has one, none named."""
+        text = skill_text.read(REPO / "skills/copy-check/SKILL.md")
+        self.assertIn("| What | English | Other languages |", text)
+        part = text.split("\n## Other languages and a style skill\n", 1)[1].split("\n## ", 1)[0]
+        for w in ("A string not in English always goes through the facts audit", "What NOT to flag list",
+                  "- The agent has a style skill for that language in its skill list:",
+                  "- No such skill, or the request asks not to use one: the strings get no style check."):
+            self.assertIn(w, part)
+        for name in ("humanizer", "post-draft"):
+            self.assertNotIn(name, text)
+
     def test_two_test_commands(self):
         """Requirement: Two test commands: project-init writes both rows, this repository holds them, readers take Tests."""
         read = lambda rel: skill_text.read(REPO / rel)
