@@ -1802,6 +1802,42 @@ class Handback(HookCase):
             r = handback(status_msg(TESTS=bad))
             assert r and "TESTS: after the first" in r, (bad, r)
 
+    def test_archived_status_exit_forms(self):
+        for good in ("a -> exited 0 (b exit code 0, 250 files)", "a -> exit code: 0", "a -> exit status 0", "a -> exited with 0",
+                     "a -> exited with code 0", "a -> code 0; b -> exit=0", "exited 0", "a exited 1 -> exit 0",
+                     "a -> exit 0 (exit codes 2 and 3 handled; server exited, 250 files)", "a -> exit 0 (error code 5 is tested)"):
+            assert wh.exit_zero(good), good
+        for bad in ("a -> exit 0; b -> code 1", "a -> exit 0, exit code 1", "a -> exit 0; b -> exited 1", "a -> exit 0 (b exited 1)",
+                    "exit 0, exit code 1", "exit 0; solo-sdd validate exited 1", "a -> exit 0; b -> exited 0x",
+                    "a -> exited0", "code 0", "a -> exit code 01", "a -> exit 0; b exit 01", "a -> exit 0 -> EXIT 1", "a -> exit 0 -> exit\t1",
+                    "a -> exit 0 -> exit=1", "a -> exit 0; b exited with -1", "a -> exit 0; b exited with code: 137"):
+            assert not wh.exit_zero(bad), bad
+        for name in ("VALIDATE", "TESTS"):  # one row of each field through the hook itself
+            r = handback(status_msg(**{name: "a -> exit 0, exit code 1"}))
+            assert r and name + ": after the first" in r and r.count("after the first") == 1, r
+        start = time.process_time()
+        assert not wh.exit_zero("a -> exit 0 exit" + " " * 200000 + "x -> exit 1"), "a long run of spaces"
+        assert time.process_time() - start < 5, "a long run of spaces is read in linear time"
+
+    def test_archived_status_exit_codes_property(self):
+        # Requirement: Archived status exit codes. Fails when a form is taken out of EXIT_FORM (each one is sampled).
+        forms = st.sampled_from(["exit", "exited", "exit code", "exit status", "exited with", "exited with code", "code"])
+        sep = st.sampled_from([" ", ": ", ":", " : ", "=", "\t", "  "])
+        # (text, right after an arrow, is a failure): `code <n>` is an exit only right after an arrow
+        entry = st.tuples(forms, sep, st.sampled_from([0, 0, 0, 1, 2, 10, 137]), st.booleans(), st.booleans()).map(
+            lambda e: ((e[0].upper() if e[4] else e[0]) + e[1] + str(e[2]), e[3] or e[0] == "code", e[2] != 0))
+
+        @settings(max_examples=500, deadline=None)
+        @given(st.booleans(), st.lists(entry, min_size=1, max_size=4), st.sampled_from(["; ", ", ", " (", ") "]))
+        def prop(arrow, entries, glue):
+            if not arrow:
+                entries = [e for e in entries if not e[1]] or [("exit 0", False, False)]
+            value = "cmd -> " if arrow else ""
+            value += glue.join(("" if i == 0 or not after else "b -> ") + text for i, (text, after, _) in enumerate(entries))
+            assert wh.exit_zero(value) == (not any(failed for _, _, failed in entries)), value
+
+        prop()
+
     def test_live_field(self):
         # LIVE: one command from the WORKTREE root; trimming output and multiple steps are the stand's job
         for cmd, sign in (("npm run build && node scenarios/docs/check.ts -> 48 checks passed", "&&"), ("a || b -> ok", "||"),
@@ -2129,6 +2165,11 @@ class ProcessRoot(HookCase):
         own = dict(CHANGE="a", BRANCH="wip/a3", WORKTREE=WT3, COMMIT=git2("rev-parse", "HEAD", cwd=WT3),
                    ARCHIVE="solo-sdd/changes/archive/2026-11-10-a")
         assert handback(status_msg(**own)) is None, "archived on the own tree"
+        assert handback(status_msg(**dict(own, ARCHIVE=os.path.join(WT3, own["ARCHIVE"]) + "/"))) is None, "an absolute path"
+        for other in ("2026-11-10-b", "2026-11-10-b-a", "a", "26-11-10-a", "2026-11-10-a-2"):
+            os.makedirs(os.path.join(WT3, "solo-sdd/changes/archive", other))
+            r = handback(status_msg(**dict(own, ARCHIVE="solo-sdd/changes/archive/" + other)))
+            assert r and "ARCHIVE solo-sdd/changes/archive/%s is not the archive of CHANGE a:" % other in r and r.count("\n- ") == 1, r
         r = handback(status_msg(**dict(own, ARCHIVE="openspec/changes/archive/2026-11-10-a")))
         assert r and "inside solo-sdd/changes/archive/" in r, r
         os.makedirs(os.path.join(WT3, "solo-sdd/changes/b"))
