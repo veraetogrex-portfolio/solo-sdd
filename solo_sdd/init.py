@@ -35,7 +35,7 @@ def parse(argv):
     def put(key, raw):
         v = value(key, raw)
         if given.get(key, v) != v:
-            raise ValueError("%s given twice: %s and %s" % (key, given[key], v))
+            raise ValueError("%s given twice: %s and %s" % tuple(map(settings.refused, (key, given[key], v))))
         given[key] = v
     while i < len(argv):
         a = argv[i]

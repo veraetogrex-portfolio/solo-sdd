@@ -1179,6 +1179,13 @@ class RefusedText(ConfigDir):
             self.assertNotIn("\x1b", out.getvalue())
             self.assertNotIn("z" * 200, out.getvalue())
 
+    def test_two_values_of_one_key_of_init(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["init", self.dir, "--yes", "--set", "delivery.base=m\x1b" + "z" * 40000, "--set", "delivery.base=b"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("delivery.base given twice: m\\x1b" + "z" * 198 + "... and b\n", out.getvalue())
+
     def test_agents_md_not_utf8(self):
         path = os.path.join(self.dir, "AGENTS.md")
         with open(path, "wb") as f:
