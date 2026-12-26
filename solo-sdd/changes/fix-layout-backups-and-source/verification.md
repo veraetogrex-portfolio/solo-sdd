@@ -30,4 +30,5 @@ none needed.
 - analyze: a copy that is not UTF-8 -> reached and edited: exit 1 as before, purge goes on.
 - analyze: `uninstall` dropped the record of a retired copy -> it goes through `remove_copies` like any recorded one.
 - apply: the wrapper imports only from its folder -> the copy in a wheel keeps its own package two folders above (the existing `test_wheel` runs it); the premise "a remainder of an older place" was wrong and is corrected in Why.
+- review: an edited retired copy under `templates/` is named `kept` and then goes with the data folder on `--purge` -> dropped: every edited template does so on the base too.
 - analyze: modes of the backup folders -> Out of Scope, contents stay closed.

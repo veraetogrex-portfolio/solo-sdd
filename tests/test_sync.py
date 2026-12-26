@@ -773,12 +773,30 @@ class SyncTest(unittest.TestCase):
         self.assertTrue(first.startswith("source: "), expected)
         self.assertEqual((code, out), (expected.returncode, rest))
 
+    def link_with_foreign_modules(self):
+        """sync.py runs from now on through a link in a folder with a foreign json.py and solo_sdd; their marker file."""
+        bin_, marker = os.path.join(self.tmp, "bin"), os.path.join(self.tmp, "marker")
+        os.makedirs(os.path.join(bin_, "solo_sdd"))
+        os.symlink(os.path.join(self.repo, "sync.py"), os.path.join(bin_, "sync.py"))
+        for name in ("json.py", "solo_sdd/__init__.py", "solo_sdd/layout.py"):
+            with open(os.path.join(bin_, name), "w") as f:
+                f.write("open(%r, 'w').close()\nmain = lambda argv: 0\n" % marker)
+        self.repo = bin_
+        return marker
+
+    def test_wrapper_through_a_link(self):
+        marker = self.link_with_foreign_modules()
+        self.assertEqual(self.kinds(), ["missing"] * 3)
+        self.assertFalse(os.path.exists(marker), "a module next to the link ran")
+
     def test_wrapper_inside_an_installed_package(self):
         installed = os.path.join(self.tmp, "site")
         shutil.copytree(os.path.join(self.repo, "solo_sdd"), os.path.join(installed, "solo_sdd"))
         shutil.rmtree(os.path.join(self.repo, "solo_sdd"))
         os.rename(self.repo, os.path.join(installed, "solo_sdd", "data"))
         self.repo = os.path.join(installed, "solo_sdd", "data")
+        self.assertEqual(self.kinds(), ["missing"] * 3)
+        self.link_with_foreign_modules()
         self.assertEqual(self.kinds(), ["missing"] * 3)
 
     # Requirement: An unreachable copy is not a deleted one

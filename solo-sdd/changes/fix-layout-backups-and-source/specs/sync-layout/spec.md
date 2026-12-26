@@ -26,6 +26,10 @@ A backup of the layout and of the hook settings SHALL have exactly the permissio
 - **WHEN** the folder two levels above the repository holds a `json.py` that writes a marker file, and `python3 sync.py status` runs
 - **THEN** there is no marker file, and the output is that of `python3 -m solo_sdd status` without its first line `source: <path> <version>`
 
+#### Scenario: Run through a link
+- **WHEN** `sync.py` runs through a symbolic link in another folder that holds a `json.py` and a `solo_sdd/layout.py`, each writing a marker file
+- **THEN** there is no marker file, exit 0 and the rows are those of the real folder
+
 #### Scenario: The copy inside an installed package
 - **WHEN** `python3 <folder>/solo_sdd/data/sync.py status` runs, where `<folder>` holds an unpacked wheel that is on no import path
 - **THEN** exit 0 and a row for each copy of the map

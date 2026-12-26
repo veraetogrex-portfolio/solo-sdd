@@ -709,13 +709,13 @@ def uninstall(purge=False):
     if kept & opt_in_keys():
         state["_global_rules"] = False  # a kept edited block is not an earlier deployment to lay out again
     save_state(state)
-    if purge and ("_hooks" in state or "_codex_hooks" in state):
+    hooked = "_hooks" in state or "_codex_hooks" in state
+    if purge and hooked:
         print("fail purge: hooks not removed, schema and data kept")
         code = 1
-    elif purge and unreached:  # the state is the only trace of these copies
-        for key in unreached:
-            print(f"fail purge: {key} not reached")
-    elif purge:
+    for key in unreached if purge else ():
+        print(f"fail purge: {key} not reached")
+    if purge and not hooked and not unreached:  # the state is the only trace of what is left
         code = purge_data(items) or code
         folder = os.path.join(HOME, ".local", "share", "openspec", "schemas", "solo")
         try:
