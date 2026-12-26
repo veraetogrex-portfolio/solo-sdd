@@ -34,6 +34,9 @@ The cause: `solo_sdd/layout.py:396`, `solo_sdd/hooks.py:227`, `sync.py:5`, `solo
 - `sync.py`
 - `tests/test_sync.py`
 - `tests/stands/layout-modes.py`
+- `docs/cli.md`
+- `AGENTS.md`
+- `LESSONS.md`
 
 ## Out of Scope
 
