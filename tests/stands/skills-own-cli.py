@@ -13,6 +13,7 @@ import os, pathlib, re, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
+import skill_text  # noqa: E402
 from test_skill_commands import HINT, LEGACY_SKILLS, legacy_stop  # noqa: E402
 
 BARE = {k: v for k, v in os.environ.items() if k not in ("PATH", "HOME")}
@@ -70,6 +71,7 @@ with tempfile.TemporaryDirectory() as t:
     t = pathlib.Path(t)
     proj, home = t / "proj", t / "home"
     proj.mkdir()
+    (home / ".claude").mkdir(parents=True)  # Claude Code is detected by its folder: the PATH here has no claude
     git(proj, "init", "-q", "-b", "main")
     put(proj, "solo-sdd/project.md", "# Project\n\nLanguage: en\nMode: demo\n\nIntent: a toy app.\n")
     put(proj, "app.py", "print('app')\n")
@@ -78,7 +80,7 @@ with tempfile.TemporaryDirectory() as t:
 
     code, out = run([sys.executable, "-m", "solo_sdd", "install"], ROOT, HOME=str(home))
     skills = home / ".claude" / "skills"
-    texts = sorted(skills.glob("*/SKILL.md")) + [home / ".local/share/solo-sdd/ALGORITHM.md", home / ".claude/CLAUDE.md"]
+    texts = sorted(skills.glob("*/*.md")) + [home / ".local/share/solo-sdd/ALGORITHM.md", home / ".claude/CLAUDE.md"]
     texts = [p for p in texts if p.is_file()]
     bad = ["%s:%d" % (p.relative_to(home), n) for p in texts
            for n, l in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
@@ -90,7 +92,7 @@ with tempfile.TemporaryDirectory() as t:
     code, out = run([sys.executable, "tests/test_skill_commands.py"], ROOT)
     step("1 test_skill_commands", code == 0, out.strip().splitlines()[-1])
 
-    plan = (skills / "spec-plan/SKILL.md").read_text(encoding="utf-8")
+    plan = skill_text.read(skills / "spec-plan/SKILL.md")
     step("2 rules in deployed spec-plan", all(s in plan for s in ("## Writing rules", "`solo-sdd new <name>`",
                                                                   "`solo-sdd validate --all`", "Specs: none")),
          "Writing rules, solo-sdd new, solo-sdd validate --all, Specs: none")
@@ -104,7 +106,7 @@ with tempfile.TemporaryDirectory() as t:
     spec = proj / "solo-sdd/specs/app-version/spec.md"
     step("3 archive", code == 0 and arch and not change.exists() and spec.is_file(),
          "%s, main spec %s" % (arch[0].relative_to(proj) if arch else "none", "written" if spec.is_file() else "missing"))
-    nxt = (skills / "spec-next/SKILL.md").read_text(encoding="utf-8")
+    nxt = skill_text.read(skills / "spec-next/SKILL.md")
     step("3 spec-next steps", "openspec-after-update" not in nxt and "sync.py push" not in nxt
          and "`solo-sdd archive <id> --yes`" in nxt, "no openspec-after-update.py, no sync.py push, solo-sdd archive")
 
@@ -113,7 +115,7 @@ with tempfile.TemporaryDirectory() as t:
     (legacy / "solo-sdd").rename(legacy / "openspec")
     git(legacy, "add", "-A")
     git(legacy, "commit", "-qm", "legacy tree")
-    missing = [s for s in LEGACY_SKILLS if not legacy_stop((skills / s / "SKILL.md").read_text(encoding="utf-8"))]
+    missing = [s for s in LEGACY_SKILLS if not legacy_stop(skill_text.read(skills / s / "SKILL.md"))]
     code, out = sdd(legacy, "validate", "--all")
     status = git(legacy, "status", "--short")
     step("4 legacy tree", not missing and not status.strip(),
