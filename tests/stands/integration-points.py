@@ -11,6 +11,9 @@ tests/stands/integration-points.py. The temporary folder is removed; the last li
 import json, os, pathlib, re, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import skill_text  # noqa: E402
+
 HOOK = ROOT / "global" / "work_hooks.py"
 MARKER = ('name: marker-check\nabout: refuses a marker line\npoints: checks, ship\n'
           'command: sh "$SOLO_SDD_INTEGRATION_DIR/check.sh"\napplies: *.py\nmode: gate\n')
@@ -131,7 +134,7 @@ def main():
 
         p = subprocess.run([sys.executable, "sync.py", "push", "--global-rules"], cwd=ROOT, env=env,
                            capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
-        skills = {n: read(os.path.join(home, ".claude", "skills", n, "SKILL.md")) for n in ("spec-next", "ship")}
+        skills = {n: skill_text.read(os.path.join(home, ".claude", "skills", n, "SKILL.md")) for n in ("spec-next", "ship")}
         flat = {n: re.sub(r"\s+", " ", t) for n, t in skills.items()}
         step6 = flat["spec-next"].split(" 6. **Checks**", 1)[-1].split(" 7. **Live test**", 1)[0]
         step7a = flat["spec-next"].split(" 7a. ", 1)[-1].split(" 8. ", 1)[0]

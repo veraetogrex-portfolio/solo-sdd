@@ -5,7 +5,8 @@
      folder) fails naming spec-dispatch, spec-next and spec-plan; on this tree it holds and the step files are named;
   3. `sync.py push` of this tree into a temporary home lays every step file next to each deployed SKILL.md of its
      skill with the same bytes;
-  4. every non-empty line of each base SKILL.md is in that skill's SKILL.md joined with its step files.
+  4. the split loses no rule: every non-empty line of each base SKILL.md is in that skill's SKILL.md joined with its
+     step files at SPLIT_COMMIT, the commit right after the base (later changes edit the rules on purpose).
 The real home is never touched; the temporary folder is removed at the end. Exit 0 only when every step holds.
 """
 import glob
@@ -20,6 +21,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import skill_text  # noqa: E402
 
 BASE = "2cf3a4999fcac0935f28805ea1e144f0a6a05791"
+SPLIT_COMMIT = "253612d5a439c18482aeaaedb512a93ec0c2cc15"
 SPLIT = ("spec-dispatch", "spec-next", "spec-plan")
 GIT = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
 failed = []
@@ -40,16 +42,21 @@ def flat(text):
     return {" ".join(l.split()) for l in text.splitlines() if l.strip()}
 
 
+def skills_at(commit, dest):
+    """The skills/ folder of a commit written under dest."""
+    for rel in git("ls-tree", "-r", "--name-only", commit, "skills").split():
+        os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
+        with open(os.path.join(dest, rel), "wb") as f:
+            f.write(git("show", "%s:%s" % (commit, rel), binary=True))
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="skill-compaction-budget-")
     try:
         # 2: the budget fails on the base commit and holds on this tree
         base = os.path.join(tmp, "base")
         os.makedirs(base)
-        for rel in git("ls-tree", "-r", "--name-only", BASE, "skills").split():
-            os.makedirs(os.path.dirname(os.path.join(base, rel)), exist_ok=True)
-            with open(os.path.join(base, rel), "wb") as f:
-                f.write(git("show", "%s:%s" % (BASE, rel), binary=True))
+        skills_at(BASE, base)
         git("init", "-q", cwd=base)
         git("add", "skills", cwd=base)
         over = skill_text.over_budget(base)
@@ -92,10 +99,11 @@ def main():
         check(p.returncode == 0 and not bad and laid, "ok: step files deployed (%d copies)" % laid
               if p.returncode == 0 and not bad and laid else "FAIL: push exit %d, %d bad" % (p.returncode, len(bad)))
 
-        # 4: every base line of a split skill is in its joined text
-        lost = []
+        # 4: every base line of a split skill is in its joined text right after the split
+        after, lost = os.path.join(tmp, "after"), []
+        skills_at(SPLIT_COMMIT, after)
         for name in SPLIT:
-            joined = flat(skill_text.skill(name))
+            joined = flat(skill_text.skill(name, after))
             lost += ["%s: %s" % (name, l[:100]) for l in sorted(flat(git("show", "%s:skills/%s/SKILL.md" % (BASE, name))))
                      if l not in joined]
         for line in lost:

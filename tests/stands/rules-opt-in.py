@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Stand of change rules-opt-in: global rules only on request, the project rules block from init.
 
-Temporary homes and projects only; the released version is the base commit taken with git archive.
+Temporary homes and projects only; the released version is the pinned commit RELEASED taken with git archive.
   1. a new home: install writes none of ~/AGENTS.md, ~/.codex/AGENTS.md, ~/.claude/CLAUDE.md;
-  2. an old home laid out by the released version: the branch install updates the block, status ok;
+  2. an old home laid out by the released version with --global-rules: this tree's install without the flag
+     updates the block, status ok;
      uninstall --global-rules returns the files byte for byte;
   3. a project with its own AGENTS.md: init keeps the text, appends the block, creates CLAUDE.md;
      an edit inside the block survives init --reconfigure and is named drift.
@@ -12,6 +13,7 @@ Temporary homes and projects only; the released version is the base commit taken
 import json, os, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+RELEASED = "3df63180"  # the first public commit: the oldest version in the history of main
 COPIES = ("AGENTS.md", ".codex/AGENTS.md", ".claude/CLAUDE.md")
 checks = []
 
@@ -78,14 +80,13 @@ with tempfile.TemporaryDirectory(prefix="rules-opt-in-") as tmp:
     with open(os.path.join(old, "AGENTS.md"), "wb") as f:
         f.write(b"my own home rules\n")
     before = files(old)
-    base = subprocess.run(["git", "-C", ROOT, "merge-base", "HEAD", "main"], capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL).stdout.strip()
     released = os.path.join(tmp, "released")
     os.makedirs(released)
-    archive = subprocess.run(["git", "-C", ROOT, "archive", base], capture_output=True, stdin=subprocess.DEVNULL)
+    archive = subprocess.run(["git", "-C", ROOT, "archive", RELEASED], capture_output=True, check=True,
+                             stdin=subprocess.DEVNULL)
     subprocess.run(["tar", "-x", "-C", released], input=archive.stdout, check=True)
-    code, out = sdd(old, "install", repo=released)
-    check("2 old home: released %s laid out the block in %d files" % (base[:7], len(files(old))),
+    code, out = sdd(old, "install", "--global-rules", repo=released)
+    check("2 old home: released %s laid out the block in %d files" % (RELEASED, len(files(old))),
           code == 0 and len(files(old)) == 3, out)
     newer = os.path.join(tmp, "newer")  # the branch with a newer rules text, so the update is visible
     for d in ("solo_sdd", "global", "skills", "templates", "integrations"):

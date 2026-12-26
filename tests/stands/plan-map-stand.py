@@ -93,9 +93,9 @@ try:
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "map")
     commits(30, "docs/notes.md")
-    commits(5, "openspec/changes/x/tasks.md")
+    commits(5, "solo-sdd/changes/x/tasks.md")
     out = stale()
-    check("35 commits only in docs/ and openspec/: no Map stale line", out == "", out)
+    check("35 commits only in docs/ and solo-sdd/: no Map stale line", out == "", out)
 
     commits(20, "src/app.py")
     out = stale(code=True)

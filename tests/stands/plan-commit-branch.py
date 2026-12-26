@@ -15,6 +15,7 @@ import os, pathlib, re, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
+import skill_text  # noqa: E402
 from test_skill_commands import plan_commit_misses  # noqa: E402
 
 BASE = "af6bd62"
@@ -66,10 +67,10 @@ def project(t, name, tracked=True, mode="pr"):
 FOLDERS = ["solo-sdd/changes/csv-export", "solo-sdd/changes/old"]
 MSG = "change: csv-export, old"
 text = run(ROOT, "git", "show", "%s:skills/spec-plan/SKILL.md" % BASE)[1]
-base, now = plan_commit_misses(text), plan_commit_misses((ROOT / "skills/spec-plan/SKILL.md").read_text("utf-8"))
+base, now = plan_commit_misses(text), plan_commit_misses(skill_text.skill("spec-plan", ROOT))
 step("1 step 9 text", bool(base) and now == [], "base %s misses %d words; this tree misses %s" % (BASE, len(base), now))
 
-STEP = re.sub(r"\s+", " ", (ROOT / "skills/spec-plan/SKILL.md").read_text("utf-8")).split("9. **Plan commit.**")[1]
+STEP = re.sub(r"\s+", " ", skill_text.skill("spec-plan", ROOT)).split("9. **Plan commit.**")[1]
 STEP = STEP.split(" More than five changes")[0]
 NAMED = ("`git fetch origin`", "`git diff --quiet HEAD...origin/<main branch> -- <folder>`", "`git worktree add -b plan/<first id> ${TMPDIR:-/tmp}/plan-<first id> origin/<main branch>`",
          "`mkdir -p <worktree>/solo-sdd/changes`", "`rm -rf <worktree>/<folder>`", "`mv <folder> <worktree>/<folder>`",
