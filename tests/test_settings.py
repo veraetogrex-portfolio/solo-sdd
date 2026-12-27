@@ -746,7 +746,7 @@ class OldKeywordsInConfig(ConfigDir):
 
 
 class IgnoreListSetting(ConfigDir):
-    """Requirements: Ignore list setting; Process paths stay tracked."""
+    """Requirements: Ignore list setting; Process paths stay tracked; Named classes in the ignore list."""
     HINT = "run: solo-sdd ignore --write\n"
 
     def test_default_group_and_hint(self):
@@ -771,14 +771,24 @@ class IgnoreListSetting(ConfigDir):
                                   ("agents.md", "agents.md", "AGENTS.md"), ("SOLO-SDD/", "SOLO-SDD/", "solo-sdd/"),
                                   ("solo-sdd/README.md", "solo-sdd/README.md", "solo-sdd/<top>/"),
                                   ("solo-sdd/changes/*/notes.md", "solo-sdd/changes/*/notes.md", "solo-sdd/changes/<change>/<...>/"),
+                                  ("[[:upper:]]GENTS.md", "[[:upper:]]GENTS.md", "AGENTS.md"),
+                                  ("[![:digit:]]GENTS.md", "[![:digit:]]GENTS.md", "AGENTS.md"),
+                                  ("[a-c[:upper:]]GENTS.md", "[a-c[:upper:]]GENTS.md", "AGENTS.md"),
+                                  ("[A-[:x:]GENTS.md", "[A-[:x:]GENTS.md", "AGENTS.md"),
+                                  ("solo[[:punct:]]sdd", "solo[[:punct:]]sdd", "solo-sdd/"),
+                                  ("solo[/-]sdd", "solo[/-]sdd", "solo-sdd/"),
+                                  ("[[:upper:]/]GENTS.md", "[[:upper:]/]GENTS.md", "AGENTS.md"),
                                   ("#x", "#x", "starts with #")):
             code, out = self.cli("set", "git.ignore", value)
             self.assertEqual(code, 1, value)
             self.assertIn("git.ignore item %s" % item, out, value)
             self.assertIn(path, out, value)
+        code, out = self.cli("set", "git.ignore", "[\\]A]GENTS.md")
+        self.assertEqual((code, "[\\]A]GENTS.md" in out, "\\ or .." in out), (1, True, True), out)
         self.assertEqual(self.read(), "# keep\n")
         for value in ("solo-sdd/changes/archive/", "solo-sdd/changes/archive/**", "**/archive/", "node_modules",
-                      "solo-sdd/changes/Archive/", "docs/waiting.md", "!AGENTS.md", "settings", "foo"):
+                      "solo-sdd/changes/Archive/", "docs/waiting.md", "!AGENTS.md", "settings", "foo",
+                      "build[[:digit:]]", "[[:upper:GENTS.md", "*[", "[" * 40 + "x"):
             self.assertEqual(self.cli("set", "git.ignore", value)[0], 0, value)
 
     def test_the_names_of_the_tree_refused(self):
@@ -1281,6 +1291,19 @@ def near(draw):
 ITEM = near() | LOOSE
 
 
+@st.composite
+def classed(draw):
+    """A process path, or its last name, with one or two characters as a class of random pieces that often holds them."""
+    text = draw(st.sampled_from([p.rstrip("/") for p in TREE]))
+    text = draw(st.sampled_from([text, text.split("/")[-1]]))
+    for at in sorted(draw(st.sets(st.integers(0, len(text) - 1), min_size=1, max_size=2)), reverse=True):
+        c = text[at]
+        pieces = draw(st.lists(st.sampled_from(["[:upper:]", "[:lower:]", "[:punct:]", "[:x:]", "[:", ":", "]", "!", "^", "/", "-",
+                                                "a-z", "A-", "[", c, c]), min_size=1, max_size=4))
+        text = text[:at] + "[" + "".join(pieces) + draw(st.sampled_from(["]", "]", "]", ""])) + text[at + 1:]
+    return text
+
+
 def collapsed(item):
     """The item with each run of asterisks inside a name as one and consecutive `**` parts as one."""
     folder, out = item.endswith("/"), []
@@ -1310,7 +1333,7 @@ def check_ignore_item(root, item):
 
 
 class LongAsteriskRuns(ConfigDir):
-    """Requirement: Long runs of asterisks in the ignore list."""
+    """Requirements: Long runs of asterisks in the ignore list; Named classes in the ignore list."""
 
     def tree(self):
         subprocess.run(["git", "init", "-q", self.dir], check=True, stdin=subprocess.DEVNULL)
@@ -1356,6 +1379,28 @@ class LongAsteriskRuns(ConfigDir):
             check_ignore_item(root, item)
         with mock.patch.object(settings, "ignore_hits", lambda parts, names, named: real(
                 [p for p in parts if p != "**"] or parts, names, named)), self.assertRaises(AssertionError):
+            mutant()
+
+    @marks.slow
+    def test_named_classes_in_the_ignore_list_property(self):
+        root = self.tree()
+
+        @hsettings(max_examples=marks.examples(60), deadline=None)
+        @given(classed())
+        def holds(item):
+            check_ignore_item(root, item)
+        holds()
+
+    @marks.slow
+    def test_a_reader_without_names_fails_the_property(self):
+        root, real = self.tree(), settings.class_end
+
+        @hsettings(max_examples=marks.examples(300, 150), deadline=None, database=None, report_multiple_bugs=False, phases=FOUND)
+        @given(classed())
+        def mutant(item):
+            check_ignore_item(root, item)
+        with mock.patch.object(settings, "class_end", lambda text, i: real(text.replace("[:", "[."), i)), \
+                self.assertRaises(AssertionError):
             mutant()
 
 
