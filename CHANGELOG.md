@@ -2,6 +2,40 @@
 
 The changes each version archived, by name; the change folders are in `solo-sdd/changes/archive/<date>-<change>` of the author's working folder, which is not published.
 
+## 0.4.2
+
+- review-changed-test-assertions
+- fix-owner-gate-path-forms
+- fix-refused-text-shown
+- fix-integration-record-reuse
+- fix-eval-copy-reflog
+- fix-delta-open-fence
+- fix-integration-list-checks
+- fix-handback-status-forms
+- fix-layout-backups-and-source
+- fix-rule-texts-against-specs
+- fix-link-through-dangling-link
+- fix-release-tool-pins
+- fix-stale-stands
+- fix-owner-gate-agents-settings
+- fix-history-stands
+- fix-load-bound-tests
+- fix-push-retired-delete
+- fix-init-new-blocked-paths
+- fix-config-broken-values
+- fix-text-stands
+- fix-handback-exit-words
+- fix-owner-gate-agents-link
+- fix-archive-gate-launched-review
+- fix-init-late-refusals
+- fix-land-pull-and-title
+- fix-step-file-references
+- fix-planner-closed-on-remote
+- fix-heredoc-marker-time
+- fix-owner-gate-config-link
+- fix-ignore-class-names
+- fix-transfer-merged-settings
+
 ## 0.4.1
 
 - fix-guard-text-not-plain
