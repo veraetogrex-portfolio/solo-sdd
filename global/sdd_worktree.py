@@ -2,6 +2,7 @@
 """Working copy of a change: git-ignored artifacts between the main folder and a worktree.
 
 Run: sdd_worktree.py <setup|refresh|plan|transport|undo|remove|discard> <MAIN> <WORKTREE>
+     sdd_worktree.py texts <MAIN> <WORKTREE> <path>...
 
 Artifact set: everything under the process root (solo-sdd/ if it holds project.md, specs/ or changes/, else
 openspec/), the files AGENTS.md and CLAUDE.md at the root and the worktree.paths that git ignores in MAIN.
@@ -38,6 +39,8 @@ refresh    brings MAIN edits made after setup into WORKTREE (three-way merge: ba
            plan and transport and named on stderr: MAIN, the snapshot, the link and its target stay.
 plan       prints the paths transport would write, delete or refuse as a conflict, each ended by \\0; changes nothing
            (the owner check of sdd-pr.py and sdd-dispatch.py reads it before a merge).
+texts      prints a JSON object {path: text} of the named paths transport would write, the text as it would then be read
+           in MAIN; a path it would leave, delete or refuse as a conflict is not in it; changes nothing (same reader).
 transport  brings artifact edits into MAIN (three-way merge: base = snapshot);
            on conflict MAIN is not changed (code 3). The previous state lives in <WORKTREE>.undo/.
            Files ignored one by one outside the set that differ between MAIN and WORKTREE are named
@@ -51,6 +54,8 @@ discard    removes a worktree without its own commits (HEAD equals the <WORKTREE
 """
 import contextlib
 import filecmp
+import io
+import json
 import os
 import re
 import shutil
@@ -946,8 +951,12 @@ def setup(main, wt):
 
 
 def merge3(mine, base, theirs):
-    """git merge-file merge; None on conflict."""
+    """git merge-file merge; None on conflict, also for a binary file, which git does not merge. A failure of git raises:
+    the owner check reads what this gives."""
     r = subprocess.run(["git", "merge-file", "-p", mine, base, theirs], capture_output=True)
+    if not 0 <= r.returncode <= 127 and not any(b"\0" in read(x)[:8000] for x in (mine, base, theirs)):
+        raise RuntimeError("git merge-file: %s: %s" % (mine, r.stderr.decode("utf-8", "replace").strip()
+                                                       or "code %d" % r.returncode))
     return r.stdout if r.returncode == 0 else None
 
 
@@ -1101,6 +1110,13 @@ def refresh(main, wt):
 def show_plan(main, wt):
     put, drop, bad, _, _ = plan(main, wt)
     sys.stdout.buffer.write("".join(f + "\0" for f in sorted({*put, *drop, *bad})).encode("utf-8"))
+    return 0
+
+
+def show_texts(main, wt, *names):
+    put = plan(main, wt)[0]
+    print(json.dumps({f: io.TextIOWrapper(io.BytesIO(put[f]), encoding="utf-8", errors="replace").read()
+                      for f in names if f in put}))
     return 0
 
 
@@ -1281,17 +1297,18 @@ def discard(main, wt):
     return 0
 
 
-COMMANDS = {"setup": setup, "refresh": refresh, "plan": show_plan, "transport": transport, "undo": undo,
+COMMANDS = {"setup": setup, "refresh": refresh, "plan": show_plan, "texts": show_texts, "transport": transport, "undo": undo,
             "remove": remove, "discard": discard}
 
 
 def main_cli(argv):
-    if len(argv) != 4 or argv[1] not in COMMANDS:
-        print("usage: sdd_worktree.py <setup|refresh|plan|transport|undo|remove|discard> <MAIN> <WORKTREE>", file=sys.stderr)
+    if len(argv) < 4 or argv[1] not in COMMANDS or (len(argv) > 4) != (argv[1] == "texts"):
+        print("usage: sdd_worktree.py <setup|refresh|plan|transport|undo|remove|discard> <MAIN> <WORKTREE>\n"
+              "       sdd_worktree.py texts <MAIN> <WORKTREE> <path>...", file=sys.stderr)
         return 2
     main, wt = os.path.abspath(argv[2]), os.path.abspath(argv[3])
     try:
-        return COMMANDS[argv[1]](main, wt)
+        return COMMANDS[argv[1]](main, wt, *argv[4:])
     except (RuntimeError, OSError) as e:
         print("error: %s" % e, file=sys.stderr)
         return 1

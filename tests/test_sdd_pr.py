@@ -732,6 +732,12 @@ RULE = "Owner only: `global/*.py`, `docs/**`"
 PATCH_RULE = "@@ -5,1 +5,1 @@\n-- Owner only: `a`, `b`\n+- Owner only: `a`\n"
 
 
+PREP_ITEM = "- Prepare: `sh x.sh`\n"
+MERGED_PREP = "## Working copy\n\n" + PREP_ITEM
+# the item is plain text at the end of ## Notes and a setting once that heading is dropped
+NOTES = "# p\n\n## Working copy\n\ntext\n\n## Notes\n\n" + "".join("line %d\n" % n for n in range(9))
+
+
 class OwnerOnlyPaths(Base):
     """Checks PR files against the "Owner only:" paths and .github/workflows before the merge request."""
     puts, no_merge = Merge.puts, Merge.no_merge
@@ -1143,10 +1149,23 @@ class OwnerOnlyPaths(Base):
                 os.mkdir(x)
                 pathlib.Path(x, "AGENTS.md").write_text(agents(RULE))
 
-            def plan():
-                return subprocess.CompletedProcess([], 0, "Agents.md\0x/agents.md\0", "")
+            def plan(*names):
+                self.assertIn(names, ((), ("Agents.md",)))
+                return subprocess.CompletedProcess([], 0, "{}" if names else "Agents.md\0x/agents.md\0", "")
             self.assertEqual(sp.owner_paths(main, [], wt, None, plan), ["Agents.md"])
             self.assertEqual(sp.transfer_hits(main, wt, plan), ["Agents.md"])
+
+            # Requirement: Settings of a merged carried AGENTS.md: the text the transfer would write under that name
+            for x in (main, wt):
+                pathlib.Path(x, "AGENTS.md").write_text("# p\n")
+
+            def merged(*names):
+                return subprocess.CompletedProcess([], 0, json.dumps({x: MERGED_PREP for x in names}) if names else "Agents.md\0", "")
+            self.assertEqual(sp.owner_paths(main, [], wt, None, merged), ["Agents.md (worktree.prepare)"])
+            self.assertEqual(sp.transfer_hits(main, wt, merged), ["Agents.md (worktree.prepare)"])
+            for out in ("", "[]", '{"Agents.md": 1}'):  # no texts: a failed check, never a pass
+                with self.assertRaises(ValueError):
+                    sp.transfer_hits(main, wt, lambda *names: subprocess.CompletedProcess([], 0, out if names else "Agents.md\0", ""))
 
     def test_unit_helpers(self):
         self.assertIsNone(sp.owner_rule(None))
@@ -1928,6 +1947,63 @@ class LandOwnerPaths(ShipLand):
                 self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
                 self.assertEqual((self.main / "CLAUDE.md").read_text(), "# p\n")
 
+    def carried_agents(self, base, main, wt):
+        """An AGENTS.md git ignores: the snapshot of the setup and the two copies made of it since."""
+        self.put(self.main, ".git/info/exclude", "AGENTS.md\n")
+        for d, text in ((self.wt.parent / (self.wt.name + ".base"), base), (self.main, main), (self.wt, wt)):
+            self.put(d, "AGENTS.md", text)
+
+    def land_as(self, state, how, scripts=None):
+        e = self.mk(files_json=[frow("feature.txt")], view_json=[dict(OPEN, headRefOid=self.head(), state=state, title="T")])
+        if scripts is None:
+            return e, self.land(e, how)
+        return e, subprocess.run([sys.executable, str(scripts / "sdd_pr.py"), "land", str(self.main), str(self.wt), URL, how],
+                                 capture_output=True, text=True, env=e.env, stdin=subprocess.DEVNULL, timeout=60)
+
+    def test_land_settings_of_a_merged_carried_agents(self):
+        """Requirement: Settings of a merged carried AGENTS.md, scenarios A setting neither copy has (land), A PR already
+        merged, The text cannot be computed (land) and A text conflict (land)."""
+        dropped = NOTES.replace("## Notes\n", "")
+        old = self.root / "old"  # an older sdd-worktree.py: `plan` as now, `texts` unknown
+        old.mkdir()
+        shutil.copy(SCRIPT, old / "sdd_pr.py")
+        script = WT_SCRIPT.read_text()
+        self.assertEqual(script.count('"texts": show_texts, '), 1)
+        (old / "sdd_worktree.py").write_text(script.replace('"texts": show_texts, ', ""))
+        self.carried_agents(NOTES, NOTES + PREP_ITEM, dropped)
+        for state, how, scripts, code, line in (
+                ("OPEN", "squash", old, 1, "not merged: transport texts: usage: "),
+                ("MERGED", "squash", old, 7, "merged, not finished: transport: transport texts: usage: "),
+                ("MERGED", "--after-merge", old, 7, "merged, not finished: transport: transport texts: usage: "),
+                ("OPEN", "squash", None, 8, "waits for the owner: AGENTS.md (worktree.prepare)\n"),
+                ("MERGED", "squash", None, 7, "transport waits for the owner: AGENTS.md (worktree.prepare)\n")):
+            with self.subTest(state=state, how=how, older=scripts is not None):
+                e, r = self.land_as(state, how, scripts)
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                self.assertIn(line, r.stdout + r.stderr)
+                self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
+                self.assertEqual((self.main / "AGENTS.md").read_text(), NOTES + PREP_ITEM)
+        with self.subTest("git merge-file fails"):
+            e = self.mk(files_json=[frow("feature.txt")])
+            (e.d / "bin/git").write_text('#!/bin/sh\ncase " $* " in *" merge-file "*) echo broken >&2; exit 128;; esac\n'
+                                         f'exec {shutil.which("git")} "$@"\n')
+            (e.d / "bin/git").chmod(0o755)
+            r = self.land(e)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertRegex(r.stderr, "not merged: transport .*git merge-file: .*broken")
+            self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
+        with self.subTest("A text conflict"):
+            self.carried_agents(NOTES, NOTES.replace("line 4", "main"), NOTES.replace("line 4", "wt"))
+            _, r = self.land_as("MERGED", "squash")
+            self.assertEqual(r.returncode, 7, r.stdout + r.stderr)
+            self.assertIn("merged, not finished: transport: conflict, MAIN not changed: AGENTS.md", r.stderr)
+            self.assertEqual((self.main / "AGENTS.md").read_text(), NOTES.replace("line 4", "main"))
+        self.carried_agents(NOTES, NOTES + PREP_ITEM, dropped)
+        _, r = self.land_as("MERGED", "--after-merge")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("transport carries owner paths: AGENTS.md (worktree.prepare)\n", r.stdout)
+        self.assertEqual((self.main / "AGENTS.md").read_text(), dropped + PREP_ITEM)
+
     def test_land_settings_through_a_link(self):
         """Requirement: Settings file reached through a link, scenarios The target of a linked config (land) and A carried
         target."""
@@ -1989,6 +2065,63 @@ class LandOwnerPaths(ShipLand):
         self.assertIn("waits for the owner: solo-sdd/config", r.stdout)
         self.assertEqual(e.calls("gh", "api", "-X", "PUT"), [])
         self.assertTrue(self.wt.is_dir())
+
+
+EDITS = {"drop heading": lambda t, who: t.replace("## Notes\n", ""),
+         "item at the end": lambda t, who: t + PREP_ITEM,
+         "item in Working copy": lambda t, who: t.replace("text\n", "text\n- Paths: `docs/a.md`\n"),
+         "heading at the end": lambda t, who: t + "## Delivery\n- Mode: pr\n",
+         "same line": lambda t, who: t.replace("line 4", who),
+         "own line": lambda t, who: t.replace("line %d" % (2 if who == "main" else 6), who)}
+
+
+class TransferTextProperty(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = pathlib.Path(tempfile.mkdtemp(prefix="transfer-text-"))
+        cls.addClassCleanup(shutil.rmtree, cls.root, True)
+        for name in ("main", "wt"):
+            subprocess.run(["git", "init", "-q", str(cls.root / name)], check=True, env=GENV)
+            ShipLandRepo.put(cls.root / name, ".git/info/exclude", "AGENTS.md\n")
+
+    def check(self, main_edits, wt_edits):
+        main, wt = self.root / "main", self.root / "wt"
+        texts = {"wt.base": NOTES, "main": NOTES, "wt": NOTES}
+        for who, edits in (("main", main_edits), ("wt", wt_edits)):
+            for name in EDITS:
+                if name in edits:
+                    texts[who] = EDITS[name](texts[who], who)
+        for who, text in texts.items():
+            ShipLandRepo.put(self.root / who, "AGENTS.md", text)
+        hits = sp.transfer_hits(str(main), str(wt), lambda *x: sp.plan_run(str(main), str(wt), *x))
+        written = sp.written_texts(lambda *x: sp.plan_run(str(main), str(wt), *x), ["AGENTS.md"])
+        r = worktree("transport", main, wt)
+        after = (main / "AGENTS.md").read_text()
+        copy = sp.agents_hits(str(main), texts["main"], texts["wt"]) if written or r.returncode else []
+        if r.returncode == 3:
+            self.assertEqual((written, after, hits), ({}, texts["main"], copy))
+            return "conflict"
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(written.get("AGENTS.md", texts["main"]), after)
+        self.assertEqual(hits, list(dict.fromkeys(copy + sp.agents_hits(str(main), texts["main"], after))))
+        return hits
+
+    @settings(max_examples=marks.examples(20), deadline=None)
+    @given(st.sets(st.sampled_from(sorted(EDITS))), st.sets(st.sampled_from(sorted(EDITS))))
+    @example({"item at the end"}, {"drop heading"})
+    @example({"drop heading"}, {"item at the end"})
+    @example({"same line"}, {"same line"})
+    def test_settings_of_a_merged_carried_agents_property(self, main_edits, wt_edits):
+        """Requirement: Settings of a merged carried AGENTS.md: the settings the check compares are those of the file the
+        transfer then writes; on a conflict it writes nothing."""
+        self.check(main_edits, wt_edits)
+
+    def test_reading_the_worktree_copy_mutant_fails(self):
+        self.assertEqual(self.check({"item at the end"}, {"drop heading"}), ["AGENTS.md (worktree.prepare)"])
+        self.assertEqual(self.check({"same line"}, {"same line"}), "conflict")
+        copy = lambda plan, names: {x: (self.root / "wt" / x).read_text() for x in names}
+        with mock.patch.object(sp, "written_texts", copy), self.assertRaises(AssertionError):
+            self.check({"item at the end"}, {"drop heading"})
 
 
 WT_STUB = f"""#!{sys.executable}
