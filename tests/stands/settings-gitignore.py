@@ -7,11 +7,14 @@ In a temporary git project with solo-sdd/ and a .gitignore holding node_modules:
 3. `config set git.ignore ".claude/worktrees/, docs/waiting.md"` with docs/waiting.md tracked: the hint; `ignore --write`
    names `git rm --cached -r -- docs/waiting.md`, the file stays tracked, the block has no .env line.
 4. `config set git.ignore solo-sdd/` and `"*.md"`: exit 1, the second naming AGENTS.md, solo-sdd/config unchanged.
-5. `git init` of a new folder, `solo-sdd init <folder> --yes`: its .gitignore holds the block of the four defaults.
+5. The scenarios of "Named classes in the ignore list": the items of "A named class" exit 1 naming the item and the
+   path git hides by it, solo-sdd/config unchanged; "Many brackets" (40 `[` and an x) exits 0 with at most 1 s more CPU
+   time than `*x`; "A class that never ends" exits 0, and git hides neither AGENTS.md nor solo-sdd/config by it.
+6. `git init` of a new folder, `solo-sdd init <folder> --yes`: its .gitignore holds the block of the four defaults.
 Run from the repository root: python3 tests/stands/settings-gitignore.py. The program runs as a separate process with a
 temporary HOME, an empty global git config and no system config; the temporary folder is removed. Last line: the summary.
 """
-import os, subprocess, sys, tempfile
+import os, resource, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULTS = [".claude/worktrees/", ".env", ".env.*", "!.env.example"]
@@ -79,10 +82,41 @@ with tempfile.TemporaryDirectory() as t:
                    (a, b) == (1, 1) and "solo-sdd/" in out_a and "AGENTS.md" in out_b and read(config) == before,
                    out_a + out_b))
 
+    def hides(item, path):
+        with open(os.path.join(fresh, ".gitignore"), "w") as f:
+            f.write(item + "\n")
+        return git(fresh, "check-ignore", "-q", "--no-index", path).returncode == 0
+
+    def timed(item):
+        start = resource.getrusage(resource.RUSAGE_CHILDREN)
+        code, out = sdd(proj, "config", "set", "git.ignore", item)
+        end = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return code, out, end.ru_utime + end.ru_stime - start.ru_utime - start.ru_stime
+
     git(t, "init", "-q", fresh)
+    wrong = []
+    for item, path in (("[[:upper:]]GENTS.md", "AGENTS.md"), ("[![:digit:]]GENTS.md", "AGENTS.md"),
+                       ("[a-c[:upper:]]GENTS.md", "AGENTS.md"), ("[A-[:x:]GENTS.md", "AGENTS.md"),
+                       ("solo[[:punct:]]sdd", "solo-sdd")):
+        code, out = sdd(proj, "config", "set", "git.ignore", item)
+        if code != 1 or "item %s hides %s" % (item, path) not in out or not hides(item, path) or read(config) != before:
+            wrong.append("%s: exit %d %s" % (item, code, out))
+    checks.append(("5 A named class: refused naming the item and the path git hides, solo-sdd/config unchanged", not wrong,
+                   "".join(wrong)))
+    base, many = timed("*x"), timed("[" * 40 + "x")
+    checks.append(("5 Many brackets: accepted within 1 s of CPU time more than *x", (base[0], many[0]) == (0, 0)
+                   and many[2] <= base[2] + 1, "%s %s" % (base, many)))
+    wrong = []
+    for item in ("[[:upper:GENTS.md", "*["):
+        code, out = sdd(proj, "config", "set", "git.ignore", item)
+        if code or hides(item, "AGENTS.md") or hides(item, "solo-sdd/config"):
+            wrong.append("%s: exit %d %s" % (item, code, out))
+    checks.append(("5 A class that never ends: accepted, git hides no process path by it", not wrong, "".join(wrong)))
+    os.remove(os.path.join(fresh, ".gitignore"))
+
     code, out = sdd(t, "init", fresh, "--yes")
     made = read(os.path.join(fresh, ".gitignore")) if os.path.exists(os.path.join(fresh, ".gitignore")) else ""
-    checks.append(("5 init writes the block of the four defaults", code == 0 and made == BLOCK, out))
+    checks.append(("6 init writes the block of the four defaults", code == 0 and made == BLOCK, out))
 
     for step, good, why in checks:
         print("%s %s%s" % ("ok    " if good else "FAILED", step, "" if good else ": " + why.strip()[-600:]))

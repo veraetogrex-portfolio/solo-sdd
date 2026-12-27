@@ -250,20 +250,51 @@ KEPT = ("AGENTS.md", "CLAUDE.md", "solo-sdd/", "solo-sdd/project.md", "solo-sdd/
 NOT_NAMED = {"<change>": "archive", "<top>": "changes"}
 
 
+def class_end(text, i):
+    """The index after the ] that closes the class opened right before i, as git's wildmatch reads it, or 0 without one.
+    The first character of a class, the ] of a [:name:] and the end of a range (A-[) close nothing and open no name.
+    Reads no escapes: an item with a \\ is refused as a path."""
+    i += text[i:i + 1] in ("!", "^")
+    first, low = i, False  # low: the character before i may start a range
+    while i < len(text):
+        if text[i] == "]" and i > first:
+            return i + 1
+        end = text.find("]", i + 2) if text[i:i + 2] == "[:" else -1
+        if end > i + 2 and text[end - 1] == ":":
+            i, low = end + 1, False
+        elif text[i] == "-" and low and text[i + 1:i + 2] != "]":
+            i, low = i + 2, False
+        else:
+            i, low = i + 1, True
+    return 0
+
+
+def classes_as_any(item):
+    """The item with each [...] class as ?, any one character (a superset of the class), or None when a [ is never
+    closed: git matches nothing by such an item."""
+    out, i = "", 0
+    while i < len(item):
+        c, i = item[i], i + 1
+        if c == "[":
+            c, i = "?", class_end(item, i)
+            if not i:
+                return None
+        out += c
+    return out
+
+
 def ignore_part_matches(part, name):
-    """Whether one gitignore pattern part matches a name: * and ? within it; a [...] class counts as any one character.
+    """Whether one gitignore pattern part without classes matches a name: * and ? within it.
     Without case, as git matches on a case-insensitive file system: a superset of git's match, so the check below never
     misses what git hides. Walks the set of reached positions, so no run of * backtracks."""
-    at, i = {0}, 0
-    while i < len(part) and at:
-        c, i = part[i], i + 1
+    at = {0}
+    for c in part:
+        if not at:
+            break
         if c == "*":
             at = set(range(min(at), len(name) + 1))
-            continue
-        if c == "[":
-            j = part.find("]", i + (2 if part[i:i + 1] in ("!", "^") else 1))
-            i = j + 1 if j > 0 else i
-        at = {k + 1 for k in at if k < len(name) and (c in "?[" or c.lower() == name[k].lower())}
+        else:
+            at = {k + 1 for k in at if k < len(name) and (c == "?" or c.lower() == name[k].lower())}
     return len(name) in at
 
 
@@ -294,9 +325,11 @@ def ignore_hides(item, paths=KEPT):
     if item.startswith("!"):
         return None
     folder = item.endswith("/")
-    body = item[:-1] if folder else item
+    anchored = "/" in item[:-1]  # git counts a / inside a class here too
+    body = classes_as_any(item[:-1] if folder else item)
+    if body is None:
+        return None
     parts = ["**" if p and set(p) == {"*"} and len(p) > 1 else p for p in body.split("/")]
-    anchored = "/" in body
     named = anchored and sum(p != "**" for p in parts) > 1
     for path in paths:
         names = path.rstrip("/").split("/")

@@ -9,6 +9,7 @@ The cause: `solo_sdd/settings.py:160` (its copy: `global/sdd_pr.py:264`) ends a 
 ## What Changes
 
 - A `[...]` of a `git.ignore` item ends where git ends it, with the names `[:…:]` inside, and a `/` inside it does not split the item.
+- A `[` that no `]` closes matches nothing, so `*[` is accepted.
 
 ## Capabilities
 
