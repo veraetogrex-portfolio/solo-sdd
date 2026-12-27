@@ -340,10 +340,11 @@ def load_pr():
     return None
 
 
-def plan_run(main, wt):
-    """`sdd-worktree.py plan` with the timeout, its output as text."""
+def plan_run(main, wt, *names):
+    """`sdd-worktree.py plan`, with names its `texts` of them, with the timeout, its output as text."""
+    sub = "texts" if names else "plan"
     try:
-        r = call([sys.executable, worktree_script(), "plan", main, wt], name="sdd-worktree.py plan")
+        r = call([sys.executable, worktree_script(), sub, main, wt, *names], name="sdd-worktree.py " + sub)
     except Timeout as t:
         raise ValueError("transport plan: %s" % t)
     return subprocess.CompletedProcess(r.args, r.returncode, r.stdout.decode("utf-8", "replace"),
@@ -372,7 +373,7 @@ def owner_wait(pr, main, wt, branch):
             raise ValueError("head %s: %s" % (pr.shown(path), r.stderr.strip()))
         return r.stdout
     try:
-        hits = pr.owner_paths(main, files, wt, head, lambda: plan_run(main, wt))
+        hits = pr.owner_paths(main, files, wt, head, lambda *x: plan_run(main, wt, *x))
     except (OSError, ValueError, AttributeError) as e:  # AttributeError: an older sdd-pr.py next to the script
         return 1, "not merged: %s" % e
     if hits:
@@ -600,7 +601,7 @@ def land_local(main, wt, cid, checks):
     if code:
         return code
     try:  # again after the merge: its text may give a setting neither side has, or widen what the transfer carries
-        hits = pr.agents_hits(main, before, pr.agents_text(main)) or pr.transfer_hits(main, wt, lambda: plan_run(main, wt))
+        hits = pr.agents_hits(main, before, pr.agents_text(main)) or pr.transfer_hits(main, wt, lambda *x: plan_run(main, wt, *x))
         why = ""
     except (OSError, ValueError) as e:
         hits, why = [], str(e)

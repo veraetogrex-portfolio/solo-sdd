@@ -419,6 +419,15 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(tree(r.main), before)
         self.assertFalse(os.path.exists(str(r.wt) + ".undo"))
 
+    def test_binary_file_is_a_conflict(self):
+        """A file git does not merge (code 255) stays a conflict, not a failure of git; texts names its paths."""
+        r = self.make()
+        put(r.main, "AGENTS.md", "M\0\nb\nc\nd\n")
+        put(r.wt, "AGENTS.md", "a\nb\nc\nW\n")
+        res = run("transport", r.main, r.wt)
+        self.assertEqual((res.returncode, res.stdout), (3, "conflict, MAIN not changed: AGENTS.md\n"), res.stderr)
+        self.assertEqual(run("texts", r.main, r.wt).returncode, 2)
+
     def test_only_a_symlink_differs(self):
         """Requirement: Symlinked artifacts, scenario Only a symlink differs."""
         r = self.make()

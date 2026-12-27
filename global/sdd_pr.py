@@ -1254,6 +1254,36 @@ def carried_files(plan):
     return safe_paths([f for f in p.stdout.split("\0") if f])
 
 
+def written_texts(plan, names):
+    """{path: text} of the named carried files the transfer would write, by `sdd-worktree.py texts`: the merge of the two
+    copies may give a setting neither has. No call without names. A file it would not write, as on a conflict, is not
+    there; a failed call, an older script too, or another answer raises ValueError."""
+    if not names:
+        return {}
+    p = plan(*names)
+    if p.returncode:
+        raise ValueError("transport texts: " + ((p.stderr or p.stdout).strip() or f"code {p.returncode}"))
+    try:
+        found = json.loads(p.stdout)
+    except ValueError:
+        found = None
+    if not isinstance(found, dict) or not all(isinstance(x, str) for x in found.values()):
+        raise ValueError("transport texts: not a JSON object of texts: " + p.stdout[:200])
+    return found
+
+
+def carried_hits(main, text, carried, wt, plan):
+    """The settings check of the carried AGENTS.md, its other spellings and the files it leads to against text, the main
+    AGENTS.md: WORKTREE's copy and, where the transfer writes a file, the text it would write."""
+    names = {name_form("AGENTS.md"), *(name_form(x) for x in read_chain(main, "AGENTS.md"))}
+    written = written_texts(plan, [f for f in carried if name_form(f) in names])
+    hits = agents_hits(main, text, agents_text(wt)) if "AGENTS.md" in carried else []
+    hits += named_hits(main, text, carried, lambda f: worktree_copy(wt, f))
+    if "AGENTS.md" in written:
+        hits += agents_hits(main, text, written["AGENTS.md"])
+    return hits + named_hits(main, text, list(written), written.get)
+
+
 def transfer_hits(main, wt, plan):
     """The owner check of the transfer itself, right before it: the merge may have widened the carried set (a «Paths:»
     item of AGENTS.md), and land of a merged PR never asked owner_paths. Raises as owner_paths does."""
@@ -1262,25 +1292,24 @@ def transfer_hits(main, wt, plan):
     text = agents_text(main)
     if carried and OWNER in migrate_agents(text)[1]:
         hits.append(OLD_OWNER_HIT)
-    if "AGENTS.md" in carried:
-        hits += agents_hits(main, text, agents_text(wt))
-    return list(dict.fromkeys(hits + named_hits(main, text, carried, lambda f: worktree_copy(wt, f))))
+    return list(dict.fromkeys(hits + carried_hits(main, text, carried, wt, plan)))
 
 
-def plan_run(main, wt):
+def plan_run(main, wt, *names):
+    """`sdd-worktree.py plan`, with names its `texts` of them."""
     script = worktree_script()
     if not script:
         raise ValueError("transport plan: no sdd-worktree.py next to the script")
-    return sh(sys.executable, script, "plan", main, wt, encoding="utf-8")
+    return sh(sys.executable, script, "texts" if names else "plan", main, wt, *names, encoding="utf-8")
 
 
 def owner_paths(main, files, wt, head, plan, touched=False):
     """The owner check of merge, land and land-local: the paths that wait for the owner; empty means merge is allowed.
     files: the changed paths, old names too. head(path) gives that file's text in the head commit (None: absent,
     NOT_A_FILE), asked only when files name AGENTS.md, a file its readers may open instead (named_hits) or a file of a
-    folder the way of a link leaves (left_folder_hits). plan() runs `sdd-worktree.py plan`, asked only with wt. touched:
-    the diff itself shows an edit of the «Owner only:» item. An unsafe path, broken settings, a failed head or plan raise
-    ValueError or OSError: nothing merges."""
+    folder the way of a link leaves (left_folder_hits). plan() runs `sdd-worktree.py plan`, plan(*names) its `texts` of the
+    named files, asked only with wt. touched: the diff itself shows an edit of the «Owner only:» item. An unsafe path,
+    broken settings, a failed head or plan raise ValueError or OSError: nothing merges."""
     text = agents_text(main) if main else ""
     found = migrate_agents(text)[1]
     if found:
@@ -1306,9 +1335,7 @@ def owner_paths(main, files, wt, head, plan, touched=False):
             hits.append(f"AGENTS.md («{OWNER}»)")
         if "AGENTS.md" in files:
             hits += agents_hits(main, text, head("AGENTS.md"))
-        if "AGENTS.md" in carried:
-            hits += agents_hits(main, text, agents_text(wt))
-        hits += named_hits(main, text, files, head) + named_hits(main, text, carried, lambda f: worktree_copy(wt, f))
+        hits += named_hits(main, text, files, head) + carried_hits(main, text, carried, wt, plan)
     return list(dict.fromkeys(hits))
 
 
@@ -1339,7 +1366,7 @@ def owner_gate(repo, n, main, wt, sha):
     files, patches = pr_files(repo, n)
     main = main_folder() if main is None else main
     try:
-        return owner_paths(main, files, wt, lambda f: head_agents(repo, sha, f), lambda: plan_run(main, wt),
+        return owner_paths(main, files, wt, lambda f: head_agents(repo, sha, f), lambda *x: plan_run(main, wt, *x),
                            "AGENTS.md" in patches and rule_touched(patches["AGENTS.md"]))
     except (OSError, ValueError) as e:
         die("not merged: %s" % e)
@@ -1632,7 +1659,7 @@ def cmd_land(main, wt, url, how):
         for sub in ("transport", "remove"):
             if script and sub == "transport":
                 try:
-                    hits = transfer_hits(main, wt, lambda: plan_run(main, wt))
+                    hits = transfer_hits(main, wt, lambda *x: plan_run(main, wt, *x))
                 except (OSError, ValueError) as e:
                     die(f"PR #{n} merged, not finished: transport: {e}", 7)
                 if hits and how != AFTER:
