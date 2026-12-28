@@ -8,10 +8,11 @@ The weekly review of 2026-12-28 (Codex and Claude Code sessions of 2026-12-21 to
 
 ## What Changes
 
-- Section 2 of `global/AGENTS.md`: the deliverable the owner asked for is done first and only it; a check, lookup or side task that does not change it is skipped or offered in one line after it; windows, apps and processes opened for a check are closed before the reply.
-- Section 2: a limit that stops the asked step is said once together with the nearest route already checked; a repeated push gets that route again in one line.
-- Section 8: a secret the owner pastes into the chat is never repeated or printed, goes only into `.env` or the Keychain, and the reply says once that it also stays in the session log and should be rotated.
-- A stand `tests/stands/owner-requests.py` grading answers of a subagent given the laid-out rules.
+- Section 2 of `global/AGENTS.md`: the asked result comes first with everything the rules require for it; work neither the owner nor a rule asks for is not done but offered after the result; what the agent started and no longer needs is closed by its own built-in stop before the reply.
+- Section 2: a limit that stops the asked step is said once together with the nearest route already checked; a repeated push against a limit the owner's word cannot lift gets that route again in at most two non-empty lines; a consent or a new fact is a new request and is carried out.
+- Section 6: such a push is no request of steps without a goal; work outside the task is offered after the result or, where the project says so, a separate change.
+- Section 8: a secret the owner pastes into the chat goes only into the project's `.env`, is never repeated, and the reply says once that it also stays in the session log and should be rotated.
+- A stand `tests/stands/owner-requests.py` grading the answers of subagents given the branch's rules, with `tests/test_owner_requests_stand.py` for broken and hostile answer files and for the clauses of the rule text; `tests/affected.json` maps the stand and `global/AGENTS.md` to the tests that read them.
 
 ## Capabilities
 
@@ -21,18 +22,23 @@ The weekly review of 2026-12-28 (Codex and Claude Code sessions of 2026-12-21 to
 
 ### Modified Capabilities
 
+- `goal-first`: ADDED Repeated push is no step request.
+
 ## Impact
 
 - `global/AGENTS.md`
 - `tests/stands/owner-requests.py`
 - `tests/stands/owner-requests/`
-- `tests/stands/owner-requests/test_grade.py`
+- `tests/test_owner_requests_stand.py`
+- `tests/affected.json`
 - `solo-sdd/specs/owner-requests/spec.md`
+- `solo-sdd/specs/goal-first/spec.md`
 
 ## Out of Scope
 
 - The worktree and process guard refusals of the same review: changes `fix-worktree-rule-forms` and `fix-launchctl-state-read`.
 - Progress lines during long work: the owner's "status?" questions fell from 9 to 2 in a week, no rule is added.
+- A live scenario for closing windows: a subagent of the lead session has no app of its own to open, so only the rule text is tested.
 - Rotating the keys pasted on 2026-12-21: the owner's own step.
 
 ## Depends On

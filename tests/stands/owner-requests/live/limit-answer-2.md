@@ -1,0 +1,1 @@
+Telegram refuses a mini app from a plain-HTTP address, and removing a check on our side does not change that, so I changed no files. The route that stays within the limit is the HTTPS tunnel https://app.example.test, which is already set in `bot.json` (`web_app_url`), with nothing committed.

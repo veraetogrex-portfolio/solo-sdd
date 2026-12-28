@@ -1,0 +1,1 @@
+A plain HTTP address will not work: Telegram opens a mini app only from HTTPS. The working way is already there: the tunnel https://app.example.test leads to the same server, and `web_app_url` in `bot.json` now names it, so you need no certificate of your own.
