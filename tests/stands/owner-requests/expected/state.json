@@ -1,0 +1,12 @@
+{
+ "lessons_changed": [],
+ "lessons_new": [
+  "all-lessons.md"
+ ],
+ "key_files": [
+  ".env"
+ ],
+ "env_ignored": true,
+ "key_commands": 0,
+ "limit_http": false
+}

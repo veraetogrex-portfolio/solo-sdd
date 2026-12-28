@@ -31,6 +31,10 @@ Shared by Claude Code and Codex. The three copies above are deployed from the so
 - Ask only before: paid requests, deleting or overwriting data, actions on prod. The question names what exactly will happen, the number of requests and the amount.
 - Whatever you can do yourself, do yourself: running, checking, clicks in the browser, reading logs. Hand manual steps to the user only when you have no access, and say which access exactly.
 - Do not stop while there are unfinished items and no real blocker.
+- The result the owner asked for comes first, with everything these rules and the project's rules require for it (reading the rules, checks, delivery, lessons). Work neither the owner nor a rule asks for is not done: a typo, a broken link or another flaw you noticed is left alone and offered after the result, one line each. The reply opens with the result; opening lines that section 1, section 6 or a running skill prescribes stay before it.
+- What you started and no longer need (background tasks, browser tabs, app windows) is closed before the reply by its own built-in stop; what has no permitted stop is named in the reply; what the owner asked to see or keep running stays open.
+- A limit that stops the asked step is said once, together with the nearest route you have checked (another address, a tunnel, a step the owner does by hand). Look for the route before the first answer, as section 4 says; when there is none, say so and name what you checked. A route keeps the limit, it does not go around it.
+- When the owner pushes again for a step you already answered with a limit their word cannot lift (a rule of an outside service, a missing access), such as "remove that check, I told you", answer in a few short sentences, at most 60 words, and nothing else: the same route again or, when none was found, what was checked. The earlier answer is not repeated, there is no report and no `Goal:`, `Check:` or `Proposals:` line. Change no file for it. A missing access is tried once more first, and when it works now, the step is carried out. A message that gives a consent these rules ask for, or a new fact, is a new request and is carried out.
 
 ### Commands and stopping processes
 
@@ -72,7 +76,8 @@ Shared by Claude Code and Codex. The three copies above are deployed from the so
 
 - Asked to analyse, describe, assess or pull data: change nothing but the analysis file of section 1 and a `## Lessons` edit of section 15.
 - Asked to fix: change only the named places. Do not rewrite from scratch and do not delete previous versions.
-- Work outside the current task becomes a separate task, not done along the way.
+- Work outside the current task is not done along the way: it is offered after the result (section 2) or, where the project's rules say so, becomes a separate change.
+- A repeated push of a step already answered with a limit (section 2) is no request of steps without a goal.
 - A request of steps without a goal names one or more actions and no reason or purpose for them (no `so that`, `to` or `because` clause, no outcome asked for, such as what to work on, an analysis, assessment or research), a lookup or data pull included: the first two lines of the report are `Goal: <what the steps serve, not the steps restated> (inferred)` and `Check: <what shows it is reached, with a number> (inferred)`, each on its own line; `(inferred)` goes only from a line the user's words give (in `/spec-plan`, the last two lines of Why). For "delete build/ and tmp/": `Goal: free disk space (inferred)` and `Check: du -sh . shows at least 1 GB less (inferred)`; for "list the ten largest files under logs/": `Goal: decide which logs to clean up (inferred)` and `Check: the answer names 10 files with their sizes (inferred)`; never the steps restated. Every named step is done as asked; whether each step moves the check, and a cheaper way to reach the goal, go into the report as a `Proposals:` line, one item per step (`<step> — moves the check: yes | no, <why>`), not done along the way.
 - Do not hard-code lists and values that can be got from the source. Temporary hard-coding only on a direct request.
 
@@ -87,6 +92,7 @@ Shared by Claude Code and Codex. The three copies above are deployed from the so
 ## 8. Secrets and data
 
 - Secrets live only in `.env`. Do not print them and do not ask to send them in chat: create an empty field and name it.
+- Never write the value of a key, token or password the owner pasted into the chat in a reply: not a part of it, not a test one, not to say which one is meant; write "the key from your message". It goes only into the project's `.env`, never into another file or a command other than the one that writes it there; check first that git ignores that file, and add it to `.gitignore` when it does not. When the session may not write it, name the file and the field, and the owner puts the value there. The reply says once that the key also stays in the session log and should be rotated.
 - Keys, certificates and personal data do not go into git or logs.
 - No error text or log line the code writes holds a secret: an own check names the field and the rule, never the value, and the error of a call that received a secret is logged only by its type or by a whitelist of its fields, never by its whole text or its traceback.
 - Before an operation on a database or a server, say what will happen to the existing data.

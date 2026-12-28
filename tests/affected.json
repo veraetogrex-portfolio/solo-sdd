@@ -70,6 +70,8 @@
   ],
   "global/AGENTS.md": [
    "tests/test_init.py",
+   "tests/test_integration_rules.py",
+   "tests/test_owner_requests_stand.py",
    "tests/test_skill_commands.py",
    "tests/test_work_hooks.py"
   ],
@@ -294,6 +296,12 @@
   "tests/stands/": [],
   "tests/stands/map-stand/": [
    "tests/test_map_check.py"
+  ],
+  "tests/stands/owner-requests.py": [
+   "tests/test_owner_requests_stand.py"
+  ],
+  "tests/stands/owner-requests/": [
+   "tests/test_owner_requests_stand.py"
   ],
   "tests/stands/owner-shell.py": [
    "tests/test_owner_shell_stand.py"
