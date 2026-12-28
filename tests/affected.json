@@ -70,7 +70,8 @@
   ],
   "global/AGENTS.md": [
    "tests/test_init.py",
-   "tests/test_skill_commands.py"
+   "tests/test_skill_commands.py",
+   "tests/test_work_hooks.py"
   ],
   "global/model-policy.json": [
    "tests/test_sdd_eval.py",

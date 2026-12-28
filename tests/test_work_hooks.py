@@ -3742,5 +3742,34 @@ class HeredocMarkers(unittest.TestCase):
         self.assertEqual(pg.strip_heredocs(cmd), want)
 
 
+class RuleForms(HookCase):
+    """The worktree commands global/AGENTS.md tells an agent to run, given to the guard that judges them."""
+
+    def setUp(self):
+        super().setUp()
+        text = pathlib.Path(HOOK).with_name("AGENTS.md").read_text(encoding="utf-8")
+        self.section9 = text.split("\n## 9. ", 1)[1].split("\n## ", 1)[0]
+        self.item1 = next(x for x in text.split("\n## 0. ", 1)[1].splitlines() if x.startswith("1. "))
+        self.spans = lambda part: [x for x in re.findall(r"`([^`]+)`", part) if "worktree add" in x]
+        self.all = self.spans(text)
+
+    def test_experiment_copy_carried_back_the_rule_form_passes_the_guard(self):
+        item1, section9 = self.spans(self.item1), self.spans(self.section9)
+        assert item1 and section9, (item1, section9)
+        for example in self.all:
+            c = example
+            for name, value in (("<project>", "~/proj"), ("<branch>", "x"), ("<name>", "x"), ("<commit>", "HEAD")):
+                c = c.replace(name, value)
+            why = reason({"tool_name": "Bash", "tool_input": {"command": c}, "cwd": OUTSIDE})
+            assert not why, (example, why)
+            assert "git -C" not in c and "$" not in c.replace("${TMPDIR:-/tmp}/", ""), example
+        for example in item1:
+            assert example.startswith("cd <project> && git worktree add "), example
+
+    def test_worktree_path_in_the_command_the_rule_text(self):
+        assert re.search(r"`git worktree add [^`]*`, the path is written in that command itself, never in a variable you set\)",
+                         self.section9), self.section9
+
+
 if __name__ == "__main__":
     unittest.main()

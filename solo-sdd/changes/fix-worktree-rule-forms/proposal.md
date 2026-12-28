@@ -6,9 +6,9 @@ The cause: `global/AGENTS.md:7` prescribes `git -C <project> worktree add …`, 
 
 ## What Changes
 
-- `global/AGENTS.md` item 1 of section 0: the experiment copy of a named project is made from that project's folder (`cd <project>`, then the plain `git worktree add -b <branch> "${TMPDIR:-/tmp}/wt-<name>" <commit>`), never with `git -C`.
-- `global/AGENTS.md` section 9: the worktree path is written out in the `git worktree add` command itself, never through a variable.
-- A test that every `git worktree add` example of `global/AGENTS.md` passes `guard`, so the rule text and the hook cannot drift apart again.
+- `global/AGENTS.md` item 1 of section 0: the experiment copy of a named project is made by one line, `cd <project> && git worktree add -b <branch> "${TMPDIR:-/tmp}/wt-<name>" <commit>`, never with `git -C`.
+- `global/AGENTS.md` section 9: the worktree path is written out in the `git worktree add` command itself, never through a variable the agent sets.
+- A test that every `git worktree add` example of `global/AGENTS.md` passes `guard`, so the rule text and the hook cannot drift apart again, a stand that runs the rule's commands through the deployed hook, and `tests/affected.json` that runs the test on an edit of the rules.
 
 ## Capabilities
 
@@ -22,13 +22,16 @@ The cause: `global/AGENTS.md:7` prescribes `git -C <project> worktree add …`, 
 
 - `global/AGENTS.md`
 - `tests/test_work_hooks.py`
+- `tests/affected.json`
+- `tests/stands/worktree-rule-forms.py`
 - `solo-sdd/specs/project-repo/spec.md`
 
 ## Out of Scope
 
 - Letting `git -C` through the worktree guard: the refusal is a decision pinned by the scenario A clustered option or git -C.
 - The `<D>` placeholders of `skills/spec-dispatch/SKILL.md:53-55`: they stand for a literal temporary folder and already pass.
-- Other hook refusals of the same week (process guard, secret guard): separate changes.
+- Other hook refusals of the same week (process guard, secret guard): separate changes (`fix-launchctl-state-read` among them).
+- The edits of sections 2 and 8 of `global/AGENTS.md`: `rules-asked-deliverable`.
 
 ## Depends On
 
