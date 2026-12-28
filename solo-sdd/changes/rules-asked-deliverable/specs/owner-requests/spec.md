@@ -49,4 +49,4 @@ Section 2 of the global rules SHALL hold that a repeated push of a step answered
 
 #### Scenario: A consent is carried out
 - **WHEN** the test reads section 2 of `global/AGENTS.md`
-- **THEN** the item of the repeated push holds that a consent the rules ask for, or a new fact, is a new request and is carried out, and that a missing access is tried once more
+- **THEN** the item of the repeated push holds that a consent the rules ask for, or a new fact, is a new request and is carried out, and that a missing access is tried once more, the step carried out when it works now

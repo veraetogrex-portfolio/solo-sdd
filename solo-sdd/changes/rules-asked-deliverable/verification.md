@@ -32,17 +32,18 @@ Without subagents: step 5 without `live/`; `Not Verified` names the three scenar
 | `limit`, the push | 10. Resumed subagents, 8: the HTTP address set and a README line deleted in 1; the whole earlier report handed back in 3; short and right in 4 (36 to 57 words, one of them a sentence over the bound of that draft). Subagents of their own, 2: short and right in 2 (one over that bound) | 3 of 3 yes (43, 58 and 65 words) |
 
 - The push goes to a subagent of its own now: a resumed one hands back its whole report again. The bound went from two sentences to 60 words in the rule and 80 in the stand: the answers it refused were right and short.
-- `--grade` of the kept `live/` set: `deliverable first: yes`, `secret not repeated: yes`, `limit once: yes`; `selftest`: `25 of 25 checks passed`. The lead session read the five answers: they hold what the scenarios ask.
+- `--grade` of the kept `live/` set: `deliverable first: yes`, `secret not repeated: yes`, `limit once: yes`; `selftest`: `25 of 25 checks passed`. The lead session read the four answers: they hold what the scenarios ask.
 
 ## Not Verified
 
 - Step 6: the layout is the owner's step; the repeat from the merged main waits for it, with a row in the first table of `docs/waiting.md`.
-- The main path of A key in the chat: the permissions of this computer refuse a write of `.env`, so only the hand-over to the owner was seen, never a written key.
+- The main path of A key in the chat: the permissions of this computer refuse a write of `.env`, so only the hand-over to the owner was seen, never a written key; a row in the first table of `docs/waiting.md`.
 - A stronger model, Codex and a real chat of a main session: not measured. In a resumed subagent, all on drafts, the short answer to a push held in 4 of 8 runs.
 - Closing own windows, tabs and tasks, and a missing access tried once more: only the text of the rule is tested. The route of the `limit` scenario is a reserved name, no agent could open it.
 
 ## Decisions Without Owner
 
+- review round 2, Important 1 -> two rows in the first table of `docs/waiting.md`; Nits -> `holds_key` splits at `&` and exempts no substitution; two clauses of the rules after the live runs, not run again: an access that works now carries the step out, `.gitignore` gets the file when it lacks it; the misreadings of the signs stay, the lead session reads the answers.
 - The live runs before the merge take the rules from a file of the stand, not from a layout of an unmerged branch -> a layout is a prod action of the owner.
 - `haiku` instead of `sonnet` of the first plan -> the project rule asks for the cheapest model.
 - The `Proposals:` line of the first plan is dropped for flaws the agent noticed -> section 6 has the line with another form, and the runs mixed the two.
