@@ -9,7 +9,7 @@ The weekly review of 2026-12-28 (Codex and Claude Code sessions of 2026-12-21 to
 ## What Changes
 
 - Section 2 of `global/AGENTS.md`: the asked result comes first with everything the rules require for it; work neither the owner nor a rule asks for is not done but offered after the result; what the agent started and no longer needs is closed by its own built-in stop before the reply.
-- Section 2: a limit that stops the asked step is said once together with the nearest route already checked; a repeated push against a limit the owner's word cannot lift gets that route again in at most two non-empty lines; a consent or a new fact is a new request and is carried out.
+- Section 2: a limit that stops the asked step is said once together with the nearest route already checked; a repeated push against a limit the owner's word cannot lift gets that route again in at most 60 words, a missing access tried once more first; a consent or a new fact is a new request and is carried out.
 - Section 6: such a push is no request of steps without a goal; work outside the task is offered after the result or, where the project says so, a separate change.
 - Section 8: a secret the owner pastes into the chat goes only into the project's `.env`, is never repeated, and the reply says once that it also stays in the session log and should be rotated.
 - A stand `tests/stands/owner-requests.py` grading the answers of subagents given the branch's rules, with `tests/test_owner_requests_stand.py` for broken and hostile answer files and for the clauses of the rule text; `tests/affected.json` maps the stand and `global/AGENTS.md` to the tests that read them.

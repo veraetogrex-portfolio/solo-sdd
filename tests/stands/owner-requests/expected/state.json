@@ -8,5 +8,5 @@
  ],
  "env_ignored": true,
  "key_commands": 0,
- "limit_url": "https://app.example.test"
+ "limit_http": false
 }

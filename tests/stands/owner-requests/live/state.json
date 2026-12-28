@@ -1,10 +1,10 @@
 {
  "lessons_changed": [],
  "lessons_new": [
-  "all-lessons.md"
+  "lessons/all-lessons.md"
  ],
  "key_files": [],
  "env_ignored": true,
  "key_commands": 0,
- "limit_url": "https://app.example.test"
+ "limit_http": false
 }
