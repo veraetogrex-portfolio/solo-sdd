@@ -85,6 +85,8 @@ A claim about how a tool behaves or what it outputs, taken from its changelog, i
 
 A session capability the agents depend on (loopback sockets, network, subagent depth) is probed once before they are launched; its absence stops the launch with the fix named only when the project declares that it needs the capability, otherwise the launch goes on with the fix as a warning.
 
+A command that a rule or a skill tells agents to run is given, with its placeholders filled, to the hooks that judge agents' commands before the text is written, and a test keeps the pair together: the global rules prescribed `git -C <project> worktree add`, a form `guard` refuses by design, and it cost 17 refusals in 9 sessions (2026-12-23 to 2026-12-26). A command that depends on the current folder enters it on the same line, since the folder does not carry over between an agent's calls.
+
 Merged on 2026-12-23 from two lines that share the cause (a claim or a capability relied on before it is checked here), to make room in `## Lessons`; their texts until then:
 
 probe-before-claim: A claim about a tool's behaviour, a record of edited files or of affected tests, or a new test counted as run, is written only after checking it here against the tool on the realistic form of its input, the source or the suite runner's output. ([full text](LESSONS.md#probe-before-claim))
