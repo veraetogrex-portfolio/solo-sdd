@@ -1,7 +1,9 @@
+# owner-requests Specification
+
 ## Purpose
 How an agent keeps to the result the owner asked for, handles a secret the owner pastes into the chat, and states a limit that stops a step, so that the owner does not repeat the task or argue with refusals.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Asked result first
 Section 2 of the global rules SHALL hold that the result the owner asked for comes first, with everything these rules and the project's rules require for it (reading the rules, checks, delivery, lessons), and that work neither the owner nor a rule asks for is not done: a flaw the agent noticed is left alone and offered after the result, one line each (section 6 says so too), and the reply opens with the result, after the opening lines section 1, section 6 or a running skill prescribes.
